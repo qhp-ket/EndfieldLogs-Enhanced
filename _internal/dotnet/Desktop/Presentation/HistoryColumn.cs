@@ -40,6 +40,9 @@ internal sealed class HistoryColumn : GridViewColumn
 
 internal sealed class HistoryCell : Control
 {
+    static HistoryCell() => ForegroundProperty.OverrideMetadata(typeof(HistoryCell),
+        new FrameworkPropertyMetadata { AffectsRender = true });
+
     internal static readonly DependencyProperty ColumnProperty = DependencyProperty.Register(nameof(Column),
         typeof(HistoryColumn), typeof(HistoryCell), new PropertyMetadata(null, (cell, _) => ((HistoryCell)cell).Update()));
     internal HistoryColumn Column => (HistoryColumn)GetValue(ColumnProperty);

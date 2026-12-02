@@ -7,6 +7,14 @@ using EndfieldLogs.Core.Ingestion;
 
 internal static class SkillDamageCases
 {
+    private static readonly EvidenceObject FixtureDecoder = (EvidenceObject)EvidenceJson.Parse("""
+        {
+          "gameAssemblySha256":"ab00f1c41e13edf9816f142b166e3c2536d5bc7707992c39e5ed52d1cc888e2c",
+          "metadataSha256":"461321d9dca6a832bce3bd2390402efc7c83c145554e97a8058bb68fbec1c8ca",
+          "schemaSha256":"42bd4483f3f6f5937fd4a1f8bd43f3152ee62d33e259c67260a4be25a8a4bcf2"
+        }
+        """);
+
     public static int Run(string inputPath, string outputPath)
     {
         var cases = JsonNode.Parse(File.ReadAllText(inputPath))!.AsArray();
@@ -34,7 +42,7 @@ internal static class SkillDamageCases
                 var canonical = test["canonical"]!.GetValue<string>();
                 var actions = definition?.Get("actions") is EvidenceObject entries ? entries.Fields.ToDictionary(pair => pair.Key,
                     pair => (IReadOnlyList<EvidenceObject>)((EvidenceArray)pair.Value).Items.Cast<EvidenceObject>().ToArray(), StringComparer.Ordinal) : [];
-                var profile = definition is null ? null : new OfficialDamageProfile(canonical, definition, actions);
+                var profile = definition is null ? null : new OfficialDamageProfile(canonical, definition, actions, FixtureDecoder);
                 var units = SkillDamageUnits.Project(canonical, profile, EvidenceJson.Parse(test["root_json"]!.GetValue<string>()) as EvidenceObject);
                 static object Unit(SkillDamageUnit unit) => new Dictionary<string, object?>
                 {

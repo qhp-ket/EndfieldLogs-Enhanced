@@ -14,7 +14,7 @@ public static class EffectApprovalCatalog
         if (keyword is not EvidenceObject document || document.Get("schemaVersion") is not EvidenceInteger { Value.IsOne: true }
             || document.Get("source") is not EvidenceText { Value: "current_native_keyword_switch_and_metadata_literals" }
             || document.Get("decoder") is not EvidenceObject decoder || decoder.Fields.Count != 2
-            || new[] { "gameAssemblySha256", "metadataSha256" }.Any(key => !EvidenceJson.PythonEquals(decoder.Get(key), TypedResourceBinding.Evidence.Get(key)))
+            || !TypedResourceBinding.MatchesKeywordDecoder(decoder)
             || document.Get("mapping") is not EvidenceObject mapping || !mapping.Fields.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(["Vulnerable", "Enhanced"])) return result;
         string[] subtypes = ["All", "Spell", "Physical", "Natural", "Fire", "Crystal", "Pulse"];
         if (mapping.Fields.Values.Any(value => value is not EvidenceObject rows || !rows.Fields.Keys.ToHashSet(StringComparer.Ordinal).SetEquals(subtypes)

@@ -132,7 +132,7 @@ def prepare_raw(root, manifest, source):
                 rows.append(dict(path=path.relative_to(destination).as_posix(), bytes=path.stat().st_size,
                                  sha256=digest(path)))
     raw_manifest = dict(schema_version=1, source_archive_sha256=manifest['source_archive_sha256'], files=rows)
-    for name in ('supplements', 'uploader_source'):
+    for name in ('supplements', 'supplement_projection_paths', 'uploader_source'):
         if name in manifest:
             raw_manifest[name] = manifest[name]
     (destination / 'data/resource-manifest.json').write_text(json.dumps(raw_manifest, indent=2)+'\n', encoding='utf8')

@@ -90,7 +90,7 @@ public sealed class SkillDamageUnits(SkillResourceCatalog skills, BuffRootCatalo
                 if (unit.Get("damageCalculation") is EvidenceObject rawCalculation)
                 {
                     var proof = profile.Definition.Get("proof") as EvidenceObject;
-                    var sourceProof = TypedResourceBinding.Evidence.Fields.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+                    var sourceProof = profile.DecoderBinding.Fields.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
                     sourceProof["scope"] = new EvidenceText("typed_layout_and_exact_resource_only");
                     sourceProof["resourceId"] = new EvidenceText(canonical);
                     foreach (var key in new[] { "sourceSha256", "sourceAsset", "sourceBytes", "consumedBytes" })

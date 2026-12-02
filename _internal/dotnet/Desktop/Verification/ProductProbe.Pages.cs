@@ -64,6 +64,29 @@ internal static partial class ProductProbe
             Check("history_detail_table_retains_selection", list.View is GridView && ReferenceEquals(list.SelectedItem, row) && history.SelectedRecords.Count == 1);
             display.SelectedIndex = 0;
             Check("history_record_cards_retain_selection", list.View is null && ReferenceEquals(list.SelectedItem, row));
+            HistoryList themedRecords = new();
+            HistoryColumn.Add(themedRecords, "战斗", nameof(HistoryRow.Name), item => item.Name);
+            themedRecords.Items.Add(row);
+            themedRecords.Items.Add(new HistoryRow(history.Records[0]));
+            themedRecords.SelectedIndex = 0;
+            foreach (var cards in new[] { true, false })
+            {
+                themedRecords.SetRecordLayout(cards);
+                foreach (var theme in new[] { "dark", "light" })
+                {
+                    Layout(themedRecords, theme, 480, 240);
+                    var selectedItem = (ListViewItem)themedRecords.ItemContainerGenerator.ContainerFromIndex(0);
+                    var normalItem = (ListViewItem)themedRecords.ItemContainerGenerator.ContainerFromIndex(1);
+                    Brush[] TextBrushes(ListViewItem item) => cards
+                        ? Descendants<TextBlock>(item).Select(text => text.Foreground).ToArray()
+                        : Descendants<HistoryCell>(item).Select(cell => cell.Foreground).ToArray();
+                    var normal = TextBrushes(normalItem); var selected = TextBrushes(selectedItem);
+                    Check($"{theme}_history_{(cards ? "list" : "details")}_text_colors",
+                        normal.Length > 0 && normal.All(brush => Equals(brush, host.Foreground))
+                        && selected.Length > 0 && selected.All(brush => Equals(brush, themedRecords.FindResource(SystemColors.HighlightTextBrushKey))));
+                }
+            }
+            Layout(page, "light", 940, 720);
             FindButton(page, "全选").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check("history_select_all_updates_actions", history.SelectedRecords.Count == 1 && FindButton(page, "加载选中记录").IsEnabled && FindButton(page, "重命名文件…").IsEnabled);
             Check("history_original_directory_entry", FindButton(page, "打开所在文件夹").IsEnabled);
@@ -101,6 +124,10 @@ internal static partial class ProductProbe
                 Layout(home, theme, 940, 720);
                 Check(theme + "_home_sections", Descendants<TextBlock>(home).Select(text => text.Text).Contains("状态和小队") && Descendants<TextBlock>(home).Any(text => text.Text == "连携 CD 图像识别"));
                 Check(theme + "_home_four_members", Descendants<TextBlock>(home).Count(text => text.Text.StartsWith('#') || text.Text == "队长") == 4);
+                var hideButton = FindButton(home, "隐藏到托盘");
+                var damageCard = Descendants<PageCard>(home).First();
+                Check(theme + "_home_tray_button_gap", damageCard.TranslatePoint(new(), home).Y
+                    - hideButton.TranslatePoint(new(0, hideButton.ActualHeight), home).Y >= 11);
                 Save(home, theme + "-home");
                 Layout(settingsPage, theme, 940, 1600); Save(settingsPage, theme + "-settings", 940, 1600);
                 Check(theme + "_settings_control_contrast", Descendants<CheckBox>(settingsPage).All(box => box.Foreground is SolidColorBrush ink

@@ -7,9 +7,10 @@ data paths so the canonical parser and GUI share the same resource projection.
 from __future__ import annotations
 
 import argparse
+import gzip
 import hashlib
 import json
-from pathlib import Path, PurePosixPath
+from pathlib import Path, PurePosixPath, PureWindowsPath
 import shutil
 import zipfile
 
@@ -20,16 +21,16 @@ OVERRIDES = {
     'data/local_semantics/skill_frame_rules.json',
     'data/packet_semantics/rdps_semantics_registry.json',
 }
-SOURCE = dict(source_release='ZMDLogs 3.0.14 (2026-11-05)',
-              source_url='https://zmdlogs.com/downloads/EndfieldLogsClient_3.0.14_20261105.zip',
-              source_archive_sha256='0035dce6e8d8f8dc2fbd91df9a2f2e695490387d1b3f0927086ad93f50f467df')
+SOURCE = dict(source_release='ZMDLogs 3.0.18 (2026-12-02)',
+              source_url='https://zmdlogs.com/downloads/EndfieldLogsClient_3.0.18_20261202.zip',
+              source_archive_sha256='93a191206ba3d89ed9cc3f1f344a036dd56b5117391e4b6fa73bdb6dde3c870a')
 FIXED = {
     'data/akedata/buff/manifest.json', 'data/akedata/character/manifest.json',
     'data/akedata/enemy/manifest.json', 'data/akedata/dungeon/manifest.json',
     'data/local_tables/character/manifest.json', 'data/local_tables/weapon/manifest.json',
     'data/local_tables/weapon/refine_catalog.json', 'data/local_tables/equip/pieces.json',
     'data/local_tables/dungeon/manifest.json', 'data/local_tables/dungeon_catalog.json',
-    'data/local_tables/NumIdStrTable.json',
+    'data/local_tables/NumIdStrTable.json', 'data/local_tables/combat_names.json',
     'data/local_static/buff/typed_roots.json.gz', 'data/local_static/buff/keyword_buff_map.json',
     'data/local_static/damage_zone_config.json', 'data/local_static/skill/manifest.json',
     'data/local_static/skill/damage_element_catalog.json',
@@ -63,6 +64,23 @@ def sha(content):
 
 def fields(value, keys):
     return {key: value[key] for key in keys if key in value}
+
+
+def without_build_paths(value):
+    """Remove machine paths while retaining logical asset names and evidence hashes."""
+    if isinstance(value, dict):
+        return {key: without_build_paths(child) for key, child in value.items()}
+    if isinstance(value, list):
+        return [without_build_paths(child) for child in value]
+    if isinstance(value, str):
+        path = PureWindowsPath(value)
+        if path.is_absolute():
+            parts = path.parts
+            for index, part in enumerate(parts[:-1]):
+                if part in ('Data', 'local_tables', 'local_static', 'local_semantics'):
+                    return PurePosixPath(*parts[index:]).as_posix()
+            return path.name
+    return value
 
 
 def sparse_actions(value, match, keys):
@@ -164,6 +182,30 @@ def project(relative, value):
     return value
 
 
+def load_supplement_projections(inventory, internal):
+    paths = set(inventory.get('supplement_projection_paths', []))
+    if not paths:
+        return {}
+    if internal is None:
+        raise ValueError('The installed runtime bundle is required to preserve the reviewed supplements')
+    installed = json.loads((internal / 'data/resource-manifest.json').read_bytes())
+    if (installed.get('source_archive_sha256') != inventory['source_archive_sha256']
+            or paths != set(installed.get('supplement_projection_paths', []))):
+        raise ValueError('The installed supplements do not match the raw source inventory')
+    rows = {row['path']: row for row in installed['files'] if row['origin'] == 'runtime_projection'}
+    if any(path not in rows or not path.startswith('data/akedata/') or not path.endswith('.json')
+           or '..' in PurePosixPath(path).parts or '\\' in path for path in paths):
+        raise ValueError('Invalid supplement projection member')
+    bundle = internal / 'data/runtime-data.zip'
+    if sha(bundle.read_bytes()) != installed['bundle']['sha256']:
+        raise ValueError('Installed runtime bundle differs from its manifest')
+    with zipfile.ZipFile(bundle) as archive:
+        projections = {path: archive.read(path) for path in paths}
+    if any(sha(content) != rows[path]['sha256'] for path, content in projections.items()):
+        raise ValueError('Installed supplement projection differs from its manifest')
+    return projections
+
+
 def build(source: Path, output: Path, *, overrides: Path | None = None):
     source, output = source.resolve(), output.resolve()
     if output == source or source.is_relative_to(output) or output.is_relative_to(source):
@@ -176,6 +218,7 @@ def build(source: Path, output: Path, *, overrides: Path | None = None):
     inventory = json.loads(inventory_path.read_text(encoding='utf8'))
     if inventory.get('schema_version') != 1 or inventory.get('source_archive_sha256') != SOURCE['source_archive_sha256']:
         raise ValueError('Expected the verified raw source inventory, not an extracted runtime directory')
+    supplements = load_supplement_projections(inventory, overrides)
     source_rows = {row['path']: row for row in inventory['files']}
     paths = set(FIXED)
     for directory in ITEMS:
@@ -191,22 +234,27 @@ def build(source: Path, output: Path, *, overrides: Path | None = None):
     output.mkdir(parents=True)
     rows = []
     raw_bytes = 0
-    for relative in sorted(paths):
+    for relative in sorted(paths | supplements.keys()):
         src = (overrides / relative) if overrides and relative in OVERRIDES else source / relative
-        content = src.read_bytes()
-        if relative not in OVERRIDES:
+        content = supplements[relative] if relative in supplements else src.read_bytes()
+        if relative not in OVERRIDES and relative not in supplements:
             row = source_rows.get(relative)
             if not row or len(content) != row['bytes'] or sha(content) != row['sha256']:
                 raise ValueError('Raw input differs from source inventory: ' + relative)
         raw_bytes += len(content)
         # Weapon-definition bytes are hashed by the canonical parser as evidence.
         # Developer rules remain directly editable and retain their own hashes.
-        if relative not in OVERRIDES and not relative.endswith('.gz') and not relative.startswith('data/local_tables/weapon/items/'):
-            projected = project(relative, json.loads(content.decode('utf-8-sig')))
+        if (relative not in OVERRIDES and relative not in supplements
+                and not relative.startswith('data/local_tables/weapon/items/')):
+            compressed = relative.endswith('.gz')
+            payload = gzip.decompress(content) if compressed else content
+            projected = without_build_paths(project(relative, json.loads(payload.decode('utf-8-sig'))))
             if relative == 'data/local_static/skill/manifest.json':
                 projected['sourceManifestSha256'] = sha(content)
             content = json.dumps(projected,
-                                 ensure_ascii=False, separators=(',', ':'), allow_nan=False).encode('utf8')
+                                 ensure_ascii=False, separators=(',', ':'), allow_nan=compressed).encode('utf8')
+            if compressed:
+                content = gzip.compress(content, compresslevel=9, mtime=0)
         dst = output / relative
         dst.parent.mkdir(parents=True, exist_ok=True)
         dst.write_bytes(content)
@@ -224,7 +272,7 @@ def build(source: Path, output: Path, *, overrides: Path | None = None):
     manifest = dict(schema_version=2, root='_internal', projection_version=2, **SOURCE,
                     bundle=dict(path='data/runtime-data.zip', bytes=bundle_path.stat().st_size,
                                 sha256=sha(bundle_path.read_bytes())), files=rows)
-    for key in ('supplements', 'uploader_source'):
+    for key in ('supplements', 'supplement_projection_paths', 'uploader_source'):
         if key in inventory:
             manifest[key] = inventory[key]
     (output / 'data/resource-manifest.json').write_text(json.dumps(manifest, ensure_ascii=False, indent=2)+'\n', encoding='utf8', newline='\n')

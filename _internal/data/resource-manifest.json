@@ -2,13 +2,13 @@
   "schema_version": 2,
   "root": "_internal",
   "projection_version": 2,
-  "source_release": "ZMDLogs 3.0.14 (2026-11-05)",
-  "source_url": "https://zmdlogs.com/downloads/EndfieldLogsClient_3.0.14_20261105.zip",
-  "source_archive_sha256": "0035dce6e8d8f8dc2fbd91df9a2f2e695490387d1b3f0927086ad93f50f467df",
+  "source_release": "ZMDLogs 3.0.18 (2026-12-02)",
+  "source_url": "https://zmdlogs.com/downloads/EndfieldLogsClient_3.0.18_20261202.zip",
+  "source_archive_sha256": "93a191206ba3d89ed9cc3f1f344a036dd56b5117391e4b6fa73bdb6dde3c870a",
   "bundle": {
     "path": "data/runtime-data.zip",
-    "bytes": 5816667,
-    "sha256": "16ec5f7d00c143d64e81eb105ee4899015af275cc0b832a2d3d1d9d278421510"
+    "bytes": 6251670,
+    "sha256": "6f4bd78dd434b885c7d1166cacc67e53fc8ee04194214f28f3657566c62ef2b2"
   },
   "files": [
     {
@@ -3546,6 +3546,78 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_combo_skill_atk_up.json",
+      "bytes": 100,
+      "sha256": "b13e12700afd428f41c79e7be410850b03a3d60eb796c8409614bd1686741e66",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_normal_skill_hammer.json",
+      "bytes": 100,
+      "sha256": "eac2a34cc0b7b75c5f5afcca9052ddf7b2d7400d0754ffccf1c16994166ef9c3",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_normal_skill_ishit.json",
+      "bytes": 100,
+      "sha256": "14b8f230918c6c71850c1e2ca322abb05ae2d8ea0e1d6a065b2aac6b824df83b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2.json",
+      "bytes": 93,
+      "sha256": "8d6f3aa243e16842f38de1be6084ca904b89092b68d6268ff541827455204ac1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2_do.json",
+      "bytes": 92,
+      "sha256": "5c778221249a3b0514bbfc497fba9dcae9df1be138a96728572847ff8640321c",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2_fx.json",
+      "bytes": 93,
+      "sha256": "8d6f3aa243e16842f38de1be6084ca904b89092b68d6268ff541827455204ac1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2_signal.json",
+      "bytes": 92,
+      "sha256": "5c778221249a3b0514bbfc497fba9dcae9df1be138a96728572847ff8640321c",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_potential_5_effect.json",
+      "bytes": 102,
+      "sha256": "69db07367c19e141899a8d7e1bb06fb175d93acadc70603b73efd0a0c329dac6",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_start_fight_buff.json",
+      "bytes": 100,
+      "sha256": "eac2a34cc0b7b75c5f5afcca9052ddf7b2d7400d0754ffccf1c16994166ef9c3",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_weapon_count.json",
+      "bytes": 100,
+      "sha256": "eac2a34cc0b7b75c5f5afcca9052ddf7b2d7400d0754ffccf1c16994166ef9c3",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_weapon_count_sub.json",
+      "bytes": 100,
+      "sha256": "eac2a34cc0b7b75c5f5afcca9052ddf7b2d7400d0754ffccf1c16994166ef9c3",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_weapon_recycle_buff.json",
+      "bytes": 100,
+      "sha256": "eac2a34cc0b7b75c5f5afcca9052ddf7b2d7400d0754ffccf1c16994166ef9c3",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/akedata/buff/items/buff_common_actortaunt.json",
       "bytes": 101,
       "sha256": "e661f426462bad33156da875c639206236a3ed6f84c96744c856cb4afba8587d",
@@ -4002,9 +4074,27 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_01.json",
+      "bytes": 100,
+      "sha256": "d5b3590cc5462db43f389b3c31ea55584a3ff0991ede199ebae1918319f9c6b6",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_02.json",
+      "bytes": 92,
+      "sha256": "fd213fb4bd06dbdbdb2592da5e333ceebc8a933f12189d9f0ce0c6004d87a18a",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_03.json",
+      "bytes": 100,
+      "sha256": "736f31d0e525df9c53f802419ba1a0c89862e7191bae1bf5768f8f7e0420619c",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/akedata/buff/manifest.json",
-      "bytes": 403655,
-      "sha256": "7b5b83dcd43effd16f4a4cf890793b64494ddeadf3689227d64abccda8db4ebd",
+      "bytes": 406890,
+      "sha256": "ff5751de25e596dc8ac0b3115150393c88e6fea8b226b851d6ffda8e2602cb2d",
       "origin": "runtime_projection"
     },
     {
@@ -4182,6 +4272,12 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/akedata/character/items/chr_0040_sweetpie.json",
+      "bytes": 4093,
+      "sha256": "1ca5d03e58b0646a5779166c74e3feb12132696fd1fb337e3ac2d7877fc0a790",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/akedata/character/items/chr_9000_endmin.json",
       "bytes": 3100,
       "sha256": "c854c40472a4665fdfc4575457ebca0a1c26ca6a277e776cedc8801474efc881",
@@ -4189,8 +4285,8 @@
     },
     {
       "path": "data/akedata/character/manifest.json",
-      "bytes": 8884,
-      "sha256": "b6d9b8a913bf94558601fce520978229d9f8173f8665e850324cdfc74ffc3db2",
+      "bytes": 9187,
+      "sha256": "34df908091889b4b101b36060f85c24fdc20fbd014c5b9f2dd085b5126e4bf86",
       "origin": "runtime_projection"
     },
     {
@@ -8343,6 +8439,228 @@
       "path": "data/akedata/skill/items/chr_0037_minghe_ultimate_skill.json",
       "bytes": 1170,
       "sha256": "ce74614e7198269ff4a6dd2311ea1ecb3e25b6c1efba8b5ff0dc9ce7cda4967b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack1.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack2.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack2_projhit.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack3.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack3_lance_abilityrange.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack3_lance_end.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack3_lance_end_abilityrange.json",
+      "bytes": 80,
+      "sha256": "a7bac05f47afa7089dd09b9b4d3ac8cf55a36488963c3828e69e5b1dff8e65f8",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack4.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack4_projhit.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack5.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_attack5_projhit.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_leaveweapon_2_projhit.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_leaveweapon_3_projhit.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_leaveweapon_projhit.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projhit.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projhit_2.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projhit_3.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projlaunch_2.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_2_abilityrange.json",
+      "bytes": 92,
+      "sha256": "7a07d549af16af4bf23aae7b342a79ace50bc4b5ff2df6a3dd58097dc2b244e8",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_3_abilityrange.json",
+      "bytes": 92,
+      "sha256": "7a07d549af16af4bf23aae7b342a79ace50bc4b5ff2df6a3dd58097dc2b244e8",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_abilityrange.json",
+      "bytes": 92,
+      "sha256": "7a07d549af16af4bf23aae7b342a79ace50bc4b5ff2df6a3dd58097dc2b244e8",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_passive.json",
+      "bytes": 80,
+      "sha256": "e9be8a1b5c466d99ac872a92b1113071a3968f01478dbea20169abad42a3a661",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_normal_skill.json",
+      "bytes": 3103,
+      "sha256": "f7a68dc7141b327670cc76a18c6c5440e1d7c07cd5315a2b95573ffe7033e693",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_passive_default.json",
+      "bytes": 298,
+      "sha256": "537ef25d1a0f3bfb4ee9eb475d670c76797894b7fcf9d6e4bc2b9d2e25d8b935",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_passive_talent2.json",
+      "bytes": 80,
+      "sha256": "e9be8a1b5c466d99ac872a92b1113071a3968f01478dbea20169abad42a3a661",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_passive_talent2_2.json",
+      "bytes": 80,
+      "sha256": "e9be8a1b5c466d99ac872a92b1113071a3968f01478dbea20169abad42a3a661",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_plunging_attack_end.json",
+      "bytes": 95,
+      "sha256": "b55a1724b9870952fc0b3abd82e261a5d6853632bbd47bb245c9fe89db16b11b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_plunging_attack_start.json",
+      "bytes": 95,
+      "sha256": "b55a1724b9870952fc0b3abd82e261a5d6853632bbd47bb245c9fe89db16b11b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_power_attack.json",
+      "bytes": 92,
+      "sha256": "d3e02f02ec8b2203d890e296ae031e17e648b8a0eea2ce25322e9134499dd589",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_leaveweapon_2_projhit.json",
+      "bytes": 94,
+      "sha256": "4ae1ac9a722c7f805668e60e3c3de3c4b485bb48859fbd4fca7a7987a2ac04ef",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_leaveweapon_3_projhit.json",
+      "bytes": 94,
+      "sha256": "4ae1ac9a722c7f805668e60e3c3de3c4b485bb48859fbd4fca7a7987a2ac04ef",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_leaveweapon_projhit.json",
+      "bytes": 94,
+      "sha256": "4ae1ac9a722c7f805668e60e3c3de3c4b485bb48859fbd4fca7a7987a2ac04ef",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_2_abilityrange.json",
+      "bytes": 95,
+      "sha256": "a3600724a272122e40e156f964482cc396d6b70af4efc02b4bb3df3654eea01a",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_3_abilityrange.json",
+      "bytes": 95,
+      "sha256": "a3600724a272122e40e156f964482cc396d6b70af4efc02b4bb3df3654eea01a",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_abilityrange.json",
+      "bytes": 95,
+      "sha256": "a3600724a272122e40e156f964482cc396d6b70af4efc02b4bb3df3654eea01a",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0040_sweetpie_ultimate_skill.json",
+      "bytes": 94,
+      "sha256": "4ae1ac9a722c7f805668e60e3c3de3c4b485bb48859fbd4fca7a7987a2ac04ef",
       "origin": "runtime_projection"
     },
     {
@@ -15007,38 +15325,38 @@
     },
     {
       "path": "data/game_resource_snapshot.json",
-      "bytes": 1810,
-      "sha256": "d8ada5daed12d3a0850da33154bed363a250440ce385cacc65b2fa54cadf2ec9",
+      "bytes": 2367,
+      "sha256": "cb811ec48025e7590a6b30bc69c83e1941a9ec29b904e7c9e1d76871b9d84076",
       "origin": "development_override"
     },
     {
       "path": "data/local_semantics/buff/details.json",
-      "bytes": 1587419,
-      "sha256": "80025b19899ab06df19e62f3d760ccd2220c8605495c4f9ee7b7f8e257617059",
+      "bytes": 1665334,
+      "sha256": "5955c87a7d8e853ac643fa3e9ec924a3a9da37c7d83672108926e5d27e41eb3d",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_semantics/classifier_hints.json",
-      "bytes": 689754,
-      "sha256": "8b87669e555f4a22dd71ad1b58237866778818ff176749ec87e43128329d9706",
+      "bytes": 723999,
+      "sha256": "f19075122d98d039be27fa3a40d3295db3abbf632dbeb18a9dc2ad529c14ab8a",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_semantics/skill/details.json",
-      "bytes": 976167,
-      "sha256": "aceba4f2fb8e3a2519a3e77e50ee40010e883d1701cb44906234e2905cb62165",
+      "bytes": 1035199,
+      "sha256": "82759fe8ccea928b103f6936669e7e6d881a48a9353147c0fcd7bfdb7c3c65ba",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_semantics/skill_frame_rules.json",
-      "bytes": 279969,
-      "sha256": "1f2d1554e55c9a7b28ef6729aa23f5bb8f605c2010da8e0062c913fa0d957e34",
+      "bytes": 298466,
+      "sha256": "85056013a780831c38a044b29b05056fa699a4df38409591379226e26872a9da",
       "origin": "development_override"
     },
     {
       "path": "data/local_semantics/team_energy_rules.json",
-      "bytes": 12594,
-      "sha256": "ec7df51b9e7b5170940c23cc09c36e41a9177427a75d4ea5f16a8c2cfd3136cb",
+      "bytes": 13109,
+      "sha256": "7052d0b77847dc7ea3b2ddc242cdd3006c309340013d1fcc41d43a6bf64366d7",
       "origin": "development_override"
     },
     {
@@ -15049,26 +15367,26 @@
     },
     {
       "path": "data/local_static/buff/typed_roots.json.gz",
-      "bytes": 3560544,
-      "sha256": "fe4604c5b6a89015d7730d610c6d1c0edb0eda7b2ac84f1365130215c7bd9a1d",
+      "bytes": 3902268,
+      "sha256": "5ca57b901a9b6d7af9761f90d42a2884ef0a60e9022110eea80d5797190b0a51",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_static/damage_zone_config.json",
-      "bytes": 2343,
-      "sha256": "c44d9a2e13f33deefabb6d6eab2b4fb040659f76fa6b468aa9a70e5904e44861",
+      "bytes": 2249,
+      "sha256": "01ccea6c1041f7343adb7e2a5038cba0c94cc91a1eba1fbdff4e9ca82ed1f3c7",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_static/skill/damage_element_catalog.json",
-      "bytes": 3371032,
-      "sha256": "f01099bb80e820e19c52030a57e7a6d6b34cc011c15bf27853fc994797e972c5",
+      "bytes": 3434943,
+      "sha256": "615a735596c0d792ff0798dee958da395b7cac15f8f72741a3f8fa5270400caa",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_static/skill/display_name_catalog.json",
-      "bytes": 245414,
-      "sha256": "78b4c991f5902dbe45d52b4866fcf9dfc2cb6a5a3838721f7556c5a41bae36cf",
+      "bytes": 264498,
+      "sha256": "4c852ac58436e34a41cf6121a2140d6e12216d629e172ede6749eb639c7b0e55",
       "origin": "runtime_projection"
     },
     {
@@ -15079,20 +15397,20 @@
     },
     {
       "path": "data/local_static/skill/item_damage_baseline_catalog.json",
-      "bytes": 70795,
-      "sha256": "9b608ea5672f409fb12952d5c5dd8deae53f6a9cd80fe043db958541e3ff4bec",
+      "bytes": 85487,
+      "sha256": "37dc77d1fbce413a8b0701d58fbe36cd9b2d6b6c9e12caca96998fb4b743499f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_static/skill/manifest.json",
-      "bytes": 5040,
-      "sha256": "548bd437b0549ee1d5f9f8ca8f53fb6afe951ac203cb1c7e2939f8eb5456cd4d",
+      "bytes": 5252,
+      "sha256": "70b457ce2b903c7e55d5fe805176e436cbf4a2abfa66c500423fe044c8c48f42",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/NumIdStrTable.json",
-      "bytes": 268130,
-      "sha256": "efa8f669a56e500a12808b4c70c2b1d4cde479e7d949e3ac9247ca014990fd57",
+      "bytes": 283902,
+      "sha256": "1ec9552dba17ec068fa3a96b67e77351fd04c0770eaec1bfd542edde54480566",
       "origin": "runtime_projection"
     },
     {
@@ -15306,6 +15624,12 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/local_tables/character/items/chr_0040_sweetpie.json",
+      "bytes": 36310,
+      "sha256": "58a94770c4ffe140383c54e0139a6674ab735c5dc9d7bdc737cf41340b6e2593",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/local_tables/character/items/chr_9000_endmin.json",
       "bytes": 36194,
       "sha256": "46ae3278fd7853cd299abb2b0f362d3a22983298c59e7afdabf9bc34d3cfb4ac",
@@ -15313,8 +15637,14 @@
     },
     {
       "path": "data/local_tables/character/manifest.json",
-      "bytes": 13587,
-      "sha256": "d4521a2e0c1ebf1c2335d4bf1ed7a91f5ddf8da0a7efac8cce30768d306d6aff",
+      "bytes": 13841,
+      "sha256": "a8fb6daa33100d29bc4e07f269a7cf92a4a8cc949667090324cd8f8178bfb550",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/combat_names.json",
+      "bytes": 18498,
+      "sha256": "6493da53fbe6b6f126205a30de8b89edfecd92092a15cba9cf80de06fdb5f2b9",
       "origin": "runtime_projection"
     },
     {
@@ -15435,6 +15765,12 @@
       "path": "data/local_tables/dungeon/items/dung01_group_ttdg.json",
       "bytes": 19495,
       "sha256": "3ef99befc6f5b03f8e9e48433b431bcaf901e4abd23f4b7b2516d1a0cc2e7d10",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung01_group_ttdg02.json",
+      "bytes": 21502,
+      "sha256": "99cf5f5fcbee8ef24801921de53b33aab3078ffce8f5ed1ebd6ec257451af0bc",
       "origin": "runtime_projection"
     },
     {
@@ -15606,6 +15942,24 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/local_tables/dungeon/items/dung02_group_puzzle19.json",
+      "bytes": 1816,
+      "sha256": "a1808f5bba16d069d2835ae6640696c765560c83a9e4fd65207fdec0c016ecc4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung02_group_puzzle20.json",
+      "bytes": 1816,
+      "sha256": "37b1428040ec4e8386cab029becd58ce021d5d0f255a5acee6643f7d8d9d9ab1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung02_group_puzzle21.json",
+      "bytes": 1831,
+      "sha256": "a4855b40434d48dc03811348ab9c2a359e03ff8aac00785f0d568cdaf0185dbd",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/local_tables/dungeon/items/dung02_group_rcdg01.json",
       "bytes": 1557,
       "sha256": "f70b7885893530083bf681d666c0538c32c7719a14b51fb5fae382099f9db31a",
@@ -15637,8 +15991,8 @@
     },
     {
       "path": "data/local_tables/dungeon/items/dung_group_chartrain.json",
-      "bytes": 31379,
-      "sha256": "a08f3e037c781ec85e950301a7a1959adc4662b72f001fa078096b44662b292d",
+      "bytes": 32449,
+      "sha256": "d23a43fb7333b6807d89fa6ffb0258786dbd4f7ac08351477b334c2a2c76e8b7",
       "origin": "runtime_projection"
     },
     {
@@ -15675,6 +16029,30 @@
       "path": "data/local_tables/dungeon/items/dung_group_e12m5d8_01.json",
       "bytes": 1415,
       "sha256": "66511d7dd4e4907ebfce5a756d20215ff362a4925a97732bb88740d9c1000364",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung_group_indie_dg019.json",
+      "bytes": 1411,
+      "sha256": "e3bfb944a15dec4424b83ad725bda2484d446aa718fd68f28307e49681f18535",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung_group_indie_dg020.json",
+      "bytes": 1411,
+      "sha256": "55139de112b5608e2fab2a707ad06b4cb9b3efbc1817397535150e6c86441bc5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung_group_indie_dg021.json",
+      "bytes": 1411,
+      "sha256": "774531a1bb6f4c982cc5992a1139bcf61664a82900ad0f624a649bc1fbe52478",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung_group_indie_dg031.json",
+      "bytes": 1411,
+      "sha256": "af1ee4d72a27d2e0790ceeb1af2f67192f3c49356009c3090e1b3a5800202cc1",
       "origin": "runtime_projection"
     },
     {
@@ -15807,6 +16185,18 @@
       "path": "data/local_tables/dungeon/items/dung_group_ss06.json",
       "bytes": 1901,
       "sha256": "b9adbc35eef46442c4854be9e483c9dc40e525a6fa8e60fa21d323b8e6aa669b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung_group_sweetpie_01.json",
+      "bytes": 1469,
+      "sha256": "996f2e80d938f22b150d6e47991cfb412236a3a358129dc2bdf7f4bfd52d1a0a",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/dung_group_sweetpie_02.json",
+      "bytes": 1467,
+      "sha256": "d8485ad1c8ff5f1bf0bae21d44222540c3692f72dce5929fc6e79b0cc6f90214",
       "origin": "runtime_projection"
     },
     {
@@ -15943,14 +16333,26 @@
     },
     {
       "path": "data/local_tables/dungeon/items/indie_group_h07.json",
-      "bytes": 9259,
-      "sha256": "2530b8a7ffb030c8e1ef709bb8984e2bc7cc8d92e4e3aacdc1080807b37464da",
+      "bytes": 9260,
+      "sha256": "76510f67f5eff8d10e3c35ceea1ddaf41e14dff8821423ec46cdaa331a98eb23",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/dungeon/items/indie_group_h08.json",
       "bytes": 9018,
       "sha256": "7298a9edff0131ceface946aa629f2ef1467699ab6038127b1605ecbf08ed6e9",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/indie_group_h09.json",
+      "bytes": 8988,
+      "sha256": "9deaf67cb9dd1edc7f11292d2ef95cc9081eac464cc7c26407568d3611f753c8",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/dungeon/items/indie_group_h10.json",
+      "bytes": 9142,
+      "sha256": "41778e269085822b02d1e919a5bda2988505c0a38bc532daf32728a798b9c0ca",
       "origin": "runtime_projection"
     },
     {
@@ -15979,698 +16381,710 @@
     },
     {
       "path": "data/local_tables/dungeon/items/indie_group_twdg.json",
-      "bytes": 67247,
-      "sha256": "b95993622545e81771e7ae726cefcd4e1f2ace9710bb5315fac3ffaf4c481f0d",
+      "bytes": 87082,
+      "sha256": "77016fd263a44ee0c650a486dfe4526fdffde61071bcdbe77df711e460688f53",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/dungeon/manifest.json",
-      "bytes": 28858,
-      "sha256": "cf4716968fe3bbe323543aeb7fd9d582a23e7d7b4dce18b5c7b82528a6a28514",
+      "bytes": 31648,
+      "sha256": "10884de9476fb5dade0707781619687686e662d5106c64a21187a8fc0a1e3a6a",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/dungeon_catalog.json",
-      "bytes": 29151,
-      "sha256": "05abd44b7669b5e8453a207d1adee86fe36d5b70c3c3c15d965278c4cc42d09a",
+      "bytes": 31744,
+      "sha256": "1a667ef1dbfd7ad0aef331d6119351a7a25d873fbe07d795a341255bcc154773",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_agi01.json",
       "bytes": 2128,
-      "sha256": "74f678b99e12e588cf8a6b22c4b7e7fe91948ba665e620fd0c4d5b2e9937ccc8",
+      "sha256": "3b284fc21724ce86514ff563f4efea6e7ecbc58eb1ebd3022e9b6715808688b4",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_atb01.json",
-      "bytes": 2755,
-      "sha256": "0cd778d6b3261348a518470e174f24585d90a0ce444a04b27405b6287a96bd5d",
+      "bytes": 3409,
+      "sha256": "e50586547afd49277f79c3906985f346ae369fd667aee905d3792268e053d671",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_atk01.json",
       "bytes": 2424,
-      "sha256": "36e63df5b054904664aa0f0f22c19be7276e82990085cbf6e5a7ca9498427103",
+      "sha256": "0c5d2e441109ab1565230e28de076fc60586c674af75e1ff77ac6e72d7ba62b1",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_atk02.json",
       "bytes": 2776,
-      "sha256": "68f552fb406c44d7c859e519cc5fb2c6290443d6200230847083e1cafd490eb7",
+      "sha256": "cd25006f21969194ab5ab0856d0f3affde9340088e6da597caefdb3bfa7ace42",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_attri01.json",
       "bytes": 2840,
-      "sha256": "f8afc0f28013b94385254fadd14d4b5922689b24a1d9e462bd23afe66532dccc",
+      "sha256": "f9d02a324d037dd8a3eb0a397dddad249be561be51e55013792426d433b92daf",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_burst01.json",
       "bytes": 2271,
-      "sha256": "1d2e06958ee4ee2e0c77026220be895ebebcfb3cbd193b15e0f59d9f4f9eb712",
+      "sha256": "22a8a72b822b7b44b7454d9ece96927370d713b6e660b656b3ff35702adc1beb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_combo_cd01.json",
       "bytes": 2330,
-      "sha256": "2e76b389951844233b4ac82d7e23d4bea24fcca46ec446251e466cd5ea4d9bcd",
+      "sha256": "6f06a10bb244e9b8e3fbd60f624c42f3c904742663600cc6960f75a9c86745a4",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_criti01.json",
       "bytes": 3110,
-      "sha256": "a1e75b1bafcfde4d720ac3f8c57abf857fe26b29693466f984514fa73faa9b20",
+      "sha256": "c6439557ec68271fce88c174e779350904a3793b217485c2d4e6f6e7faf7e162",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_crush_fracture.json",
       "bytes": 2453,
-      "sha256": "754fe28eb0328a1a16f79b3da4fc62edb063c21816c98480d4d7c89ab1c5304d",
+      "sha256": "ffc5ac09e5bf80a3293fd493a725dab374058dd796b631b21c2ffe79af66171b",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_expend_spell01.json",
       "bytes": 1903,
-      "sha256": "fc2fae261b7d3830f00782cc9523f58a9fc8548635eaacb6f6d472edbf8c2d8d",
+      "sha256": "b70252d0850e3133fa463ed0b843467387a72cb7656c55b08e357c35300b5dd5",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_fire_natr01.json",
       "bytes": 2803,
-      "sha256": "55296dc0a0bc1e00d0207c220c3da1e655ac508b1769e7165024bd6301c87551",
+      "sha256": "dd5109d9258b34e7ad3389378d662bd53bf10ff9e1149a9cc0879346c51060a7",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_generaltype.json",
-      "bytes": 1939,
-      "sha256": "c23ce3a70d0dde2f1cd1e4252e4bdeb419961d08651e0d918b4a1e2aacf18a4d",
+      "bytes": 2055,
+      "sha256": "4da5f3a8ddb0a308f85579ca1311dc9f9b7d96bca08abbf224ffb85e4581b4eb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_heal01.json",
       "bytes": 2646,
-      "sha256": "3a54545a09bcd8abe73d9d39cc14634603763319aab85291cbc8e7087ec6d6fd",
+      "sha256": "31944393b8bec2d45b503e509de6f8376f6177d7f231c7ad2e9c93287378d0c6",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_none.json",
-      "bytes": 2297,
-      "sha256": "93ad1706a987d8a96d9e2ae8cacda76de7dda3d4e8cc8814efbbeca77bfa6e46",
+      "bytes": 2491,
+      "sha256": "2d71ab4759b10d4c13ca53c5d09663fd68a4debc52a114874ccb9f79459e67b5",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_phy01.json",
       "bytes": 2511,
-      "sha256": "b44b18b5015ae8f2570b268b6d604814000c44405d2c5ec24bf0ae8314a2fcfe",
+      "sha256": "38688a6a771168dae2945ddae8321db6a4cb5b8df6d54cf828015a9f80169b3a",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_poise01.json",
       "bytes": 2437,
-      "sha256": "b44788cd58410f685df4f3460d5b92ba82757a6f4e203991dea7ce9dcd324f89",
+      "sha256": "9222c77df90e3ff5d3e3665ec44e607f22605cc27d5061f83ca8f791bd77cd84",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_pulse_cryst01.json",
       "bytes": 2598,
-      "sha256": "ccae05bf7aa0e079e98c10d02f6847799a9717d4a7b0ff9569e3e7baf74bb544",
+      "sha256": "631b99cf9d44e15bb11731adb0ada274027fee0308632f6f54929ac32c1c241a",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_spellburst.json",
       "bytes": 1787,
-      "sha256": "51d088b5f63720a17a9eda49b087fa3b91b1be09d4c161fc58a0fffae71a1adc",
+      "sha256": "4fcb0c8069464bd1717e4cad8f740896a02c42749f3a5eda688d9c8944bf4060",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_str01.json",
       "bytes": 2140,
-      "sha256": "54e760b917847305474965d1a452fc5d117d43911b7df8dae2c01672ab19e378",
+      "sha256": "49c8bd334fc2efcfa5ab830036211e3ccf7986be7a1970d15d99b78650ac8fab",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_stragi01.json",
       "bytes": 1617,
-      "sha256": "a4713fb39930044e087214e6c077859836f5d62ce6924a139dedf51923615b28",
+      "sha256": "b383aaa8a125cb0d29b188bb82e4e684b56f1ed5cc418b20435e3194cb54c304",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_usp01.json",
       "bytes": 1809,
-      "sha256": "eb4cdcf4f70ddc8cd90aba7e4c65b06d70e8ccd3b1797d3400b37d2e9d839c99",
+      "sha256": "2e3993a34d5d7e777fe734265e0f766957731dcc9bed318d07d07e9bff9c2b5e",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_usp02.json",
-      "bytes": 3099,
-      "sha256": "298c22bd81e068a8554145acbcc8c8c372b413ff0a645ed3b188d954bf6c7024",
+      "bytes": 3209,
+      "sha256": "9f63fdff61683414c3e74d8e15c01e4108539f24d538566df19f6b11bc42ba07",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_will01.json",
       "bytes": 2033,
-      "sha256": "05085e21849bc93e3146bdb4804070cc725b5705e8840e3f0f153fa22583bedd",
+      "sha256": "0209ae00ba3d140b971fb43e4e24d0794bbdfc39c8942405232f480198fe7ce5",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_wisd01.json",
       "bytes": 2286,
-      "sha256": "8a41a4044b4fc2c7518b0b1fb988a78e337dafb784d5810c1629806d561e3a4d",
+      "sha256": "bf87f23ba49901d8584864173b9fd9bce175776ea2adc0fab9a55fc750f03471",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/items/suit_wisdwill01.json",
       "bytes": 1648,
-      "sha256": "406c94eacb99fc267363c1727fae5f9e3223716a44b93379751fb2d977ec0af5",
+      "sha256": "3e6d9af4673184423fe5e69345b7ace19db7deb1558e55516bd06457d7ca8df0",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/equip/pieces.json",
-      "bytes": 457819,
-      "sha256": "09ab9f4507bd8ed6feb10c4b4e8cd9f4d37c20104f1d262837609c08fb1da74f",
+      "bytes": 481893,
+      "sha256": "8c3992f484634f18188171c7d99fb7423a72e21516534a77123965d3b12dbb47",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0003.json",
-      "bytes": 3664,
-      "sha256": "f5beb6ec7adca354da58bc0ea762548c34fd1fe3a6332b37893a9d060ba43ce4",
+      "bytes": 3693,
+      "sha256": "c49954ee63cd4606b4bb11ec81d86916651fea950fde3270995b8999d6f04f69",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0004.json",
-      "bytes": 3908,
-      "sha256": "8045545363bdb9c85d5d5beecbc5d8544fa9ef41cd4ba59e84bb1cf0cfaf96bf",
+      "bytes": 3937,
+      "sha256": "3ae82670888fb0c2d731108ae6899042aa573f6d36c9c16ec1675adb14b64d25",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0006.json",
-      "bytes": 4613,
-      "sha256": "e0dee865a8fb966646d15b68fbfbafdd0c91e7e26309f2829bc7063a341454de",
+      "bytes": 4642,
+      "sha256": "5e15819afc65ffb110c56925fb2c7f86d3cd492acfd8d4eac3f83df05d363cbc",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0007.json",
-      "bytes": 4803,
-      "sha256": "13abf324b78fea29fb4cc041e7f200834bc751242cde8d1c6aecc2eab399cc08",
+      "bytes": 4832,
+      "sha256": "287b47478b64ca1ad5fb7293653e8203d539eb8b67ad61d49e25384baa2a8b30",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0008.json",
-      "bytes": 6753,
-      "sha256": "5dd5c4cfbe141f8109dbd1a9b52aaf6006e2ff802ad31eb05a1a2260a346150f",
+      "bytes": 6782,
+      "sha256": "0d813985a5d20574c46899426e64a6651cc12700506c5863a8ee35089e386f76",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0009.json",
-      "bytes": 6850,
-      "sha256": "3633195b04ba0f627712a624805beb8468520cc0f89d2394eca857a47f75666c",
+      "bytes": 6879,
+      "sha256": "dc0a658540ab9575031ee6d54a57ad2f4905877779987cef5c40fa129de45dcb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0010.json",
-      "bytes": 2848,
-      "sha256": "b9e15783881ff1603d62b1a19a99d38292761c44bc17312eeaee37420d7ee428",
+      "bytes": 2877,
+      "sha256": "9d345d7919e2091c771f99d0b7084f5cddb9ab3e29df6a230c40062b9c1ef04e",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0011.json",
-      "bytes": 6635,
-      "sha256": "f8af198537a869a5c387e817ded9ac01959339a459287f7350e5b6b73d8dbfd4",
+      "bytes": 6664,
+      "sha256": "e11498ad74106b84dd93a80d1e50c077d913c9dc250a529453eb29e51b203f2a",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0012.json",
-      "bytes": 4222,
-      "sha256": "a408b412e1d1ddbaf6d6b5c1d9768548624e7bd14ee4a5fb9f1602e8a2572fba",
+      "bytes": 4251,
+      "sha256": "f121a45d0c21e187f3fd540e190b57a8c9380f3895d766fa3f38f73b7cabd379",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0013.json",
-      "bytes": 4919,
-      "sha256": "9cd16e10400cccbb9be61704b5cd2c819ece6b81a3b13ed8fed584b566304b50",
+      "bytes": 4948,
+      "sha256": "28b7573da76fb881c4c9415cb10310ce47f09461bad7366039e59ea594de211b",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0014.json",
-      "bytes": 4740,
-      "sha256": "05a7194e76ed274ca61449de2a908cdd60cf1dba8015b6c477d1661c6abaca88",
+      "bytes": 4769,
+      "sha256": "bbb3bc74f8cb265712cfaed471c1449afb88157149da3cd57db9a4b68e11909f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0015.json",
-      "bytes": 4368,
-      "sha256": "4b3a5003e5ac0e073c991de6720d8f1b7ee7616dff64e0d36468df47be643403",
+      "bytes": 4397,
+      "sha256": "7364d45eb5d395a74b003fa0688375c17fd0fb3bc1ce20db7e2a66e3383c7abb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0016.json",
-      "bytes": 5876,
-      "sha256": "fe2555f7b47c0262509f10256984bf72a9a18614816c2d44fec47e31c353f95c",
+      "bytes": 5905,
+      "sha256": "0a47f1185f360e254b42dd0b19e080a85505116ce994fb046a004168b4aa13ae",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0017.json",
-      "bytes": 6100,
-      "sha256": "581badb930340b4e218fdf79e75bbe5751328fd5bcda08b59a1f52ac92afd205",
+      "bytes": 6129,
+      "sha256": "20012b8e1d50b22cb377fa771f057e555b913e7b2e2ca1c20bc8a2d10c1c09f9",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0018.json",
-      "bytes": 5512,
-      "sha256": "ee3e90efd4e47f6a01667be7037bfd3b836120cdde3b06919336fdc775d335cc",
+      "bytes": 5541,
+      "sha256": "fbb90cb30fc8dea9e0c8c541df3880c944118a25ef8c15f93583ab5370964762",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_claym_0019.json",
-      "bytes": 7216,
-      "sha256": "d4f4e6c50762e9575504e223ed866fbec5164453ac0a960711406d61200f33b8",
+      "bytes": 7245,
+      "sha256": "a305669cd5ec928f88200d48dbc99751e15e6593230c2c8fb3a5d81c0b7b32ba",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0001.json",
-      "bytes": 3803,
-      "sha256": "f3f439f35b4a85bbeb6d7b7c0f31026bc294cad5834a0e57b2655d9615b9d51f",
+      "bytes": 3832,
+      "sha256": "908a199347cfc5ed9e8d78cf45b3ba4247a01b581a4ed3b478d3721b89181ec1",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0002.json",
-      "bytes": 3009,
-      "sha256": "f2ead3c0c6248371d667562a6d07797749ea1ffb7e850319e41c126fb3ddf125",
+      "bytes": 3038,
+      "sha256": "dfbd6ab0555916819ad2f85eabbbfd763ddb0f5317b6a49ea0ac9cc8ad2270c2",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0003.json",
-      "bytes": 4146,
-      "sha256": "ece5920635ddbe90ba9ba496a145de76b41b59be6c6b0654b1eb83528be79422",
+      "bytes": 4175,
+      "sha256": "82e774093c50fd6e33039c02315b916a31f6ff5ed90feb344080e8b85f0077d9",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0004.json",
-      "bytes": 3530,
-      "sha256": "af6bea487b64cb9aa0f0021e0c5a58c931c4ecabf166f5bb886e8e3c315cff83",
+      "bytes": 3559,
+      "sha256": "4e9a69d5ab542495a22de6aad48bc7921160413844f8dfc696b2c10880fcbebd",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0005.json",
-      "bytes": 3481,
-      "sha256": "f2ee0615bb6a67e6374a31394d716578fd5b65a25f2258b9b7a46dbf0b1db9c4",
+      "bytes": 3510,
+      "sha256": "f95e2512adb48500aeb5656df8d605e2e28b6d6539d884781d140134b3a235bb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0006.json",
-      "bytes": 4887,
-      "sha256": "69985187821520887c53f8276b84966fba100bb38c2047ef0ef9ec785d8ce642",
+      "bytes": 4916,
+      "sha256": "725d77965babc675180bdf6962a8d5c480c8e7da7e9b6aeda03143aad468c20c",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0007.json",
-      "bytes": 3522,
-      "sha256": "a995ef2ed2fe54c24ff985150d9ddcbe85cf89e40099910233c1c406067e989c",
+      "bytes": 3551,
+      "sha256": "a5832a6f515ce33ecf815834b29ab1ac7e2b324f733857c25552f2adcb8f3326",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0008.json",
-      "bytes": 3548,
-      "sha256": "14b55f8076e26c1124c2dbb8d8d5d0e9a228078960ad3e56a3f52e9fd39cf59d",
+      "bytes": 3577,
+      "sha256": "53696c3aa3e6057a6abb3f4faa5a763c08064bb1c37d8201078c9571aab758c1",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0009.json",
-      "bytes": 4793,
-      "sha256": "3d8f23980c0789cfebe59cbaa14b14dff4546e4e611cbd914408d53e638c88c3",
+      "bytes": 4822,
+      "sha256": "7a91910ba4b450f2b6187a49a804ed50dfa583ed062a670c6e7899417a9659de",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0010.json",
-      "bytes": 5428,
-      "sha256": "16356ac951a4a5e6eeae2b7251f2da0eed334b7614585cd8660f5b7fb8f33db0",
+      "bytes": 5457,
+      "sha256": "84a3d7f4ee74ada99524ec20809e39899f798f8f908cfeca219822906d3ef105",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0011.json",
-      "bytes": 4899,
-      "sha256": "def856f3d1450094b06f60a28de8d4b18accdecfbd269bf222490291f46b2993",
+      "bytes": 4928,
+      "sha256": "de1bd7e95c2b45be5571c45e2206c286c65aa8a0fc46fa335eb7ec0c2b093ed5",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0012.json",
-      "bytes": 4090,
-      "sha256": "c1cb5d17dd232279e65465487703287fc09aaea45f517464ae8943b5b67af44f",
+      "bytes": 4119,
+      "sha256": "95a0cf99c66d1a53876ff9049838bef9d13de2fa167b8d3fa86f2ae87f1ae89c",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0013.json",
-      "bytes": 5093,
-      "sha256": "b976f5bc035fad20a7cdf0687cfabc43aa041f9f50440789af5b907a08eb34ce",
+      "bytes": 5122,
+      "sha256": "fe8a6348ab1b5a0180468715dbba1aa272b3734a86c6e1e6ddc49081072bed92",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0014.json",
-      "bytes": 6319,
-      "sha256": "516b8d3062aa79b2ca87cb0a767a9257bb8364fa4a44615090b241f868c22572",
+      "bytes": 6348,
+      "sha256": "bb95bf9d2665e414d9323e70db63e767a9baba435a86800fe6a34d621b771bce",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0015.json",
-      "bytes": 5874,
-      "sha256": "7073e8f69e75c0529bacfe17bfc085eb5ff295ce104bef87da4ab7c281720267",
+      "bytes": 5903,
+      "sha256": "52a41a9df8483b6c22271da5a79a6cadb4ceb543ad196bceef1d78abf344a8e8",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0016.json",
-      "bytes": 5307,
-      "sha256": "dad61e765bb09b0ecff62bc1219a09eba1a0edbc27565569473f31d9ad7ec451",
+      "bytes": 5336,
+      "sha256": "50a6b0ae7283a9293572c93eef5c4e43092acb9537aeebc107d36257f4c3333b",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0017.json",
-      "bytes": 5771,
-      "sha256": "90b257cb189a312b9721f98d4354d84b3a925ec76043a8b9421208d35614b774",
+      "bytes": 5800,
+      "sha256": "2029cd70519906cad61556a84e0bb256acb4d478beb62ac4e3b91a70ebebb343",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0018.json",
-      "bytes": 5374,
-      "sha256": "dc4244ec287a45189570ca486ad88ed9610e4408306f144ec26f0497a64783ae",
+      "bytes": 5403,
+      "sha256": "9b59f3c45ceece4659b837fc0cc4fd88b363d6f00552a605e6f2ce0d10548580",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0019.json",
-      "bytes": 5140,
-      "sha256": "cdc70ae00cbfb584a16fb06f0a699a3780ed431d795edeb0dae88e0085ced742",
+      "bytes": 5169,
+      "sha256": "285630535c7e1b7808360dfef7d325316747e14b6317336cd080c011242b5739",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_funnel_0020.json",
-      "bytes": 5198,
-      "sha256": "f702094661b86d603369e3c816490ab88d521d9cba3c20baebef9f68ff52ca9a",
+      "bytes": 5227,
+      "sha256": "8b53a9a84f0a341cb3e2ca3f8f15bfd094cad1999cf0dceaef76bf97643777c9",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0003.json",
-      "bytes": 3767,
-      "sha256": "9036ad3880f61cb3d821bf971189d6ccd21559309fbe2e779069c47d17da7cc4",
+      "bytes": 3796,
+      "sha256": "4ade9fd1f3976020662f61813e673665fb8303b607cd1eae4460cdabfef44827",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0004.json",
-      "bytes": 4511,
-      "sha256": "7fc3b06e13f1406d0511fe1a11a51d90532237a82b857abc8a5a4a9abbf16a1b",
+      "bytes": 4540,
+      "sha256": "20cc777abd6453270729d39f70d8741e46e8439b203c0d430e3368ac6ca1eec5",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0006.json",
-      "bytes": 4970,
-      "sha256": "c7f004272151032295a5e0266473cd7f7ad4466864e4c71664331a5492288b9e",
+      "bytes": 4999,
+      "sha256": "a95a2da2141bdf9d6a37ab564e361081f7b086388fe132d1f7c5923d6957e6c5",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0007.json",
-      "bytes": 6467,
-      "sha256": "e11a20afc55be2976a02deb2359feb3c21d6bd8cb0c6a3229f69975021c2c13b",
+      "bytes": 6496,
+      "sha256": "93fb69b1b2a697d19851c3789e8b35eedbd9b73ad468292d0f6896c1b191059f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0008.json",
-      "bytes": 3366,
-      "sha256": "ee43c41a7776df408b8b3eeb27b487d5b224e1ebc4562eca7e72c1de6874eb0b",
+      "bytes": 3395,
+      "sha256": "408cc7cf716de66bfefe507c913e87789f681d6cde91f99cf7c91f12f65a1178",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0009.json",
-      "bytes": 2865,
-      "sha256": "23a71ad67086a08d210ea596b20f324c03d2608e957d62845212ce47a40e9537",
+      "bytes": 2894,
+      "sha256": "a11a50091afe34f0bf6d503e7d3d027399ddd28af453d358ceb5f613f2804e37",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0010.json",
-      "bytes": 4190,
-      "sha256": "f8127a4000da37481c422ab1d408f1b60e61a498d9b87865d48d55b0c068c323",
+      "bytes": 4219,
+      "sha256": "22d16aa735753b3d0a49a3b8db052dd9ab7c64a71c99836b51fc58e7b3e5bd5e",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0011.json",
-      "bytes": 4323,
-      "sha256": "5f227a2ff6be764ff8dd9666cd65566bf47d1aaef98e123a419e9b2ffa5a2d7b",
+      "bytes": 4352,
+      "sha256": "3797b546a634cb698f9d908795b3ed8002c2b6f361bf0a067986348f058581fd",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0012.json",
-      "bytes": 3389,
-      "sha256": "5bd1fcf760e3649941b472ee3658c0546d3186aff9ac30ba45238c3aadf00b24",
+      "bytes": 3418,
+      "sha256": "f72c6276bd607e4f5c2590c8c298be138da6df784d7afe8dc9d60177fcd17011",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0013.json",
-      "bytes": 5831,
-      "sha256": "042a539a1e77bb456bd4fad1acb5a221a64252d42fb8e4ce666d977f516c8489",
+      "bytes": 5860,
+      "sha256": "71b01dc69ffc7bd532c1f3b634b6cb668c2336ff22a7a4a3bafa3ba7dfa3a6b6",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0014.json",
-      "bytes": 6175,
-      "sha256": "c37575d22ac0a82b971eb7d53e7835c99aa4a85835b8b477df25e8bf2d0f1f8e",
+      "bytes": 6204,
+      "sha256": "48425613028d06a2ef9e22e62b9206171d334d30f56668cf5bc4ea9eef33adce",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0015.json",
-      "bytes": 6589,
-      "sha256": "c6495f5e0108e86d6f695d8518cb1e8812468bc7432b4e3d6c79b89a78518458",
+      "bytes": 6618,
+      "sha256": "68a54ccf8a77eab525df6343e9c188824fd40d39d74b3c5d7b91f1ccc386fe86",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_lance_0016.json",
-      "bytes": 5200,
-      "sha256": "947627c2b6f2be40845fd33f5dbc4b1fea2571fff36c4712b83e17045acfbb29",
+      "bytes": 5229,
+      "sha256": "ef7b1300bba875e6acd746c3f21afe8600558c0f35cbd4efd88805df75891df5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/weapon/items/wpn_lance_0017.json",
+      "bytes": 6401,
+      "sha256": "a7c8082337e2d93de15642ed49366720c5d6f9bb93143ce079c567e842424e87",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/local_tables/weapon/items/wpn_lance_0018.json",
+      "bytes": 7216,
+      "sha256": "ef91f5c1d44d13aa3c6eec31aaf7c11ca23dbd6494cbb39f09d446ff552c6b4c",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0001.json",
-      "bytes": 2859,
-      "sha256": "80423ae9ab0856368afca813e120e4be963c9d98547f7146fcba7e7dbbbd5410",
+      "bytes": 2888,
+      "sha256": "eae9c294b1d39596bfd3b211efc1466711a1ac837b5ba1ac2b001b03a84b21a3",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0002.json",
-      "bytes": 4546,
-      "sha256": "978641e94d770dfe05af576327bd3535e00678cc9f89c188a06d57ef36f09199",
+      "bytes": 4575,
+      "sha256": "0545c4c26ff2da5c8465ff7de4b0c26de45a74346c81ad3ca0dc95444c18cd5f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0003.json",
-      "bytes": 3750,
-      "sha256": "9ac5df906d0aee4ebba9a8fe53470a5f340644ec08e5418bd96e6512b90ff428",
+      "bytes": 3779,
+      "sha256": "a59071bc2fd36ab29fe08b81877bea8437cc68c5b17fe215b06dc62b3efdb43d",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0004.json",
-      "bytes": 4902,
-      "sha256": "381695007b58f6b87fc9ce1991d53b17a576bd7ce812bbb0ce43a90d426854cf",
+      "bytes": 4931,
+      "sha256": "c6a321d1533f533daf911612b92a00f3a4e4aebc79d103148db4c9ff5f5c1463",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0005.json",
-      "bytes": 6167,
-      "sha256": "8a9c2f3fcd56192a6704cf93d5515ae7dac0d839733aa32f6f36e9c6de4945bd",
+      "bytes": 6196,
+      "sha256": "1a14a5ad85fd30a3ca1796f2251d2ca1c9b54cf0511f6d810559b78699d40335",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0006.json",
-      "bytes": 4965,
-      "sha256": "603687aada0f4dfd1734735e51dc4392f35fe3fe761b1496cd810620159964b1",
+      "bytes": 4994,
+      "sha256": "c070e6b1450978247188a78780ec133b3160e8ba378790313797b9786bcd8caf",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0007.json",
-      "bytes": 6445,
-      "sha256": "32c5e000c2306d5736325ed7cd31fe441fec810f58ca0909fad9ef8bbea7fd77",
+      "bytes": 6474,
+      "sha256": "f85d811cc9342464bb2bc0320ec03e6a23c147b6cb15e9c49d84f681d3e614bb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0008.json",
-      "bytes": 3830,
-      "sha256": "144486198c1626e2189c83a825cc5878e2e3534ff4388c6f64437f3d364a2f56",
+      "bytes": 3859,
+      "sha256": "bd2869d03bd33fc7e144ab0bb9598723e1d6487439f5ae364dcfe463566406a9",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0009.json",
-      "bytes": 4242,
-      "sha256": "7334f27c094957375b8cc303dbe207b6b636d7dc584eeefc28b6d4215ac3e966",
+      "bytes": 4271,
+      "sha256": "98ac34d1d4efb806753a442d1d7476790b1d5896d36497e91cc6481cd7d5858c",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0010.json",
-      "bytes": 4440,
-      "sha256": "c75b3f4c28c0c3c5e093a3873e92c52731156a5b01aeff6edb3d836e072332da",
+      "bytes": 4469,
+      "sha256": "afcee6a845418781766b0227a9a7cf417aca893357837d4313473aa1846fdf36",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0011.json",
-      "bytes": 6820,
-      "sha256": "4e06aac26d08258df424ed74ac914bf02f931251bd9420c440504d35f338bbbe",
+      "bytes": 6849,
+      "sha256": "abf7d8c8abb8fb82a31fe5118ba973547d25f527f0be6a5159c674dd2fb694fb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_pistol_0012.json",
-      "bytes": 5457,
-      "sha256": "67e2ff771c7b5ca6eae0fc670a19b3598ebd6af33f000409f7aac9ae3ba5ea6f",
+      "bytes": 5486,
+      "sha256": "71e67b7b276bdf0a553d931adf05654774276005cc10876695cc18d2d9843135",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0003.json",
-      "bytes": 3710,
-      "sha256": "8222bfc5a6f2c60a7b5844ef4e023164d177178788d5205627517dcae87a2dc8",
+      "bytes": 3739,
+      "sha256": "dc95cf2045c9bf52c980bc55bea57c8db6751ece9edbe48b2d5034ed1b40a646",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0005.json",
-      "bytes": 4237,
-      "sha256": "e6586dcaa6151d75efcc8d514009f8cb9badd8927a703eeacbb48eb23f5e7948",
+      "bytes": 4266,
+      "sha256": "dcf1cc685075387abcc20ec4b511e00f9834f23c78cc6d988a9ca40a9338935e",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0006.json",
-      "bytes": 6178,
-      "sha256": "32a9d7694a07582f83cf109e840cedd56c2f41649d5f95c6430be1238f0da308",
+      "bytes": 6207,
+      "sha256": "0286086eed9230aa25847069deaaee51733107fef99ae47d0227fa9f0764bf3c",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0007.json",
-      "bytes": 3895,
-      "sha256": "978eb53048092061e7730a351b0c5c8d7b8840e7e943fdac9a76b98e0b7b5f18",
+      "bytes": 3924,
+      "sha256": "583859fed2e0e8a5b4c3dd852202c1dfdc80a3881c8045c59c1a803d8fd757d9",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0008.json",
-      "bytes": 2925,
-      "sha256": "3da0be18a5301a9d3059663763d6a8a92c7b25fccaebe1a0adfff1d499f7e99c",
+      "bytes": 2954,
+      "sha256": "880c292e9a8423b111e9f61b3ada6568e2777693d5a59a97dadc7945c9c40b30",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0009.json",
-      "bytes": 6942,
-      "sha256": "fd3801386508635e87737c0059b5f590ea57b34a67ba14a12f0bd12dc606747b",
+      "bytes": 6971,
+      "sha256": "73649da52aa212418726de7c12a59bfdc1296f5c23c46128465bc91f3950cc06",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0010.json",
-      "bytes": 3736,
-      "sha256": "2d2f4631bd5f2899f119e6c895c59903cc469d0bd0b68d52da46283052553002",
+      "bytes": 3765,
+      "sha256": "3bf67e0a331decfae3cf56989c2aab30f0c5b9182653e237593027d3e13a9fe8",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0011.json",
-      "bytes": 6737,
-      "sha256": "0d2ce50ac43d41637eb84d9a042593316653eaa642316a350d65e20d93340b22",
+      "bytes": 6766,
+      "sha256": "07f5ca1a836ed064309c19ca12f48664e99a438436b709713fceb00d4b214876",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0012.json",
-      "bytes": 2957,
-      "sha256": "1767c1a600ef24dfd164c53908a05aa558f3869311396cfbc2a14a1ab0a72bae",
+      "bytes": 2986,
+      "sha256": "4611d6515adf2772efacc83a979fb593bb92f7fe6bd4f35d6ed1b85bb0a1938f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0013.json",
-      "bytes": 6013,
-      "sha256": "016009a3c769697a374a7aa6dc21244b30258cc86601e2f6605629faa272fa06",
+      "bytes": 6042,
+      "sha256": "84c30f6b4043965fce45b7676562a175bb0a59911934e6c66205770098d668eb",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0014.json",
-      "bytes": 5847,
-      "sha256": "cab7d3f6dfe452bb4ccea54d370adb156e7dd9b385b7b44e694aef57762828ef",
+      "bytes": 5876,
+      "sha256": "ffe42c1507928c146285af0748a75f924255ae5a585ad2cc796a1c2d926fcfa6",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0015.json",
-      "bytes": 5397,
-      "sha256": "ede09af0253525fc305687affc222f8cf3d7304dacb5ce4a0b0a663c1a11837e",
+      "bytes": 5426,
+      "sha256": "fd45d4ad79a165127dfaeaf0357101ec7541cd0c7e86211c7c27d0323be8f08e",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0016.json",
-      "bytes": 4748,
-      "sha256": "a453bfa2d44706452e1aadf9149464d151451824ba1c3a1a33e3100b0c98e6b9",
+      "bytes": 4777,
+      "sha256": "f224cab86734d53d0ad5470349a1852ee6ed5196a99e82f17d87ce57885ac466",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0017.json",
-      "bytes": 6209,
-      "sha256": "99c8ad95f5493b433f7387d62b8fd922910c99171c985d914c3e3cdd0b33d7f5",
+      "bytes": 6238,
+      "sha256": "ce0f95bff42e56684298d288f9aed1e538a2c045f4b5fc97b40ca03febad59a4",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0018.json",
-      "bytes": 4005,
-      "sha256": "8951e0f3cad8862d9e9356a2134a02df6af938846421df4e01bf60a6718b7595",
+      "bytes": 4034,
+      "sha256": "7090973b804000fc4579112378b8ba9a4f62e13f3654126827f01d08b63b4707",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0019.json",
-      "bytes": 4866,
-      "sha256": "2ab505c0058c0c7963f24222298ef4d63808262bed1055ac87b74921b18d361d",
+      "bytes": 4895,
+      "sha256": "f11227db56258352c6fdad1808e52228f1bbef874a6211ad268a4fdcefa08451",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0020.json",
-      "bytes": 4514,
-      "sha256": "5fbf8496c6f81f747bf45411dfacbc38d46a9df61754beb8265dc54f286cdc1a",
+      "bytes": 4543,
+      "sha256": "6cd582c94c6ffe60aefd5488d33ed05352893b25afc89efb616f818ce682287b",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0021.json",
-      "bytes": 7079,
-      "sha256": "ab082e19bdb391a03cdd2743a9edb6bdccbd0face9e2835200e9a7c92e50f66c",
+      "bytes": 7108,
+      "sha256": "f2e82a557c9a09e07b320544e82485acb4a1e2f0c49e5af4ae61eb4f1280da8f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0021_ink.json",
-      "bytes": 7105,
-      "sha256": "d95bae2ab7a80a19c8818790f83d4c8d35cbde910481faf4c9e080229b6e41c2",
+      "bytes": 7133,
+      "sha256": "439b14ecb831ebbe49eaa8dac07d0070e8e9f6d5ca4d64a4e0e7e0e816efcf45",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0022.json",
-      "bytes": 7004,
-      "sha256": "f499f598df79224bb1c6e8dc0b89fe0364740d1303eff7029aa5a44a53472b1e",
+      "bytes": 7033,
+      "sha256": "88e27b4a5414ba8e35adab21e96acac2fe35caa72a908a9fdd7eea191b6024ec",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0023.json",
-      "bytes": 5896,
-      "sha256": "71826db03569c3ed92aac75b4baab8e064cb8260c950bd4cd35bd4096dc840d4",
+      "bytes": 5925,
+      "sha256": "e423455eb0ebea8213cbbdf2b60e65b3e79378a5bdd9f7d51d312ba14643a764",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0024.json",
-      "bytes": 5763,
-      "sha256": "1c52da06b7be7b803c9cb909418f737742dc4b9172e557b728ae327e0a0981af",
+      "bytes": 5792,
+      "sha256": "892a5d030db4d2b26f7c978186b2578dff077d0f1e717aa04e499d99268c25e7",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0025.json",
-      "bytes": 5276,
-      "sha256": "86daf799a38025f1c019abb6cf61e569bf21f9f3e3ba55babf4c1cdefecbf547",
+      "bytes": 5305,
+      "sha256": "da9cbf84b7b1586e918c7a3eb2b17d19d86691f461bfb24081f1c338612ff1ba",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/items/wpn_sword_0026.json",
-      "bytes": 4601,
-      "sha256": "7b1e04b1b7a43875e7c32d08a619b568d70048a37fe94654f942dd7d9f8d54a1",
+      "bytes": 4630,
+      "sha256": "a4360efb443ce9c8e72cd1cd497c4221453f0970a2bc0dd8795cd036818f678c",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/manifest.json",
-      "bytes": 26242,
-      "sha256": "0a445609a0c677257ed8f62314e0158c1f181401119814fe67335d3030bbc650",
+      "bytes": 26760,
+      "sha256": "24f2e3caf5b7c810aeb6b218771b474f28405f09c43628195dd87c8c3817029f",
       "origin": "runtime_projection"
     },
     {
       "path": "data/local_tables/weapon/refine_catalog.json",
-      "bytes": 52140,
-      "sha256": "f4bc10d1dcb19a23650576d386f6630f15dbc8989575a6612cfede9997e0d617",
+      "bytes": 53353,
+      "sha256": "0717a11a9c86b6befd4ef8d4b1bdd1cdefb6e7f61c2c11aa59ddef003bb70555",
       "origin": "runtime_projection"
     },
     {
@@ -16693,8 +17107,8 @@
     },
     {
       "path": "data/packet_semantics/mechanism_registry.json",
-      "bytes": 405033,
-      "sha256": "f5cb2a93a8ce1bc8cf43c1e609824674820026617992fd5e5742151a2820e271",
+      "bytes": 406851,
+      "sha256": "50886674f6567836e07d475c3161fd7853cc45fe82723d70d6181808ede7f0ab",
       "origin": "runtime_projection"
     },
     {
@@ -16711,8 +17125,8 @@
     },
     {
       "path": "data/packet_semantics/skill_numeric_map.json",
-      "bytes": 435560,
-      "sha256": "a86c43459d99b17e821ccdfe0582721d83f6d7856e270423ffa998210bc3f853",
+      "bytes": 435500,
+      "sha256": "ae5e902781cc3e793a940252bd3bb1577b52be3c6ea0705695539c74a6509ec3",
       "origin": "runtime_projection"
     },
     {
@@ -16723,14 +17137,14 @@
     },
     {
       "path": "data/public/contract_tags.json",
-      "bytes": 63420,
-      "sha256": "1b3e51b426dbcc7c1b2afcf1aaa4b86aca79e3e9f51facfdba337f31799b2846",
+      "bytes": 67477,
+      "sha256": "5285945b23cd94a6b27668ccd6d5cd3b021f6c04ebec753b61d45e9239107df3",
       "origin": "runtime_projection"
     },
     {
       "path": "data/public/server_texts.json",
-      "bytes": 7620,
-      "sha256": "d0e5abf4723377cce467805122f816062f9a9e5218b9b1ee50a05f10c9a8daec",
+      "bytes": 9352,
+      "sha256": "b8263dd2b5058a84fc041574590645c3b6f12c7531238d8fe0ae296d4aec8af7",
       "origin": "runtime_projection"
     },
     {
@@ -16741,8 +17155,8 @@
     },
     {
       "path": "jsondata/CharacterNameIndex.json",
-      "bytes": 1031,
-      "sha256": "f3044ab47a10ef2158b03db28d5ffd2c60467c16993d1325b9971f8eb7051878",
+      "bytes": 1060,
+      "sha256": "e6c897923bbb6d29b7b6f89a4e7a9ff497bcd5613015bbda3796ea85054d4b60",
       "origin": "runtime_projection"
     },
     {
@@ -17109,7 +17523,521 @@
       ],
       "scope": "Character names, skill groups, base attributes, potentials, skill metadata, buff lifetime and presentation references; no typed damage or rDPS approval changes",
       "display_adaptation": "镇影/奔霆 split uses the replacement heading in CharGrowthTable skill group description"
+    },
+    {
+      "base_url": "https://data.akedata.wiki",
+      "character_ids": [
+        "chr_0040_sweetpie"
+      ],
+      "table_version": "1.7.2@12190603-5",
+      "asset_revision": "2026-11-27T04:15:49.655137+00:00",
+      "manifest_sha256": "3c2b6d472a34661f197db8fbfe3b65e5bb9ec5425238a292a6bf85bf163f2188",
+      "asset_index_sha256": "92b42be8b4f341eab4bdf21b7228d2e94bd84e67d8f348b1f01c2f036106e758",
+      "files": [
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/CharacterTable.json",
+          "bytes": 11609768,
+          "sha256": "28eb4ce49b7f39ae7afdb33bcfad552af807047947ab254d03479ed2c2f059f3"
+        },
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/CharGrowthTable.json",
+          "bytes": 1740308,
+          "sha256": "c805d19db5f33c64ea40449c00161198495d4c6efd7706fc59223f1a44f5c9c0"
+        },
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/I18nTextTable_CN.json",
+          "bytes": 13951959,
+          "sha256": "f046d8eea5f79e487387c5aa47cbe0fa2e857b903fefbc15dad059b66d2142e3"
+        },
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/SkillPatchTable.json",
+          "bytes": 7685872,
+          "sha256": "0ecf59a37283aad206a7d371a92012c2f6785791f479bfd7f00e5b3368a77ea6"
+        },
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/CharacterPotentialTable.json",
+          "bytes": 82101,
+          "sha256": "a64bd0861244c890580dbc04747a8c4aa3e6b027618a27158b8f5a9d8f16cce9"
+        },
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/PotentialTalentEffectTable.json",
+          "bytes": 671901,
+          "sha256": "65f263f85056b0a1a85719de01bc6ff484b49a8cbac728944024e358662c700d"
+        },
+        {
+          "path": "public/1.7.2/12190603-5/TableCfg/NumIdStrTable.json",
+          "bytes": 1161098,
+          "sha256": "46929a41beaf777b4b2b20fab126bfd3076dbae3e2c12fe0734288da024e0866"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_combo_skill_atk_up.json",
+          "bytes": 4456,
+          "sha256": "161f0f85fa3e3c3a78dfc012b26b66d9ef1d4d06370f7ff0e8668af919ba02b9",
+          "md5": "87b6c1003810fd150f273a8a7dad3093",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_normal_skill_hammer.json",
+          "bytes": 43706,
+          "sha256": "d0b8c11bbee9b488f1c3195c1d5c9796a88a0fbe8e939537cbe77352fb3e21b1",
+          "md5": "f7b79e0673450960e1363756ed6f3f29",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_normal_skill_ishit.json",
+          "bytes": 2667,
+          "sha256": "569c909ae2fb412a0a6ba07db855b4139b5cdcc7426e54f1b95d04d3dbcaecfe",
+          "md5": "fe7469267b64648090ebe5a2653749a8",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_passive_talent2.json",
+          "bytes": 9312,
+          "sha256": "e94e87324a6a44b1364f0302ccb6791f47691bfea94778f41943d56abde1978f",
+          "md5": "ec17c2113e07dcf71494d9b883619c0f",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_passive_talent2_do.json",
+          "bytes": 2620,
+          "sha256": "e93630dd57018a8ad1c9031e0bba3aff1451d4f92fc7af1086caa1918e96ca0b",
+          "md5": "4f955b0992917c18a13a46e8f0fb623d",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_passive_talent2_fx.json",
+          "bytes": 8463,
+          "sha256": "ae7e54e332030cba3ff299a0d8f795607796de35d2897931afd149cd82699a24",
+          "md5": "44e5c926a2fbb6c6145eef2321a86b45",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_passive_talent2_signal.json",
+          "bytes": 2624,
+          "sha256": "22258edb9e102b040e5e5f37f64944cf182382960f78ece0e5c7396032a81464",
+          "md5": "c6abaec50d2e5755b47d1dc7d703e548",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_potential_5_effect.json",
+          "bytes": 36964,
+          "sha256": "fc90e4eb5f0b23b774983baa1c25335604b08d2caeec4e76da50ba668c70e121",
+          "md5": "3b8ca3f998c2f22b45ad199bce854ad6",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_start_fight_buff.json",
+          "bytes": 5558,
+          "sha256": "44978ab6031278996edc158843c7a6bf343b9c8f7800fa4088abd45839b59228",
+          "md5": "67172f071bb4574b959b5010b7326291",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_weapon_count.json",
+          "bytes": 9527,
+          "sha256": "33a20c98681be15c4a3cee7fe414ea58e5ca907f28c4779b69f84c2a2b754b7a",
+          "md5": "6bd87a55cb4337043f0b44da4c9a9c66",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_weapon_count_sub.json",
+          "bytes": 2670,
+          "sha256": "e6e6b80ef91d063d1ff97d0da3d82d468af77c947590f74207b948bc66597343",
+          "md5": "f53c868079789766908926e0301404a1",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0040_sweetpie_weapon_recycle_buff.json",
+          "bytes": 2638,
+          "sha256": "b88af2527103eb10b92a7ca3f37340683d7249ef0e9429b0c453e713f73bea86",
+          "md5": "32619b02632a561f23bd139b7cfd6531",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_delay_trigger_chr_0040_sweetpie_combo_skill_01.json",
+          "bytes": 48939,
+          "sha256": "5a9b3be7858abebeb24578f198cefb2843cbb46d434c9100d1371102263d28ab",
+          "md5": "cd9379c4e23ae4e071d6dc6cb15546bf",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_delay_trigger_chr_0040_sweetpie_combo_skill_02.json",
+          "bytes": 17844,
+          "sha256": "1b6a7dff0a4efda4f48e3c09eb725e55fa006a882bb9bd565e899eb2c4068c3c",
+          "md5": "0ac8f0027f5bc07a061b873ff32d00f0",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/BuffData/buff_delay_trigger_chr_0040_sweetpie_combo_skill_03.json",
+          "bytes": 13061,
+          "sha256": "a812a13091b34d0f48f3b481a841d716fd62f19167106c768ef5d49c1fbff817",
+          "md5": "5841c6406288110365e2d3ab37ea7575",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack1.json",
+          "bytes": 79886,
+          "sha256": "ad42e08ca306fd6dc8fe2859f215ad2f82b3edebb730bee88397049dec483564",
+          "md5": "c322f6d9be26988a0e9d61b927d38558",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack2.json",
+          "bytes": 156585,
+          "sha256": "b2a70e6184e24f8b5faf939b89f38be7097f1c2e477af36d6e1e1d7f41687994",
+          "md5": "4535acadde1ebb5987fab84bd8cb0ef0",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack2_projhit.json",
+          "bytes": 33580,
+          "sha256": "db5455ba07b0b20db49eb6e670b2044113d62270733e69d14914daa70178d044",
+          "md5": "c8da6793b3ec80093ae3560078d1f47f",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack3.json",
+          "bytes": 80047,
+          "sha256": "b476abcb21f4adfd0afd961de5fd113fd5434aa909ccbd53f87a4813fd4e60ec",
+          "md5": "9bb61d74cdf8e334363fbe4130dde633",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack3_lance_abilityrange.json",
+          "bytes": 15853,
+          "sha256": "eca657e7585551d7c328b03547d5b1f0d68807aa5f11bfc0fc036cf808f9ee43",
+          "md5": "18336eb1dad7f7ab9067824a75d70f85",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack3_lance_end.json",
+          "bytes": 9910,
+          "sha256": "2cfe9fcbad3f52e088d6cbf09b6485afe1fbf8093af15933db920da59571db17",
+          "md5": "c79a33bdb01cdb016574edb45edfa6fa",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack3_lance_end_abilityrange.json",
+          "bytes": 29734,
+          "sha256": "b4c3945b428cd9a8dee0ee5672d9e37b66bd52a43469fc038a3c45ddd15606d5",
+          "md5": "281909d8c395bd3d21141552d0a20934",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack4.json",
+          "bytes": 319851,
+          "sha256": "65203b099051448f55de8d4f98f1c82074d311dff9480fe2a81bd1709f995d9b",
+          "md5": "fb8ea651b4a7a00871f68f651af2a40b",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack4_projhit.json",
+          "bytes": 27780,
+          "sha256": "17c148c757a96c4ce355db15a7504416171a2ffae2b2990a799892d3aa403858",
+          "md5": "99aae605b7623b04c9acad221b89fc81",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack5.json",
+          "bytes": 194785,
+          "sha256": "4d1e1f82b8589f3c1d17d8f530f3bee4f82323fd47770aa8a725bca1643d5243",
+          "md5": "856ca6bc800acebee5c5bbb586227a79",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_attack5_projhit.json",
+          "bytes": 30582,
+          "sha256": "2a8fec5b4fc6173454062e7831cd43f7e36a0c12d76f0055afea4875597472b3",
+          "md5": "eef6b7220f45b804021f3fcb85b0158f",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill.json",
+          "bytes": 311365,
+          "sha256": "803f6b409f094490c1e24cc015e1750553bb653cc13060e3b848de1cee4bed8c",
+          "md5": "287c97ec0666f70cead5b10677253974",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_leaveweapon_2_projhit.json",
+          "bytes": 10033,
+          "sha256": "50227d9039a9132314f3a75ad2a1888b01d782ac175ca14aaddbd5c1d4e29959",
+          "md5": "4e84a53f0736e83fde2e18239c978a37",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_leaveweapon_3_projhit.json",
+          "bytes": 10033,
+          "sha256": "dfb0a83edb28be103826fdba84bed3b7ee9a0a3d3ba7382c9bc551e09ca42c1a",
+          "md5": "aea749f17bcf4bd23e30babc890534bd",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_leaveweapon_projhit.json",
+          "bytes": 10027,
+          "sha256": "c5d2f2d95318b2696712e6f93b81b8c3c839f47abeded60074bedaafca3d90fa",
+          "md5": "361f0cf201bd30182de40666cfa6a718",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_projhit.json",
+          "bytes": 109558,
+          "sha256": "544956447b5249c6ceae140432b73585e1ba180416a10637c831d98a32372a03",
+          "md5": "1fd050d28372622ed610b7a46880abb1",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_projhit_2.json",
+          "bytes": 109568,
+          "sha256": "31daa2e22b82ada0567a93d29542f05436916c058bbc2c0811e649fb262e8577",
+          "md5": "164dbbb83e24b2ff5fb21ca3da3e5c89",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_projhit_3.json",
+          "bytes": 109568,
+          "sha256": "e3dd8266f7fa173608420cb9537a9e21673760c602ba2301c988ed6d6d03e159",
+          "md5": "bf105085301690876e81f156e0298eff",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_projlaunch_2.json",
+          "bytes": 26930,
+          "sha256": "e3c5ad764d386babf1f06e77145e253b1b06f957fe60002c89f35e4d0001c6c6",
+          "md5": "a1f9ca1ded36bd7a8863c20a6d3ad600",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_weapon_leave_2_abilityrange.json",
+          "bytes": 100921,
+          "sha256": "54f63b1bc826d4bb94c108ad18b19a7aa99bba6d87ef183d4029c8759ee0444e",
+          "md5": "d658cd350877d96e0c122b4fb7154442",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_weapon_leave_3_abilityrange.json",
+          "bytes": 100917,
+          "sha256": "d900150cfad3d3e503716a19ba5dacf90bb34f5c2c4e11679cdcabdf918f082c",
+          "md5": "fa05be13ba3acc477a18158621d4865d",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_weapon_leave_abilityrange.json",
+          "bytes": 100918,
+          "sha256": "25343c5e12870435faf84a6cc1bf2e9979cadcca77b09039e9a9f8e10d647eed",
+          "md5": "a3b19bdcf8df1577a908a3e3bbd8339f",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_combo_skill_weapon_leave_passive.json",
+          "bytes": 8264,
+          "sha256": "b4ee7f0bfaa628f82d03bd702f6dbae1450347314eb25bdbc93284f005b85445",
+          "md5": "0c4025a2e4f3ad32b80a5f971e2f8550",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_normal_skill.json",
+          "bytes": 1074353,
+          "sha256": "269d90203abb71f707630fb08316104f3aa9ec1ba5a893233e578744e4e81e61",
+          "md5": "8eb8118972b74e7dbd8e8b4476cd6373",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_passive_default.json",
+          "bytes": 35072,
+          "sha256": "619f21fa3b4d9ffc61d1f5adecd017b6bafc6be4216d684e6360f284f138fb6f",
+          "md5": "3f6495240d27e046e14339e8ba3fe490",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_passive_talent2.json",
+          "bytes": 16113,
+          "sha256": "5debe856bdcdcb24cdd93b1ae325929ad5cba7bc497ab08ad2aafd928f1887e8",
+          "md5": "b9c7e5b65a675c4e1d4df8c9f4816c1e",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_passive_talent2_2.json",
+          "bytes": 16383,
+          "sha256": "eb32d4b2d6fb20777ac461d214d04907815c6d1d95506c2a5bd8b72463571405",
+          "md5": "dcd50e6682e8e3400b60959a4acbd805",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_plunging_attack_end.json",
+          "bytes": 72330,
+          "sha256": "a3361a56d0e7e3793bbf8f4cfe26e0df866fd6f2fef12bce255c2e2ee81bb111",
+          "md5": "4dbb1d5e7147166fcdff48f0740dda12",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_plunging_attack_start.json",
+          "bytes": 38286,
+          "sha256": "f6c2cac6264222e0c854aa888477f50d0538ed96a76cc6a8397a360bb3f5f267",
+          "md5": "362164eabbd9135cb189c12679fe860a",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_power_attack.json",
+          "bytes": 237624,
+          "sha256": "09b420c7c71683c224430a28a826f4566e8b4b1a53599fbfb3d9ff6d2058be2e",
+          "md5": "96e0c6fa91801f9e5c267f91043e7cbd",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ult_skill_leaveweapon_2_projhit.json",
+          "bytes": 12437,
+          "sha256": "9fab5398e99816eff3e66257af7df6886295279a526e981a324ea68d8eeffe44",
+          "md5": "968651e5821caa9388f954f3a08df9e7",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ult_skill_leaveweapon_3_projhit.json",
+          "bytes": 12437,
+          "sha256": "f3c9e5b29d9996f6bdaabf41e170d26d6ed74b271da118f22fb4fd5123098996",
+          "md5": "ef45bf1c865af84aed218cc0656e157b",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ult_skill_leaveweapon_projhit.json",
+          "bytes": 12431,
+          "sha256": "c1d71ad5c6b779878346536ad0a75f72934cab68cdc9874009dc2e3b680a2fca",
+          "md5": "5299e7a3554840ade39c0823c4f60daf",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ult_skill_weapon_leave_2_abilityrange.json",
+          "bytes": 101553,
+          "sha256": "59f4814f72330335f4368e583e7cfec07330aa98450557dbadae1318c878af8c",
+          "md5": "3cdc1f41efb5460ac7249d2261d004bd",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ult_skill_weapon_leave_3_abilityrange.json",
+          "bytes": 101551,
+          "sha256": "9083365c62df1a69020e56f170c9c15fdaa8d55f634a4114f9f852e9d0986416",
+          "md5": "b85e0e0750e5001b8d68deb4189c4110",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ult_skill_weapon_leave_abilityrange.json",
+          "bytes": 101550,
+          "sha256": "9855fb3b9d11fcf410ee6d9d0130ddaa480acb2ea8d7ae58736c7cf1f4f9f4ee",
+          "md5": "6737d9e1982f63f4ebd5612ccfbee99c",
+          "asset_version": "1.7.2@12026241-3"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0040_sweetpie_ultimate_skill.json",
+          "bytes": 427008,
+          "sha256": "15e4de1e7be3988f84d3feafe0e3e400f6b9440c9d832b253a50fccddc5e8821",
+          "md5": "8f6279d13a50a38cfc274d94c395ebae",
+          "asset_version": "1.7.2@12026241-3"
+        }
+      ],
+      "scope": "Character skill groups and potentials, skill metadata, buff lifetime, presentation frames and team skill cost"
     }
+  ],
+  "supplement_projection_paths": [
+    "data/akedata/buff/items/buff_cc_chr_0037_minghe_disarm.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_attack04_finishprojectile.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_bandagemode.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_forbid_power.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_forbid_spdash.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_injuredmode.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_listen_ultimateend_storymode.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_poiseup.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_potential_1.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_potential_3.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_potential_5.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_potential_5_effect.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_power.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_power_storymode.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_sethp.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_talent.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_talent_1.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_talent_2.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_talent_2_effectbuff.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_thunderdebuff.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_thundertrigger.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_thundertrigger_damagereduction.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_ultimate_grab.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_ultimate_hit.json",
+    "data/akedata/buff/items/buff_chr_0037_minghe_ultimaterush.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_combo_skill_atk_up.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_normal_skill_hammer.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_normal_skill_ishit.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2_do.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2_fx.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_passive_talent2_signal.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_potential_5_effect.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_start_fight_buff.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_weapon_count.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_weapon_count_sub.json",
+    "data/akedata/buff/items/buff_chr_0040_sweetpie_weapon_recycle_buff.json",
+    "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_01.json",
+    "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_02.json",
+    "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_03.json",
+    "data/akedata/buff/manifest.json",
+    "data/akedata/character/items/chr_0037_minghe.json",
+    "data/akedata/character/items/chr_0040_sweetpie.json",
+    "data/akedata/character/manifest.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack1.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack2.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack3.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4_endprojectilehit.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4_flysword.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4_flysword_weapon.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4_hitground.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4_hitground_abilityentity.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack4_hitground_abilityentity_groundeffect.json",
+    "data/akedata/skill/items/chr_0037_minghe_attack5.json",
+    "data/akedata/skill/items/chr_0037_minghe_combo_skill.json",
+    "data/akedata/skill/items/chr_0037_minghe_normalskill_1.json",
+    "data/akedata/skill/items/chr_0037_minghe_normalskill_2.json",
+    "data/akedata/skill/items/chr_0037_minghe_plunging_attack_end.json",
+    "data/akedata/skill/items/chr_0037_minghe_plunging_attack_start.json",
+    "data/akedata/skill/items/chr_0037_minghe_powerattack.json",
+    "data/akedata/skill/items/chr_0037_minghe_specialfracture_thunderskill.json",
+    "data/akedata/skill/items/chr_0037_minghe_ultimate_skill.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack1.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack2.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack2_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack3.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack3_lance_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack3_lance_end.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack3_lance_end_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack4.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack4_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack5.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_attack5_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_leaveweapon_2_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_leaveweapon_3_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_leaveweapon_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projhit_2.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projhit_3.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_projlaunch_2.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_2_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_3_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_combo_skill_weapon_leave_passive.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_normal_skill.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_passive_default.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_passive_talent2.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_passive_talent2_2.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_plunging_attack_end.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_plunging_attack_start.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_power_attack.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_leaveweapon_2_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_leaveweapon_3_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_leaveweapon_projhit.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_2_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_3_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_abilityrange.json",
+    "data/akedata/skill/items/chr_0040_sweetpie_ultimate_skill.json"
   ],
   "uploader_source": {
     "source_release": "ZMDLogs 3.0.12 (2026-10-16)",

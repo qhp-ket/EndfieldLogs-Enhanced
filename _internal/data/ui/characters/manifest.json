@@ -282,6 +282,15 @@
       "original_sha256": "62a8d3c79cad24b1ef7a87e9085ff7ceb8e7cf630dba22b36ae564b5a98e2b27",
       "sha256": "4e885e8ced47c249f4bfd7595d701fef4753574a399f186baa483753ab4f57db",
       "bytes": 26871
+    },
+    "chr_0040_sweetpie": {
+      "path": "chr_0040_sweetpie.png",
+      "source": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/charroundicon/icon_round_chr_0040_sweetpie.png",
+      "original_md5": "a420346c15abce7ff8db0ff71a901528",
+      "original_sha256": "a2e11d2de3935bfa0eaf02db4b0409b9dd688cd185338abf43a0b7f2df030c15",
+      "sha256": "1b97376d3bf6a9a0354f6bec9cab95068d594353833da0f0b3fb0661eebfe7f5",
+      "bytes": 37854,
+      "asset_revision": "2026-11-27T04:15:49.655137+00:00"
     }
   },
   "aliases": {},

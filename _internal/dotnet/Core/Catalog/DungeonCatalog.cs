@@ -61,6 +61,11 @@ public sealed class DungeonCatalog
                     }
             }
         }
+        if (resources.ReadRelative("data/local_tables/combat_names.json") is EvidenceObject combat
+            && combat.Get("characterTrials") is EvidenceObject trials)
+            foreach (var (id, value) in trials.Fields)
+                if (id.Length > 0 && value is EvidenceText { Value.Length: > 0 } name)
+                    result.TryAdd(id, new(id, name.Value));
         return result;
     }
 

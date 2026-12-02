@@ -5,7 +5,7 @@ using EndfieldLogs.Core.Ingestion;
 namespace EndfieldLogs.Core.Catalog;
 
 public sealed record OfficialDamageProfile(string Key, EvidenceObject Definition,
-    IReadOnlyDictionary<string, IReadOnlyList<EvidenceObject>> Actions);
+    IReadOnlyDictionary<string, IReadOnlyList<EvidenceObject>> Actions, EvidenceObject DecoderBinding);
 
 /// <summary>Resource identities and complete, version-bound action evidence.</summary>
 public sealed class SkillResourceCatalog
@@ -64,7 +64,7 @@ public sealed class SkillResourceCatalog
             || !EvidenceJson.PythonEquals(document.Get("schemaVersion"), new EvidenceInteger(2))
             || document.Get("decoder") is not EvidenceObject decoder
             || decoder.Get("kind") is not EvidenceText { Value: "typed_root_deserialization" }
-            || !TypedResourceBinding.Matches(decoder) || CatalogValues.Truth(document.Get("decodeErrors"))
+            || TypedResourceBinding.Match(decoder) is not { } binding || CatalogValues.Truth(document.Get("decodeErrors"))
             || document.Get("summary") is not EvidenceObject summary
             || summary.Get("inputResourceCount") is not EvidenceInteger count || count.Value <= 0
             || !EvidenceJson.PythonEquals(summary.Get("completeRootCount"), count)
@@ -89,7 +89,7 @@ public sealed class SkillResourceCatalog
                 }
                 units[action] = array.Items.Cast<EvidenceObject>().ToArray();
             }
-            if (valid) verified[key] = new(key, profile, units);
+            if (valid) verified[key] = new(key, profile, units, binding);
         }
         return verified;
     }

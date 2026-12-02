@@ -34,7 +34,7 @@ internal sealed class HomePage : ScrollViewer
         captureActions.Children.Add(CaptureButton); captureActions.Children.Add(NewRecordingButton);
         actions.Children.Add(captureActions); CaptureHint.Margin = new(8, 0, 12, 0); CaptureHint.VerticalAlignment = VerticalAlignment.Center;
         Grid.SetColumn(CaptureHint, 1); actions.Children.Add(CaptureHint);
-        var hideButton = Ui.Button("隐藏到托盘", hide); hideButton.Margin = new(0); hideButton.HorizontalAlignment = HorizontalAlignment.Right; body.Children.Add(hideButton);
+        var hideButton = Ui.Button("隐藏到托盘", hide); hideButton.Margin = new(0, 0, 0, 12); hideButton.HorizontalAlignment = HorizontalAlignment.Right; body.Children.Add(hideButton);
         hideButton.ToolTip = "一起隐藏 GUI 窗口；抓包、输入记录和悬浮窗继续运行。设置中可修改恢复快捷键。";
         StackPanel damageBody = new(); damageBody.Children.Add(actions);
         captureActions.Children.Add(RecordingStatus); RecordingStatus.VerticalAlignment = VerticalAlignment.Center; RecordingStatus.Margin = new(10, 0, 8, 0);

@@ -2,56 +2,63 @@
   "schemaVersion": 1,
   "source": {
     "StreamingAssets/42A8FCA6": {
-      "sha256": "2e375cc08f8766e4cef5407f902bb55ab209a9aa9996091cd1d8a3f4e48b9407",
-      "fileCount": 65
+      "sha256": "ae8efd676da4035c4309521ee75268d34a81ffdbb12c63294f78a6410f30b459",
+      "fileCount": 69
     },
     "StreamingAssets/775A31D1": {
-      "sha256": "0a94d68ec5d727c2500f75513e5140972690d1e8988eda94d910ccb6ca8cbeb2",
-      "fileCount": 112
+      "sha256": "cddc18437050d1b7b7a8ca7e86d13951e41e453bb87654eef8b9f361925bc0c8",
+      "fileCount": 130
     },
     "Persistent/42A8FCA6": {
-      "sha256": "e1f57675d68cfe98cee9b37f80d04d552c90401fa05e6dbab07849b1535c68d0",
-      "fileCount": 43
+      "sha256": "6b8a2b0bef2454a8e899d2d691bfe298d8b08a3b8b827c36e7e369ddeb0aaffd",
+      "fileCount": 26
     },
     "Persistent/775A31D1": {
-      "sha256": "152e432edc23181c481d3a0f63e8d204bd9f15a0b6af1c9375f98a2dc3e3cfd6",
-      "fileCount": 85
+      "sha256": "35e107b9f9c8dcc9a019836d244b62f2d4d92494dfaf642a62a2771ee9762695",
+      "fileCount": 97
     }
   },
   "extracted": {
     "TableCfg": {
-      "sha256": "2fd1f8e1b7281a95fa9277b8dc36831ce593be5591358a19a5da075a4cb03025",
-      "fileCount": 770
+      "sha256": "99b5fda8dc339d65b95561114d0fa31259f997947658094737b30edec10b6bf2",
+      "fileCount": 799
     },
     "Json/BuffData": {
-      "sha256": "030742fd06c1b80a6aef4dfaeacbb6e8427b9edb7b17336580e864c86e0c0f9a",
-      "fileCount": 3425
+      "sha256": "52cb725d9aa8583ea186df7afd7a439c1e7c475edaa0dd6d5b3e905eeea9c16f",
+      "fileCount": 3589
     },
     "Json/SkillData": {
-      "sha256": "12fac6f46160e88af298ed0cc11dc038236ee5df1168ad11234e9874b69cf1c6",
-      "fileCount": 2948
+      "sha256": "29dbae5c248c781c1ddb2a1a32e33d415fe870b6d11221252e799b7b0cfe2b41",
+      "fileCount": 3094
     },
     "Json/StringPool": {
-      "sha256": "f5b285d2e5d7ec87a1c045ed3f80b21bc35fe89becef1aa8f5e8047fc86a38cf",
-      "fileCount": 30
+      "sha256": "4e9e0ceda5336c5f9d449ce8041b83d20db3be201ab3e0458516695b6b0d2c42",
+      "fileCount": 80
     }
   },
   "generated": {
     "local_tables": {
-      "sha256": "12e68dda3d8347f7803f47c0e08bc50020db009bf6ebe9b4abf2fe62c735f4c6",
-      "fileCount": 365,
+      "sha256": "f7d3c97373e5e3c7f56c3827ef3f9af928d4a3959d167fad2cf60b774eb22d83",
+      "fileCount": 385,
       "jsonNewlines": "LF"
     },
     "local_static": {
-      "sha256": "7e759766bc63326593200dbd710a8b11dced1569eca344fd7e25f0da85a55378",
+      "sha256": "bd084eec8f26fab23f3a67afdc81c7d9d73c3bcbbe154af75c095013db6a68b7",
       "fileCount": 15,
       "jsonNewlines": "LF"
     },
     "local_semantics": {
-      "sha256": "f281fa5eb990d37542c67c2ed7a24ac9061acfc0a73dc098bec62ee53b2919b0",
+      "sha256": "2970476196a2380e84c17de3ff2ac8aedac92ff5cc36801b3e16fd37d4f203fe",
       "fileCount": 8,
       "jsonNewlines": "LF"
     }
+  },
+  "runtimeGenerated": {
+    "data/public/contract_tags.json": "cd2e993d90a7e82140dfa4facfc81c1ba8d1f39ffcbead40aaba2b27c8457f40",
+    "data/public/server_texts.json": "ff81c6d41edebc502016002bc69eddc9035b62c0f191e4486df1b3732a5f0659",
+    "data/public/contract_parameters.json": "5ee47da18233f7d5eec367d8d8f7e601e05e07d15247516fbf8ce3bd1c1480c7",
+    "data/overlay/effects.json": "c9261819424bf044d301908170f54e0b7a1a4b50b13ba80c44685036f78af47c",
+    "data/overlay/definitions.json": "d390733bdb986076a09c4723d6ced32c50eb47621c773a11be13329dc8e1777e"
   },
   "metadataPolicy": "Machine-local generation paths removed; original hashes and data versions retained."
 }

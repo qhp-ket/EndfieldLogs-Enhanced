@@ -1,23 +1,26 @@
 # 运行数据维护
 
-开发环境与便携版共用精简数据。基准为 ZMDLogs 3.0.14（2026-11-05），另含四份项目维护规则。
-解析数据 2,790 个文件，约 17.0 MB；源码恢复包 `runtime-data.zip` 约 5.8 MB。体积使用十进制 MB。
+开发环境与便携版共用精简数据。基准为 ZMDLogs 3.0.18（2026-12-02），另含四份项目维护规则。
+解析数据 2,859 个文件，约 17.8 MB。源码恢复包 `runtime-data.zip` 约 6.3 MB。体积使用十进制 MB。
 
 ## 来源与保留范围
 
 | 内容 | 来源记录 |
 | --- | --- |
 | `runtime-data.zip` | 固定 ZMDLogs 发行包，地址与 SHA-256 见 `resource-manifest.json`；`akedata` 保留上游目录名 |
-| 明河角色及技能补充 | AKEData `1.6.4@11529267-11`；角色、潜能、技能分组、技能/Buff 配置、技能帧与技力参考的输入 SHA-256、资产 MD5 和版本见清单 `supplements`；typed 伤害证据和唤月外部攻击提升取自 3.0.14 官方资源 |
-| 官网独立 uploader | 3.0.14 已将上传器并入主程序；独立组件继续固定为已核验的 3.0.12 原版，来源及 SHA-256 见清单 `uploader_source` |
+| 明河角色及技能补充 | AKEData `1.6.4@11529267-11` 提供角色、潜能、技能分组、技能/Buff 配置、技能帧与技力参考。伤害证据随运行数据基准更新，强化导电的物理／以太归因由本项目的条件解析支持 |
+| 小刻角色及技能补充 | AKEData `1.7.2@12190603-5` 提供潜能、技能名及分组、技能/Buff 配置、技能帧与技力参考。数字 ID 经两边对照，伤害证据取自当前运行数据基准 |
+| 唤月外部攻击提升 | 本项目审核规则以 3.0.14 的技能文案和 Buff 证据为依据，见 `packet_semantics/rdps_semantics_registry.json` |
+| 官网独立 uploader | 官网当前仍将上传器并入主程序。独立组件固定为已核验的 3.0.12 原版，来源及 SHA-256 见清单 `uploader_source` |
 | `local_semantics/team_energy_rules.json` | [AKEDatabase](https://github.com/NagiYume/AKEDatabase) 技力机制与技能表，提交 `31b53147cd88fb6e9576b5c389967d21687c85cf` 及表哈希见 `source` |
 | `local_semantics/skill_frame_rules.json` | AKEDatabase SkillData，资源时间、摘要和文件数见 `source` |
 | `game_resource_snapshot.json`、`packet_semantics/rdps_semantics_registry.json` | 本项目维护的元数据及解析规则，含输入哈希和证据 |
-| `ui/characters/` | [AKEData 数据站](https://data.akedata.wiki/) 35 个离线头像，约 1.18 MB；映射和校验见 [头像说明](ui/characters/README.md) |
+| `ui/characters/` | [AKEData 数据站](https://data.akedata.wiki/) 36 个离线头像，约 1.2 MB。映射和校验见 [头像说明](ui/characters/README.md) |
 
 来源和已有许可声明见根目录 `THIRD_PARTY_NOTICES.md`。
 头像是独立展示资源，解析字段投影单独存入 `runtime-data.zip`。
 原生时间轴的技能名称字典另记录 `_source.supplements`；镇影和替换战技奔霆分别展示，分类均为战技。
+3.0.18 的便携装置炸弹改用通用倒计时 Buff，条件中增加 `from_device`。技能创建关系、Buff 定义和伤害动作证据按同一版本更新。历史分析使用当前运行数据，旧版日志中的通用炸弹动作编号可能对应不同伤害类型。
 
 提取规则按目录和静态字段保留：
 
@@ -27,44 +30,43 @@
 - 技能帧、技力、关卡、敌人、词条及 GUI 辅助表。
 - 完整 typed Buff roots、伤害 catalog 和原始证据哈希。
 
-typed roots 的结构/证明、按字节校验的武器定义保持原样。
-技能 manifest 保留层数上限所需的 23 条记录；`sourceResourceCount`、`sourceManifestSha256` 记录原始 2,948 项清单。
-测试专用公式证据位于 `parser_core/tests/fixtures/runtime_evidence/`。
+typed roots 保留结构、原始证据哈希和解码绑定，生成目录改为相对资源名。按字节校验的武器定义保留原字节。
+技能 manifest 保留层数上限所需的 24 条记录。`sourceResourceCount`、`sourceManifestSha256` 记录原始 3,094 项清单。
+C# 固定差分使用 `_internal/dotnet/Specs/Fixtures/` 中的夹具，例如[技能伤害](../dotnet/Specs/Fixtures/skill-damage.json)。
 
 ## 读取范围与体积
 
 | 分组 | MB | 主要读取者 |
 | --- | ---: | --- |
-| `akedata` | 1.67 | parser、hit_debug、uploader、loadout、buff_display |
-| `local_static` | 7.27 | parser 的 typed roots、伤害及公式证据 |
-| `local_semantics` | 3.55 | parser、技能帧、技力证据 |
-| `local_tables` | 3.09 | parser、capture/resolver、名称、loadout、trace |
-| `packet_semantics` | 1.17 | parser、协议映射、hit_debug |
-| 消息 ID 表 | 0.18 | message_registry |
-| `public` | 0.07 | 关卡词条名称、中文服务端文案 |
+| `akedata` | 1.69 | 角色、敌人、关卡和 Buff 目录 |
+| `local_static` | 7.71 | typed roots、伤害及公式证据 |
+| `local_semantics` | 3.74 | Buff、技能帧和技力规则 |
+| `local_tables` | 3.28 | 协议数字 ID、名称、角色属性和配装 |
+| `packet_semantics` | 1.17 | 协议映射、Buff 语义和伤害贡献 |
+| 消息 ID 表 | 0.18 | 协议消息识别 |
+| `public` | 0.08 | 关卡词条名称、中文服务端文案 |
 | `jsondata` | 0.007 | 名称、头像映射、关卡辅助表 |
 
 等级属性表约 1.27 MB，技能 manifest 约 5 KB。
-最大的 `typed_roots.json.gz`（3.56 MB）和 `damage_element_catalog.json`（3.34 MB）包含严格解析证据。
+最大的 `typed_roots.json.gz` 和 `damage_element_catalog.json` 包含严格解析证据。
 
-```powershell
-python -B _development/tools/audit_runtime_data.py --references
-python -B _development/tools/audit_runtime_data.py --exercise
-```
-
-`--references` 列出静态 IO/路径候选、分组及大文件；`--exercise` 记录合成场景实际打开的文件。
-删字段需结合动态路径和解析语义复核。
+删减字段时，核对 C# 资源读取路径和解析语义，并运行下文的资源契约和差分测试。
 
 ## 恢复与打包
 
 ```powershell
-python -B _development/tools/prepare_resources.py
+python -B _development/tools/prepare_resources.py --offline
 python -B _development/tools/prepare_resources.py --check
-python -B _development/tools/audit_runtime_data.py
 ```
 
-默认离线恢复。schema 2 清单记录恢复包和各文件的大小/SHA-256；开发规则从当前源码读取，已有文件不匹配时人工核对。
+schema 2 清单记录恢复包和各文件的大小及 SHA-256。开发规则从当前源码读取，已有文件不匹配时人工核对。
 便携构建只复制清单输出文件，恢复 ZIP 留在源码环境。
+
+在仓库根目录执行资源契约和固定差分测试：
+
+```powershell
+& _internal/dotnet/Verify.ps1 -Group resources,minghe-resources -Suite catalogs,skill-damage
+```
 
 ## 重建与升级
 
@@ -83,6 +85,7 @@ python -B _development/tools/extract_runtime_data.py `
 1. 核对完整发行 ZIP、SHA-256、解码版本，更新 `SOURCE`、输入清单及 typed 证据绑定；保留基准目录用于比较。
 2. 同步 manifest、数字映射、技能/Buff 条目和四份开发规则；新增 rDPS 效果单独审核批准。
    清单中的 AKEData 补充需一并保留或以已核验新版本替换，同时同步原生时间轴名称字典，避免重建旧基准时丢失新角色。
+   同版本重建时，工具从已校验的当前运行数据 ZIP 读取 `supplement_projection_paths` 中的条目。更换基准时需重新审查补充内容与重叠条目。
 3. 在新目录提取、对照，并运行 C# 资源／计算契约与固定差分；上传兼容只在本地验证。
 4. 审核后调用 `activate(project_root, projection_root)`，或在新输出目录重提取并加 `--install`。
 5. 生成恢复 ZIP 和清单，再构建便携包。安装前完整校验并归档基准输入，ZIP 使用固定时间戳。

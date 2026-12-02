@@ -1,6 +1,7 @@
 using System.IO.Compression;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Runtime.History;
 
 internal static class MingheResourceSpecs
@@ -40,7 +41,66 @@ internal static class MingheResourceSpecs
                 "The restored bundle includes Minghe's exact level attributes");
             var item = characters.Items.Single(row => row.Get("charId") is EvidenceText { Value: character });
             check(item.Get("potentials") is EvidenceArray { Items.Count: 5 }, "Five potential definitions survive offline restoration");
+
+            const string kay = "chr_0040_sweetpie";
+            check(characters.Name(kay) == "小刻" && TimelineSkills.CharacterName(kay) == "小刻",
+                "The restored runtime bundle and native timeline both name Kay");
+            foreach (var (id, suffix, groupName, category, group) in new[] {
+                ("3494", "normal_skill", "很重地打", "战技", 1),
+                ("3491", "combo_skill", "很快地砸", "连携", 3),
+                ("3498", "ultimate_skill", "超甜蜜复合重锤", "大招", 2) })
+            {
+                var key = kay + "_" + suffix;
+                var label = TimelineSkills.Label(key);
+                check(names.Skill("skill_" + id)?.Contains(groupName, StringComparison.Ordinal) == true
+                    && label.Name.Contains(groupName, StringComparison.Ordinal) && label.Category == category
+                    && profiles.ForHit(key)?.Group == group, "Kay's packet and timeline skill identity agree: " + suffix);
+            }
+            var normalSkill = new SkillDamageUnits(new(files), new(files)).For("skill_3494");
+            check(normalSkill.TryGetValue(40, out var units)
+                && units.Any(unit => unit is { Element: "natural", Attribute: "hp" }
+                    && unit.Calculation?.Get("sourceProof") is EvidenceObject proof
+                    && proof.Get("gameAssemblySha256") is EvidenceText { Value: "92a1dc8de00d43a18b62f4042f5d87df8a069d71ea9a71762c97677451a9e616" }),
+                "Kay's natural HP damage uses evidence from the new typed decoder");
+            check(names.Enemy("eny_0158_mushbug") == "碾菇虬兽"
+                && new DungeonCatalog(files).Resolve("dung_sweetpie_chartrial")?.Name.Contains("小刻", StringComparison.Ordinal) == true,
+                "The restored catalog resolves the new enemies and Kay's trial");
+            const string atkUp = "buff_chr_0040_sweetpie_combo_skill_atk_up";
+            var hint = PacketBuffCatalog.Load(files, new(files)).Hint("4890");
+            check(hint?.Get("canonical_buff_id") is EvidenceText { Value: atkUp }
+                && hint.Get("character_id") is EvidenceText { Value: kay }
+                && hint.Get("confidence") is EvidenceText { Value: "static_attribute_modifier_unobserved" },
+                "Kay's combo buff retains its identity, source guard and unobserved classification");
+            ResourceFiles installed = new(Path.Combine(root.FullName, "_internal"));
+            var energy = EnergyObservations.Rules(installed).Get("skills") as EvidenceObject;
+            check(energy?.Get(kay + "_normal_skill") is EvidenceObject spend
+                && EvidenceJson.PythonEquals(spend.Get("cost"), new EvidenceInteger(100))
+                && (SkillFrameReference.Rules(installed).Get("skills") as EvidenceObject)?.Get(kay + "_normal_skill") is EvidenceObject,
+                "Kay's normal skill has a configured cost and a frame reference");
+
+            CheckPortableBomb(check, files);
         }
         finally { if (Directory.Exists(temporary)) Directory.Delete(temporary, true); }
+    }
+
+    private static void CheckPortableBomb(Action<bool, string> check, ResourceFiles files)
+    {
+        const string bomb = "buff_common_character_bomb_countdown";
+        const string device = "common_character_bomb_add_PortableDevice";
+        var semantics = (EvidenceObject)files.ReadRelative("data/local_semantics/skill/details.json")!;
+        var skills = (EvidenceObject)semantics.Get("entries");
+        var create = (EvidenceObject)skills.Get(device);
+        check(create.Get("binaryCreatedBuffIds") is EvidenceArray created
+            && created.Items.SequenceEqual([new EvidenceText(bomb)]),
+            "Portable devices create the shared countdown buff");
+
+        BuffRootCatalog buffs = new(files);
+        check(buffs.Roots.TryGetValue(bomb, out var root) && root.Get("blackboard") is EvidenceArray board
+            && board.Items.OfType<EvidenceObject>().Any(field => field.Get("key") is EvidenceText { Value: "from_device" }),
+            "The countdown buff preserves the device flag");
+        var damage = new SkillDamageUnits(new(files), buffs).For(bomb);
+        check(HitDamageClassification.Element(damage, 6, 0) == "physical"
+            && damage.TryGetValue(7, out var real) && real.Any(unit => unit is { Element: "real", Attribute: "hp" }),
+            "Bomb actions 6 and 7 resolve to the 3.0.18 damage units");
     }
 }

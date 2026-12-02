@@ -25,7 +25,7 @@ internal sealed class HistoryList : ListView
     {
         View = columns; SelectionMode = SelectionMode.Extended;
         Background = Brushes.Transparent; BorderThickness = new(0); AlternationCount = 2;
-        SetBinding(ForegroundProperty, WindowBinding(nameof(Window.Foreground)));
+        SetResourceReference(ForegroundProperty, "PageForeground");
         Resources[typeof(GridViewColumnHeader)] = HeaderStyle();
         ScrollViewer.SetCanContentScroll(this, true);
         VirtualizingPanel.SetIsVirtualizing(this, true);
@@ -45,8 +45,7 @@ internal sealed class HistoryList : ListView
         rows.Setters.Add(new Setter(PaddingProperty, new Thickness(0)));
         rows.Setters.Add(new Setter(HorizontalContentAlignmentProperty, HorizontalAlignment.Stretch));
         rows.Setters.Add(new Setter(BackgroundProperty, Brushes.Transparent));
-        rows.Setters.Add(new Setter(ForegroundProperty, new Binding(nameof(Foreground))
-        { RelativeSource = new(RelativeSourceMode.FindAncestor, typeof(HistoryList), 1) }));
+        rows.Setters.Add(new Setter(ForegroundProperty, new DynamicResourceExtension("PageForeground")));
         rows.Setters.Add(new Setter(BorderBrushProperty, new SolidColorBrush(Color.FromArgb(28, 128, 128, 128))));
         rows.Setters.Add(new Setter(BorderThicknessProperty, new Thickness(0, 0, 0, 1)));
         rows.Setters.Add(new Setter(TemplateProperty, new ControlTemplate(typeof(ListViewItem)) { VisualTree = border }));

@@ -49,13 +49,20 @@ public sealed class DisplayNameCatalog
     {
         var path = resources.PathFor("data/akedata/enemy/manifest.json");
         Dictionary<string, string> result = new(StringComparer.Ordinal);
-        if (!File.Exists(path)) return result;
-        foreach (var value in CatalogValues.Iterable(ResourceFiles.ReadStrict(path)))
+        if (File.Exists(path))
         {
-            if (value is not EvidenceObject entry) throw new InvalidDataException("Enemy entry must be an object");
-            if (CatalogValues.Truth(entry.Get("templateId")) && CatalogValues.Truth(entry.Get("name")))
-                result[CatalogValues.Text(entry.Get("templateId"))] = CatalogValues.Text(entry.Get("name"));
+            foreach (var value in CatalogValues.Iterable(ResourceFiles.ReadStrict(path)))
+            {
+                if (value is not EvidenceObject entry) throw new InvalidDataException("Enemy entry must be an object");
+                if (CatalogValues.Truth(entry.Get("templateId")) && CatalogValues.Truth(entry.Get("name")))
+                    result[CatalogValues.Text(entry.Get("templateId"))] = CatalogValues.Text(entry.Get("name"));
+            }
         }
+        if (resources.ReadRelative("data/local_tables/combat_names.json") is EvidenceObject combat
+            && combat.Get("enemies") is EvidenceObject names)
+            foreach (var (id, value) in names.Fields)
+                if (id.Length > 0 && value is EvidenceText { Value.Length: > 0 } name)
+                    result[id] = name.Value;
         return result;
     }
 

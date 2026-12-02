@@ -112,7 +112,8 @@ internal static class HitSpecs
             ["index"] = new EvidenceInteger(0), ["damageCalculation"] = rawCalculation,
         });
         var profile = new OfficialDamageProfile("skill_test", new EvidenceObject(new Dictionary<string, EvidenceValue>()),
-            new Dictionary<string, IReadOnlyList<EvidenceObject>> { ["1"] = new[] { unit } });
+            new Dictionary<string, IReadOnlyList<EvidenceObject>> { ["1"] = new[] { unit } },
+            new EvidenceObject(new Dictionary<string, EvidenceValue>()));
         var projection = SkillDamageUnits.Project("skill_test", profile, null)[1].Single();
         check(projection.Calculation is not null && !ReferenceEquals(projection.Calculation.Get("nested"), rawCalculation.Get("nested")),
             "Damage calculation projection owns nested evidence containers");

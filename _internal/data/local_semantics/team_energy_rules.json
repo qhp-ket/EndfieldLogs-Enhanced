@@ -17,6 +17,13 @@
           "chr_0037_minghe"
         ],
         "skill_patch_sha256": "06170b6f4c12c57b2d93e6bb4ce3b179712b29bcd1dcac0607324cef263f7469"
+      },
+      {
+        "table_version": "1.7.2@12190603-5",
+        "character_ids": [
+          "chr_0040_sweetpie"
+        ],
+        "skill_patch_sha256": "0ecf59a37283aad206a7d371a92012c2f6785791f479bfd7f00e5b3368a77ea6"
       }
     ]
   },
@@ -760,6 +767,24 @@
       ]
     },
     "chr_0037_minghe_normalskill_2": {
+      "cost": 100.0,
+      "source": "SkillPatchTable",
+      "levels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    "chr_0040_sweetpie_normal_skill": {
       "cost": 100.0,
       "source": "SkillPatchTable",
       "levels": [
