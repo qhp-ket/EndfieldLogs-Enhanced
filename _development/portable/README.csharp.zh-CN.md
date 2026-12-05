@@ -1,4 +1,4 @@
-# Endfield Logs - Enhanced 0.3.0 · C#／WPF 预发布便携包
+# Endfield Logs - Enhanced 0.3.0-alpha · C#／WPF 预发布便携包
 
 适用于 Windows 10 2004 或更新版本的 x64 系统。完整解压到可写目录，双击 `EndfieldLogs-Enhanced.exe`。包内携带 .NET 和 WPF 运行时。
 
