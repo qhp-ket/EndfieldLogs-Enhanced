@@ -31,7 +31,7 @@ internal sealed class OverlayWindow
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private DispatcherOperation? render;
     private DispatcherOperation? geometryCommit;
-    private bool disposed, manipulating, fitting, shown, positioning;
+    private bool disposed, manipulating, fitting, shown, positioning, resizingInPlace;
     private double contentScale, dpi = 1;
     private double left, top, width, height;
     private double presentedOpacity = double.NaN;
@@ -65,7 +65,8 @@ internal sealed class OverlayWindow
     internal void Show()
     {
         if (disposed) return;
-        shown = true; Fit(); RenderSurface();
+        var placeAtDefault = !shown && Entry.Geometry is null;
+        shown = true; Fit(placeAtDefault); RenderSurface();
         positioning = true;
         try { SetWindowPos(Handle, (nint)(-1), (int)Math.Round(left * dpi), (int)Math.Round(top * dpi), (int)Math.Ceiling(width * dpi), (int)Math.Ceiling(height * dpi), 0x0010 | 0x0040); }
         finally { positioning = false; }
@@ -74,14 +75,15 @@ internal sealed class OverlayWindow
     {
         graphics.DiscardImages();
         var previous = Entry; Entry = entry; skin = nextSkin; SetWindowText(Handle, entry.Name);
-        if (entry.Geometry != previous.Geometry)
+        var geometryChanged = entry.Geometry != previous.Geometry;
+        if (geometryChanged)
         {
             contentScale = entry.Geometry is null ? 1 : Math.Min(entry.Geometry.Width / Canvas.NaturalSize.Width, entry.Geometry.Height / Canvas.NaturalSize.Height);
             ApplyGeometry(entry.Geometry);
             QueueGeometryCommit();
         }
         Canvas.ShowClose = !entry.ClickThrough; Canvas.Apply(entry, skin); ApplyDesktop(!entry.Hidden);
-        Fit();
+        Fit(placeAtDefault: geometryChanged && entry.Geometry is null);
     }
     internal void ApplyDesktop(bool visible)
     {
@@ -109,7 +111,9 @@ internal sealed class OverlayWindow
         left = Canvas.UidOnly ? area.Left + 12 : Math.Max(area.Left, area.Right - width - 24);
         top = Canvas.UidOnly ? area.Bottom - height - 10 : area.Top + 50;
     }
-    private void Fit()
+    private void Fit() => Fit(placeAtDefault: false);
+
+    private void Fit(bool placeAtDefault)
     {
         if (!shown || manipulating || fitting) return;
         var natural = Canvas.NaturalSize; if (natural.Width <= 0 || natural.Height <= 0) return;
@@ -119,21 +123,26 @@ internal sealed class OverlayWindow
             var bounds = OverlayScreen.WorkArea(Handle, dpi);
             contentScale = Math.Max(contentScale, Math.Max(MinWidth / natural.Width, MinHeight / natural.Height));
             contentScale = Math.Min(contentScale, Math.Min(Math.Max(MinWidth, bounds.Width) / natural.Width, Math.Max(MinHeight, bounds.Height) / natural.Height));
-            var right = left + width;
             width = Math.Ceiling(natural.Width * contentScale); height = Math.Ceiling(natural.Height * contentScale);
-            if (Entry.Geometry is null) DefaultPosition();
-            else { left = Math.Clamp(right - width, bounds.Left, Math.Max(bounds.Left, bounds.Right - width)); top = Math.Clamp(top, bounds.Top, Math.Max(bounds.Top, bounds.Bottom - height)); }
-            Position();
+            if (placeAtDefault) DefaultPosition();
+            Position(move: placeAtDefault);
         }
         finally { fitting = false; }
         QueueGeometryCommit();
     }
-    private void Position()
+    private void Position(bool move = true)
     {
         if (disposed) return;
+        const uint noMove = 0x0002, noZOrder = 0x0004, noActivate = 0x0010;
+        var previous = (positioning, resizingInPlace);
         positioning = true;
-        try { SetWindowPos(Handle, 0, (int)Math.Round(left * dpi), (int)Math.Round(top * dpi), (int)Math.Ceiling(width * dpi), (int)Math.Ceiling(height * dpi), 0x0010 | 0x0004); }
-        finally { positioning = false; }
+        resizingInPlace = !move;
+        try
+        {
+            SetWindowPos(Handle, 0, (int)Math.Round(left * dpi), (int)Math.Round(top * dpi),
+                (int)Math.Ceiling(width * dpi), (int)Math.Ceiling(height * dpi), noActivate | noZOrder | (move ? 0 : noMove));
+        }
+        finally { (positioning, resizingInPlace) = previous; }
         QueueRender();
     }
     private void QueueRender()
@@ -209,9 +218,21 @@ internal sealed class OverlayWindow
         }
         if (message == 0x2e0)
         {
-            var rect = Marshal.PtrToStructure<WindowRectangle>(lParam); dpi = ((long)wParam & 0xffff) / 96d;
-            left = rect.Left / dpi; top = rect.Top / dpi; width = (rect.Right - rect.Left) / dpi; height = (rect.Bottom - rect.Top) / dpi;
-            Canvas.SetDpi(dpi); Position(); handled = true; return 0;
+            var rect = Marshal.PtrToStructure<WindowRectangle>(lParam);
+            var previousDpi = dpi;
+            dpi = ((long)wParam & 0xffff) / 96d;
+            if (resizingInPlace)
+            {
+                // Resizing across a monitor boundary can change DPI without moving the window.
+                left = Math.Round(left * previousDpi) / dpi;
+                top = Math.Round(top * previousDpi) / dpi;
+            }
+            else
+            {
+                left = rect.Left / dpi; top = rect.Top / dpi;
+                width = (rect.Right - rect.Left) / dpi; height = (rect.Bottom - rect.Top) / dpi;
+            }
+            Canvas.SetDpi(dpi); Position(move: !resizingInPlace); handled = true; return 0;
         }
         if (message == 0x47 && !positioning && WindowInterop.GetWindowRect(hwnd, out var bounds))
         {

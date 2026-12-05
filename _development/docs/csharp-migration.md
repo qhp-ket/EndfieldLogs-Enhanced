@@ -1,6 +1,6 @@
 # C#／WPF 本体
 
-Python／Qt 工作树为 `main/`（`main/python-qt`），C#／WPF 工作树为 `migration/`（`migration/csharp-wpf`）。C# 本体已接通抓包、录制、实时与历史分析、三类浮窗和本地官网上传兼容链路。当前交付版本为 `0.3.0` 预发布，与 Python／Qt 分别打包；实际游戏、OBS、实体输入及部分资源指标仍须验收。
+Python／Qt 工作树为 `main/`（`main/python-qt`），C#／WPF 工作树为 `migration/`（`migration/csharp-wpf`）。C# 本体已接通抓包、录制、实时与历史分析、三类浮窗和本地官网上传兼容链路。0.3.0 正式版本体为 C#／WPF，验证范围与资源限制见下文。
 
 新配置默认记录 JSONL，已有配置中显式的 `legacy`／`jsonl` 选择继续有效。界面保留可收起的左侧导航，支持深浅色和全局字号；便携包根 EXE 直接启动，应用、私有 .NET／WPF、原生组件、数据、源码和许可分类存放。使用方式见[根 README](../../README.md)，目录及独立重建见[打包说明](portable-packaging.md)。
 

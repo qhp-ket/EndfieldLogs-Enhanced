@@ -19,6 +19,7 @@ LICENSE text eol=lf
 *.ps1 text eol=crlf
 
 # Preserve byte-sensitive protocol fixtures, resource checksums and evidence.
+/_development/portable/dotnet-licenses/*.txt -text
 *.log -text
 *.ndjson -text
 /_internal/data/**/*.json -text

@@ -17,6 +17,8 @@ internal static class OverlayLifetimeChecks
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
     [DllImport("user32.dll")] private static extern nint GetCapture();
     [DllImport("user32.dll")] private static extern bool IsWindow(nint window);
+    [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool SetWindowPos(nint window, nint after, int x, int y, int width, int height, uint flags);
     private static OverlayGraphicsDevice? Graphics(OverlayManager manager) => (OverlayGraphicsDevice?)typeof(OverlayManager)
         .GetField("graphics", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(manager);
 
@@ -81,6 +83,31 @@ internal static class OverlayLifetimeChecks
                 && manager.Requirements.SetEquals(["analysis_summary"]));
             manager.Windows["damage"].UpdateLayout();
             InputUntouched("resumed");
+            var damage = manager.Windows["damage"];
+            Check("damage_native_bounds_available", WindowInterop.GetWindowRect(damage.Handle, out var initial));
+            var dpi = WindowInterop.GetDpiForWindow(damage.Handle) / 96d;
+            var area = OverlayScreen.WorkArea(damage.Handle, dpi);
+            var x = (int)Math.Round(area.Right * dpi) - (initial.Right - initial.Left) - 2;
+            var y = (int)Math.Round(area.Bottom * dpi) - (initial.Bottom - initial.Top) - 2;
+            Check("damage_moves_without_input", SetWindowPos(damage.Handle, 0, x, y, 0, 0, 0x0015)
+                && WindowInterop.GetWindowRect(damage.Handle, out var moved) && moved.Left == x && moved.Top == y);
+            damage.CommitGeometry();
+            var anchor = damage.Entry.Geometry!;
+            Check("move_persists_top_left", anchor.X == (int)Math.Round(x / dpi) && anchor.Y == (int)Math.Round(y / dpi));
+            var originalColumns = damage.Entry.VisibleColumns;
+            var originalWidth = damage.Width;
+            manager.Update("damage", entry => entry with { VisibleColumns = ["damage"] });
+            damage.UpdateLayout();
+            Check("auto_shrink_keeps_top_left", damage.Width < originalWidth
+                && WindowInterop.GetWindowRect(damage.Handle, out var smaller) && smaller.Left == x && smaller.Top == y);
+            var smallerWidth = damage.Width;
+            manager.Update("damage", entry => entry with { VisibleColumns = originalColumns });
+            damage.UpdateLayout();
+            damage.CommitGeometry();
+            Check("auto_grow_keeps_top_left", damage.Width > smallerWidth
+                && WindowInterop.GetWindowRect(damage.Handle, out var larger) && larger.Left == x && larger.Top == y
+                && damage.Entry.Geometry is { } saved && saved.X == anchor.X && saved.Y == anchor.Y);
+            InputUntouched("resized");
             foreach (var (module, style) in new[] { ("damage", ""), ("combo_skill", "circles"), ("combo_skill", "bars"), ("uid_mask", "") })
             {
                 manager.Update("damage", entry => entry with { SourceValue = module,
@@ -115,7 +142,7 @@ internal static class OverlayLifetimeChecks
         catch (Exception error) { checks["error"] = error.ToString(); checks["passed"] = false; }
         finally
         {
-            checks["scope"] = "Ownership only; desktop alpha zero; no input, capture, forced GC or sustained benchmark. Does not prove active-overlay memory target.";
+            checks["scope"] = "Ownership and geometry; desktop alpha zero; no input, capture, forced GC or sustained benchmark.";
             checks["assembly_sha256"] = Convert.ToHexStringLower(System.Security.Cryptography.SHA256.HashData(File.ReadAllBytes(typeof(OverlayLifetimeChecks).Assembly.Location)));
             File.WriteAllText(output, JsonSerializer.Serialize(checks, new JsonSerializerOptions { WriteIndented = true }));
             app.Shutdown(); temporary.Delete(true);
