@@ -24,7 +24,7 @@ RELEASES = ROOT / '_releases'
 IDENTITY = runpy.run_path(str(ROOT / '_internal/src/endfield_pcap/_version.py'))
 APP_NAME, VERSION = IDENTITY['APP_NAME'], IDENTITY['__version__']
 APP_PACKAGE_NAME = IDENTITY['APP_PACKAGE_NAME']
-RELEASE_NAME = f'{APP_PACKAGE_NAME}-{VERSION}-windows-x64'
+RELEASE_NAME = f'{APP_PACKAGE_NAME}-{VERSION}-python-windows-x64'
 UPLOADER_NAME = 'EndfieldLogsUploader'
 UPLOADER_VERSION = '3.0.12'
 UPLOADER_RELEASE_NAME = f'{UPLOADER_NAME}-{UPLOADER_VERSION}-windows-x64'
@@ -323,9 +323,10 @@ def zip_stage(stage):
             raise ValueError(f'Build file changed: {p.relative_to(stage)}')
     identity = manifest.get('application') or {}
     expected_name = APP_NAME if component == 'application' else UPLOADER_NAME
-    expected_package = APP_PACKAGE_NAME if component == 'application' else UPLOADER_NAME
+    expected_artifact = RELEASE_NAME if component == 'application' else UPLOADER_RELEASE_NAME
     if (identity.get('name') != expected_name or identity.get('artifact') != stage.name
-            or stage.name != f"{expected_package}-{identity.get('version')}-windows-x64"):
+            or stage.name != expected_artifact
+            or identity.get('version') != (VERSION if component == 'application' else UPLOADER_VERSION)):
         raise ValueError('Staged artifact identity does not match its canonical versioned name')
     output = RELEASES / f'{stage.name}.zip'
     # Exclusive creation avoids silently replacing an existing tested release.

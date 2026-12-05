@@ -69,7 +69,7 @@ def main():
             if args.new_version:
                 set_version(args.new_version)
             name, value = identity()
-            print(f'{name} {value}\nArtifact: {name}-{value}-windows-x64.zip')
+            print(f'{name} {value}\nArtifact: {name}-{value}-python-windows-x64.zip')
         elif args.command == 'verify':
             run('tools/verify_portable_zip.py', args.archive.resolve())
         else:
@@ -82,7 +82,7 @@ def main():
                 artifact = ROOT / '_releases' / UPLOADER_RELEASE_NAME
             else:
                 name, value = identity()
-                artifact = ROOT / '_releases' / f'{name}-{value}-windows-x64'
+                artifact = ROOT / '_releases' / f'{name}-{value}-python-windows-x64'
             if artifact.exists() or Path(str(artifact) + '.zip').exists():
                 raise ValueError('Version already built; bump version rather than overwrite a tested artifact')
             if not args.skip_tests:

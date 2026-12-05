@@ -60,7 +60,10 @@ package_name=identity.get('APP_PACKAGE_NAME',app_name) if component=='applicatio
 require(component in {'application', 'official_uploader'}, "Verification failed: component in {'application', 'official_uploader'}")
 require(manifest['application']['name'] == app_name, "Verification failed: manifest['application']['name'] == app_name")
 require(manifest['application']['artifact'] == app_root.name == archive_path.stem, "Verification failed: manifest['application']['artifact'] == app_root.name == archive_path.stem")
-require(app_root.name == f"{package_name}-{manifest['application']['version']}-windows-x64", 'Verification failed: app_root.name == f"{package_name}-{manifest[\'application\'][\'version\']}-windows-x64"')
+artifact_suffix = '-python-windows-x64' if component == 'application' else '-windows-x64'
+require(app_root.name == f"{package_name}-{manifest['application']['version']}{artifact_suffix}", 'Unexpected package filename')
+if component == 'application':
+    require(identity['__version__'] == manifest['application']['version'], 'Package and application versions differ')
 actual = {p.relative_to(app_root).as_posix() for p in app_root.rglob('*') if p.is_file()}
 require(actual == set(manifest['files']) | {'BUILD-MANIFEST.json'}, "Verification failed: actual == set(manifest['files']) | {'BUILD-MANIFEST.json'}")
 for relative, entry in manifest['files'].items():

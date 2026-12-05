@@ -1,4 +1,4 @@
-# Endfield Logs - Enhanced 0.3.0 · Python／Qt 预发布便携包
+# Endfield Logs - Enhanced 0.3.0-alpha · Python／Qt 预发布便携包
 
 适用于 Windows 10/11 x64，界面和说明使用中文。包内携带 Python、Qt 原生界面和运行依赖。
 完整解压到可写目录，双击 `Start-GUI.cmd`；启动时 CMD 等待 GUI 显示后退出。
