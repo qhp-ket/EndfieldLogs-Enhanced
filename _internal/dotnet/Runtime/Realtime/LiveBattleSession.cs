@@ -6,6 +6,7 @@ using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
 using EndfieldLogs.Core.Reporting;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Runtime.Realtime;
@@ -35,6 +36,9 @@ public sealed partial class LiveBattleSession : IDisposable
     private LiveBattleCalculation? calculator;
     private long calculatorGeneration = -1;
     private EvidenceObject? snapshot;
+    // Disabled plus four combinations. Only detached summaries, never multiple live engines.
+    private readonly record struct Policy(ResourceWeights? Weights);
+    private readonly Dictionary<Policy, EvidenceObject> summaries = [];
     private long generation, revision, sourceRevision, dayOffsetMs, hitCount, calculations, discardedResults;
     private long? lastClockMs, lastHitAbsMs, officialStartAbsMs, failedRevision;
     private string officialGameId = "";
@@ -95,6 +99,35 @@ public sealed partial class LiveBattleSession : IDisposable
         lock (gate) return Copy(snapshot);
     }
 
+    // Invalidate in-flight work even on a hit. The next input starts the correct engine.
+    internal bool ChangePolicy(ResourceWeights? previous, ResourceWeights? next)
+    {
+        lock (gate)
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            generation++;
+            if (events.Count == 0 && lines.Count == 0) return false;
+            revision++;
+            if (options.Summary && options.AlignToDataWatermark)
+            {
+                if (!dirty && !fromExplicitClock && lastError is null && snapshot is not null)
+                    summaries[new(previous)] = snapshot;
+                if (summaries.TryGetValue(new(next), out var saved))
+                {
+                    snapshot = saved;
+                    sourceRevision = revision;
+                    dirty = forceReparse = fromExplicitClock = false;
+                    lastError = null;
+                    failedRevision = null;
+                    lastParseMs = null;
+                    return true;
+                }
+            }
+            dirty = forceReparse = true;
+            return true;
+        }
+    }
+
     public void Reset()
     {
         lock (gate)
@@ -107,6 +140,7 @@ public sealed partial class LiveBattleSession : IDisposable
     private void ResetState()
     {
         revision++; generation++;
+        summaries.Clear();
         lines.Clear();
         events.Clear(); structuredInput = false;
         lastClockMs = lastHitAbsMs = officialStartAbsMs = null;
@@ -126,6 +160,7 @@ public sealed partial class LiveBattleSession : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (enabled == liveClockEnabled) return;
             liveClockEnabled = enabled;
+            summaries.Clear();
             revision++;
             dirty = forceReparse = true;
         }
@@ -218,6 +253,7 @@ public sealed partial class LiveBattleSession : IDisposable
             }
             if (item is not null) events.Add(item); else lines.Add(raw!);
             var endedHeartbeat = officiallyClosed && observation.Heartbeat;
+            if (!endedHeartbeat) summaries.Clear();
             dirty |= (hitCount > 0 && !endedHeartbeat) || context || observation.SkillStart || start || end;
             if (end)
             {
@@ -379,6 +415,7 @@ public sealed partial class LiveBattleSession : IDisposable
             disposed = true;
             generation++;
             snapshot = null;
+            summaries.Clear();
             lines.Clear();
             events.Clear();
         }

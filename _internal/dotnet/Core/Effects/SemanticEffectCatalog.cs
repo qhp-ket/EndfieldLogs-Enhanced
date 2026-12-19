@@ -198,7 +198,10 @@ public sealed class SemanticEffectCatalog(IReadOnlyDictionary<string, EvidenceOb
                 if (value is not EvidenceObject modifier) continue;
                 var name = Text(modifier.Get("attributeType"));
                 var known = Attributes.TryGetValue(name, out var attribute);
-                if (!known && !Vulnerabilities.ContainsKey(name)) continue;
+                var physicalAmp = name == "PhysicalEnhancedDmgIncrease" && buffId == MiminoEffects.Amplification
+                    && Is(source.Get("source_character_key"), MiminoEffects.Character)
+                    && MiminoEffects.MatchesModifier(root, name);
+                if (!known && !physicalAmp && !Vulnerabilities.ContainsKey(name)) continue;
                 var formula = known ? attribute.Formula : "BaseAddition";
                 if (attributes.Get("isConvertedAttribute") is not EvidenceBoolean converted || !Is(modifier.Get("formulaItem"), formula) || !Is(modifier.Get("modifyAttributeType"), "Specific"))
                     return Error("unsupported_conditional_attribute_formula", clear: true);
@@ -206,10 +209,13 @@ public sealed class SemanticEffectCatalog(IReadOnlyDictionary<string, EvidenceOb
                 var key = Text(parameter.Get("blackboardKey"));
                 var rate = ReadRate(parameter, blackboard, key);
                 if (rate is null or < 0) return Error("missing_or_invalid_attribute_rate", clear: true);
-                var row = Copy(Obj(("zone", T(known ? attribute.Zone : "fragile")), ("element", T(known ? attribute.Element : Vulnerabilities[name])),
+                var zone = known ? attribute.Zone : physicalAmp ? "amp" : "fragile";
+                var element = known ? attribute.Element : physicalAmp ? "physical" : Vulnerabilities[name];
+                var row = Copy(Obj(("zone", T(zone)), ("element", T(element)),
                     ("rate", new EvidenceReal(rate.Value)), ("attr_type", known ? new EvidenceInteger(attribute.Type) : EvidenceNull.Value),
                     ("bb_key", parameter.Get("useBlackboardKey") is EvidenceBoolean { Value: true } ? T(key) : T("")),
-                    ("semantic_source", T("typed_current_attributeModifier"))));
+                    ("semantic_source", T(root.Get("_akedata_projection") is EvidenceBoolean { Value: true }
+                        ? "akedata_attributeModifier" : "typed_current_attributeModifier"))));
                 if (known && AttributeMasks.TryGetValue(attribute.Type, out var mask)) row["condition"] = Obj(("type", T("damage_decorate_mask")),
                     ("check", T("HasAny")), ("mask", new EvidenceInteger(mask)), ("source", T("DamagePackData.GetAttackerDamageScaleIncreaseFromSkillType")));
                 if (converted.Value) row["converted_attribute"] = new EvidenceBoolean(true);

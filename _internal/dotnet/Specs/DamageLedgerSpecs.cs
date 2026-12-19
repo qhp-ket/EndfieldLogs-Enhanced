@@ -18,6 +18,7 @@ internal static class DamageLedgerSpecs
     private static ReportHitInput Input(EvidenceObject hit) => new(hit, new Dictionary<BigInteger, EvidenceValue>(), new Dictionary<BigInteger, EvidenceValue>(), new Dictionary<BigInteger, EvidenceValue>());
     public static void Run(Action<bool, string> check)
     {
+        ResourceAttributionSpecs.Run(check);
         AllocationDebug debug = new(key => key);
         HitAllocator allocator = new(new(new AttackDependenceClassifier(_ => new Dictionary<BigInteger, IReadOnlyList<SkillDamageUnit>>())),
             new(new Dictionary<string, EvidenceObject>()), new(new Dictionary<string, EvidenceObject>()), new(debug), new(debug), new(debug, row => new(row, [])));
@@ -25,6 +26,14 @@ internal static class DamageLedgerSpecs
         DamageShareLedger ledger = new(allocator, roots);
         var normal = Obj("""{"character_key":"attacker","target_enemy_key":"enemy","source_actor_id":"1","target_actor_id":"3","hit_value":120,"ts_ms":1000,"line_no":10,"damage_element":"fire","damage_school":"spell"}""");
         var window = Obj("""{"uid":"u","event_key":"buff","source_character_key":"support","target_character_key":"attacker","target_actor_id":"1","start_ts_ms":900,"end_ts_ms":1100,"zone_effects":[{"zone":"dmg_inc","element":"all","rate":0.2}]}""");
+        var fracture = Obj("""{"uid":"8","event_key":"buff_physical_do_fracture","source_character_key":"chr_breaker","target_character_key":"enemy","target_actor_id":"3","start_line_no":5,"start_ts_ms":900,"end_ts_ms":1100,"zone_effects":[{"zone":"vuln_taken","element":"physical","rate":0.2}]}""");
+        var physical = Change(normal, ("damage_element",new EvidenceText("physical")), ("damage_school",new EvidenceText("physical")));
+        var guard = Obj("""{"event_key":"buff_physical_no_guard","target_actor_id":"3","uid":"1","source_character_key":"chr_supplier","line_no":2,"ts_ms":800,"end_ts_ms":900}""");
+        var consume = Obj("""{"event_key":"buff_physical_do_fracture","uid":"8","source_character_key":"chr_breaker","target_actor_id":"3","line_no":5,"ts_ms":900,"bb_values":{"count":1}}""");
+        var trial = new DamageShareLedger(allocator, roots, true).Compute([Input(physical)], [fracture], [guard,consume]);
+        var adjusted = EndfieldLogs.Core.Resources.ResourceAllocation.Apply(trial, [guard,consume]);
+        check(Math.Abs(adjusted.Totals["attacker"]-100)<1e-8 && Math.Abs(adjusted.Totals["chr_supplier"]-10)<1e-8
+            && Math.Abs(adjusted.Totals["chr_breaker"]-10)<1e-8, "Actual fracture window splits its 20 credit on a teammate hit");
         var before = EvidenceJsonSignature.Sorted(normal) + EvidenceJsonSignature.Sorted(window);
         var first = ledger.Compute([Input(normal)], [window]);
         check(Math.Abs(first.Totals["attacker"] - 100) < 1e-12 && Math.Abs(first.Totals["support"] - 20) < 1e-12,

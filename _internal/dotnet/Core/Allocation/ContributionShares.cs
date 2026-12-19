@@ -44,6 +44,7 @@ public static class LogMarginalAllocation
                         var credit = share * (row.Rate / sum);
                         if (includeDebug && row.Evidence is not null)
                             ((Dictionary<string, EvidenceValue>)row.Evidence.Fields)["rdps_credit"] = AllocationDebug.Round4(new EvidenceReal(credit));
+                        if (row.Resource is { } resource) resource.Credit = credit;
                         Add(row.Provider, credit);
                     }
                 }

@@ -24,7 +24,7 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
     internal UpdatePanel(SettingsStore settings, Action<string> notify, Func<string, string, CancellationToken, Task<ReleaseUpdate?>>? query = null)
     {
         this.settings = settings; this.notify = notify; this.query = query ?? ((current, ignored, token) => ReleaseUpdates.CheckAsync(current, ignored, token));
-        Children.Add(Ui.Text("关于", 18)); Children.Add(Ui.Text("Endfield Logs - Enhanced · " + Version)); Children.Add(status);
+        Children.Add(Ui.Text("Endfield Logs - Enhanced · " + Version)); Children.Add(status);
         WrapPanel actions = new(); Children.Add(actions);
         check = Ui.Button("检查更新", () => _ = CheckAsync(true)); download = Ui.Button("前往下载", OpenRelease); ignore = Ui.Button("忽略此版本", Ignore);
         actions.Children.Add(check); actions.Children.Add(download); actions.Children.Add(ignore); SetRelease(null);

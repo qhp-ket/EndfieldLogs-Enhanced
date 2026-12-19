@@ -61,7 +61,7 @@ public static class HitReportEvidence
             ["damage_unit_index_source"]=EvidenceNull.Value,["original_template_int_id"]=Integer(action.OriginalTemplate),
             ["dynamic_bb_signature"]=Text(hit.Blackboards.DynamicSignature),["dynamic_bb_values"]=Map(hit.Blackboards.Dynamic,item=>new EvidenceReal(item)),
             ["calc_bb_signature"]=Text(hit.Blackboards.CalculationSignature),["calc_bb_values"]=Map(hit.Blackboards.Calculation,item=>BuffEvidence.Clone(new EvidenceObject(item))),
-            ["damage_element"]=Text(hit.Element),["damage_school"]=Text(hit.School),["damage_element_source"]=Text(hit.Element is null ? null : "official_action_unit"),
+            ["damage_element"]=Text(hit.Element),["damage_school"]=Text(hit.School),["damage_element_source"]=Text(hit.Element is null ? null : hit.StaticUnit?.ElementSource ?? "official_action_unit"),
             ["damage_decorate_mask"]=EvidenceNull.Value,["damage_decorate_mask_source"]=EvidenceNull.Value,
             ["static_damage_decorate_mask"]=Integer(hit.StaticUnit?.StaticMask),["static_damage_decorate_mask_source"]=Text(hit.StaticUnit?.StaticMaskSource),
             ["damage_calculation"]=hit.StaticUnit?.Calculation is { } calculation ? BuffEvidence.Clone(calculation) : EvidenceNull.Value,

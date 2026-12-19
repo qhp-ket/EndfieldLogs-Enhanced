@@ -1,6 +1,7 @@
 using System.Numerics;
 using EndfieldLogs.Core.Allocation;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Effects;
 using EndfieldLogs.Core.Ingestion;
@@ -18,11 +19,12 @@ public sealed record TimedReportCalculationResult(ReportLifecycleResult Lifecycl
 /// <summary>The report calculation sequence. Lifecycle selection and presentation are separate owners.</summary>
 public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWindowBuilder windows,
     DamageShareLedger ledger, AllocationPreflight preflight, DebugHitDetails details, ReportCriticalEvidence? critical = null,
-    ReportBuffEvents? buffEvents = null)
+    ReportBuffEvents? buffEvents = null, bool resourceAttribution = false, ResourceWeights? weights = null)
 {
-    public static ReportCalculation Load(ResourceFiles files) => new(StaticBaselineBuilder.Load(files), EffectWindowBuilder.Load(files),
-        DamageShareLedger.Load(files), AllocationPreflight.Load(files), DebugHitDetails.Load(files), ReportCriticalEvidence.Load(files),
-        ReportBuffEvents.Load(files));
+    public static ReportCalculation Load(ResourceFiles files, bool resourceAttribution = false,
+        ResourceWeights? weights = null) => new(StaticBaselineBuilder.Load(files), EffectWindowBuilder.Load(files),
+        DamageShareLedger.Load(files, resourceAttribution), AllocationPreflight.Load(files), DebugHitDetails.Load(files), ReportCriticalEvidence.Load(files),
+        ReportBuffEvents.Load(files), resourceAttribution, weights);
 
     public TimedReportCalculationResult Calculate(ReportLifecycleResult selection, string? traceText = null,
         bool includeDebug = false, CancellationToken cancellationToken = default, LiveAllocationCache? cache = null, bool summary = false)
@@ -63,6 +65,7 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         var allocated = ownsHits ? ledger.ComputeOwned(hits, assembled.Windows, records, traceText, cache, input.Ink, summary)
             : ledger.Compute(hits, assembled.Windows, records, traceText, cache, input.Ink);
         cancellationToken.ThrowIfCancellationRequested();
+        if (resourceAttribution) allocated = Resources.ResourceAllocation.Apply(allocated, records, input.Signals, weights);
         var explained = summary || critical is null ? new ReportCriticalResult(allocated.Hits, allocated.Windows)
             : ownsHits ? critical.AttachOwned(allocated.Hits, records, allocated.Windows) : critical.Attach(allocated.Hits, records, allocated.Windows);
         var readiness = ownsHits && summary ? preflight.BuildSummaryOwned(records, explained.Windows, startMs, endMs,
@@ -74,7 +77,7 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
             : preflight.Build(records, explained.Windows, startMs, endMs,
             explained.Hits.Select(hit => hit.Evidence).ToArray(), input.UnresolvedHits, input.UnresolvedBuffActions, cache?.PreflightAnalyses);
         EvidenceObject basis;
-        if (ownsHits && summary && cache is not null) basis = cache.HitAccounting.BuildBasis(allocated.Totals);
+        if (!resourceAttribution && ownsHits && summary && cache is not null) basis = cache.HitAccounting.BuildBasis(allocated.Totals);
         else
         {
             var total = PythonNumericSum.Sum(explained.Hits.Select(hit => hit.Evidence.Fields["hit_value"]));

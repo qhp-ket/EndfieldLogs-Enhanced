@@ -48,6 +48,8 @@ internal static class TraceEventHistorySpecs
             using (TraceJsonlWriter writer = new(File.Create(path), header)) foreach (var item in events) writer.Write(item);
             HistoryIndex index = new(Path.Combine(folder.FullName, "index"));
             var records = index.Records(path, trace: true);
+            check(records[0].DungeonId == "synthetic" && records[0].DungeonName is null,
+                "Unrecognized structured stage IDs stay available for lookup without leaking into display names");
             check(records.Count == 2 && records[0].ReferenceDate == "2026-10-31" && records[1].ReferenceDate == "2026-11-01"
                 && records[0].StartedAtMs == start + 100 && records[1].StartedAtMs == start + 40100,
                 "History rows retain exact Unix identity and each battle's original local date");

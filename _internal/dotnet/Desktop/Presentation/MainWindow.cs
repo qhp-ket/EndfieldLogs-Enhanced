@@ -6,6 +6,7 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.History;
@@ -22,6 +23,7 @@ internal sealed partial class MainWindow : Window
     private readonly IndependentServiceController independent;
     private readonly OverlayManager overlays;
     private readonly HistoryController history;
+    private ResourceWeights? resourceWeights;
     private readonly HistoryPage historyPage;
     private readonly BattleSummaryView summary = new();
     private readonly TextBlock notice = Ui.Text("");
@@ -52,8 +54,9 @@ internal sealed partial class MainWindow : Window
         independent = independentFactory?.Invoke(settings, capture.SetStreams, QueueNotice) ?? ServiceComposition.Independent(settings, capture.SetStreams, QueueNotice);
         overlays = new(settings, QueueNotice);
         overlays.RequirementsChanged += _ => UpdateRequirements();
-        var analyzer = new HistoryAnalyzer(resources);
-        history = new(settings, new(Path.Combine(settings.Context.ApplicationRoot, ".dev-gui", "history-index")), analyzer, capture.IsWriting);
+        resourceWeights = ActiveResourceWeights();
+        var analyzer = CreateHistoryAnalyzer();
+        history = new(settings, new(Path.Combine(settings.Context.ApplicationRoot, ".dev-gui", "history-index"), resources: resources), analyzer, capture.IsWriting);
         historyPage = new(history, Track, Notify, ReturnLive, summary, () => settings.Current.Service.LogDirectory);
         historyPage.SourceRenamed += (oldPath, newPath) =>
         {
@@ -71,7 +74,7 @@ internal sealed partial class MainWindow : Window
         Navigation.AddPage(MainPage.History, "战斗日志", "\uE81C", historyPage);
         Navigation.AddPage(MainPage.Logs, "运行日志", "\uE8A5", diagnostic, newGroup: true);
         Navigation.AddPage(MainPage.Settings, "设置", "\uE713", new SettingsPage(settings, ApplySettings, Notify, updates, active =>
-        { shell?.SuspendHotkeys(active); if (!active) ApplySettings(); }));
+        { shell?.SuspendHotkeys(active); if (!active) ApplySettings(); }, ApplyResourceSettings));
         Log($"程序启动，版本 {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}，PID {Environment.ProcessId}；运行日志：{runtimeLog.Path}");
         if (runtimeLog.Error is { } logError) notice.Text = "运行日志无法写入：" + logError;
         Navigation.PageChanged += key => { if (key == MainPage.History) Track(history.RefreshAsync()); };
@@ -119,8 +122,25 @@ internal sealed partial class MainWindow : Window
     private void UpdateRequirements() => independent.SetRequirements(overlays.Requirements.Concat(["analysis_summary"]).Concat(remoteCombo ? ["combo_snapshot"] : Array.Empty<string>()));
     internal void ReturnLive()
     { history.ReturnLive(); summary.SetSnapshot(liveSnapshot); overlays.ReturnLive(); historyPage.UpdateState(); }
+    private ResourceWeights? ActiveResourceWeights() =>
+        settings.Current.Service.ResourceAttribution ? settings.Current.Service.ResourceWeights : null;
+
+    private HistoryAnalyzer CreateHistoryAnalyzer() =>
+        new(resources, resourceAttribution: resourceWeights != null, weights: resourceWeights);
+
+    private void ApplyResourceSettings()
+    {
+        var selected = ActiveResourceWeights();
+        if (resourceWeights == selected) return;
+        resourceWeights = selected;
+        capture.ApplyResourceAttribution();
+        Track(history.ReplaceAnalyzerAsync(CreateHistoryAnalyzer()));
+        historyPage.UpdateState();
+    }
+
     internal void ApplySettings()
     {
+        ApplyResourceSettings();
         Ui.ApplyAppearance(this, settings.Current.ThemeMode, settings.Current.FontPercent);
         foreach (var window in analysisWindows) window.ApplyAppearance();
         shell?.Configure(settings.Current.ToggleGuiHotkey, settings.Current.ToggleOverlaysHotkey, settings.Current.ToggleRecordingHotkey);

@@ -72,7 +72,7 @@ internal sealed class HistoryList : ListView
         ScrollViewer.SetHorizontalScrollBarVisibility(this, records ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
         if (!records) { ItemContainerStyle = tableRows; return; }
         FrameworkElementFactory lines = new(typeof(StackPanel)); lines.SetValue(MarginProperty, new Thickness(12, 9, 12, 9));
-        FrameworkElementFactory name = new(typeof(TextBlock)); name.SetBinding(TextBlock.TextProperty, new Binding(nameof(HistoryRow.Name)));
+        FrameworkElementFactory name = new(typeof(TextBlock)); name.SetBinding(TextBlock.TextProperty, new Binding(nameof(HistoryRow.Title)));
         name.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis); lines.AppendChild(name);
         FrameworkElementFactory detail = new(typeof(TextBlock)); detail.SetBinding(TextBlock.TextProperty, new Binding(nameof(HistoryRow.Description)));
         detail.SetValue(TextBlock.TextTrimmingProperty, TextTrimming.CharacterEllipsis); detail.SetValue(MarginProperty, new Thickness(0, 5, 0, 0)); detail.SetValue(OpacityProperty, .8); lines.AppendChild(detail);

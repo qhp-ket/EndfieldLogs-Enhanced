@@ -8,7 +8,7 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal sealed class DamagePlot : FrameworkElement
 {
-    private readonly string[] colors = ["#4286AD", "#65A177", "#B58C4E", "#AA6E9C", "#7D85B5", "#B46B62"];
+    private Dictionary<string, int> roleOrder = [];
     private DamageSeriesResult series = new("rdmg", [], 0, 0, 0);
     private IReadOnlyDictionary<string, string> names = new Dictionary<string, string>();
     private string[] owners = [];
@@ -43,6 +43,7 @@ internal sealed class DamagePlot : FrameworkElement
     internal void SetSeries(DamageSeriesResult value, IReadOnlyDictionary<string, string> labels)
     {
         series = value; names = labels; curves = null;
+        roleOrder = labels.Keys.Select((key, index) => (key, index)).ToDictionary(pair => pair.key, pair => pair.index);
         maximum = Math.Max(1, series.Points.SelectMany(point => point.Values.Values).DefaultIfEmpty(0).Max());
         owners = series.Points.SelectMany(point => point.Values.Keys).Distinct(StringComparer.Ordinal).ToArray();
         InvalidateVisual();
@@ -82,7 +83,7 @@ internal sealed class DamagePlot : FrameworkElement
         var geometry = Curves(width, height); var legendX = Labels + 6;
         for (var index = 0; index < owners.Length; index++)
         {
-            var owner = owners[index]; Brush color = new SolidColorBrush((Color)ColorConverter.ConvertFromString(colors[index % colors.Length]));
+            var owner = owners[index]; Brush color = EnergyDisplay.Character(roleOrder.GetValueOrDefault(owner, index));
             dc.DrawGeometry(null, new Pen(color, 1.8), geometry[index]);
             var label = names.GetValueOrDefault(owner, owner); Text(label, legendX, 3, color); legendX += Math.Max(70, label.Length * 12 + 18);
         }

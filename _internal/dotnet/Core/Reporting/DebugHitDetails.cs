@@ -32,6 +32,13 @@ public sealed class DebugHitDetails
             foreach (var key in new[] { "zones", "ignored_effects", "product_external_multiplier", "attacker_share", "external_pool", "external_sources",
                 "zone_summary", "buff_source_summary", "packet_modifier_uids", "packet_modifier_details" })
                 hit[key] = allocation.Allocation.Get(key);
+            if (hit.ContainsKey("resource_attribution") && input.Evidence.Get("rdps_contributions") is EvidenceObject adjusted)
+            {
+                hit["rdps_contributions"] = new EvidenceArray(allocator.Value.AdjustedRows(adjusted));
+                var actor = CatalogValues.Text(hit["character_key"]);
+                hit["attacker_share"] = adjusted.Get(actor);
+                hit["external_pool"] = PythonNumericSum.Sum(adjusted.Fields.Where(pair => pair.Key != actor).Select(pair => pair.Value));
+            }
             rows.Add(allocation.Hit);
         }
         return new(rows, current);

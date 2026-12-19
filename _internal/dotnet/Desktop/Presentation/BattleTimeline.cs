@@ -82,6 +82,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
         this.snapshot = snapshot; names = EvidenceView.Rows(snapshot.Get("participants")).ToDictionary(row => EvidenceView.Text(row.Get("character_key")), row => EvidenceView.Text(row.Get("character_name")), StringComparer.Ordinal);
         ownerOrder = names.Keys.Select((owner, index) => (owner, index)).ToDictionary(item => item.owner, item => item.index, StringComparer.Ordinal);
         Duration = Math.Max(1, EvidenceView.Number((snapshot.Get("battle") as EvidenceObject)?.Get("duration_ms")) ?? 1);
+        energyChanges = ReadEnergyChanges(snapshot);
         Energy = EnergyObservations.Build(snapshot, energyRules); Control = EnergyObservations.Control(snapshot);
         Enemies = EnemyObservations.Build(snapshot);
         marks = BuildMarks(snapshot, names.Keys.ToHashSet(StringComparer.Ordinal), BuffDisplay.Names(resources), SkillFrameReference.Rules(resources)); ClipToBounds = true; Focusable = true;
@@ -341,7 +342,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
             dc.DrawLine(grid, new Point(0, y + rowHeight), new Point(ActualWidth, y + rowHeight));
         }
         DrawInputs(dc, inputs, lanes.Length, rowHeight, X);
-        if (lanes.Length == 0 && !inputs.ExtraRow) Text(dc, "没有对应的施放或命中证据", new Point(12, Header + 8), ink);
+        if (lanes.Length == 0 && !inputs.ExtraRow && ObservationRows == 0) Text(dc, "没有对应的施放或命中证据", new Point(12, Header + 8), ink);
         collectLabels = false; DrawPinnedLabels(dc, ticks, tracks, rowHeight); UpdateReference();
         measured?.Invoke(Stopwatch.GetElapsedTime(started).TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - allocated);
     }

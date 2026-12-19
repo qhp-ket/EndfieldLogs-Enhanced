@@ -28,8 +28,8 @@ internal static partial class InterfaceBenchmark
         string Expected(HistoryRecord record, int column) => column switch
         {
             0 => DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAtMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"),
-            1 => record.Label,
-            2 => string.Join("、", record.Players.Select(player => player.DisplayName)),
+            1 => record.DungeonName ?? Expected(record, 0),
+            2 => string.Join("、", record.SquadNames.Count > 0 ? record.SquadNames : record.Players.OrderBy(player => player.SquadIndex).Take(4).Select(player => player.DisplayName)),
             3 => record.AnalysisLoaded || !record.IsTrace ? record.TotalDamage.ToString("N0", CultureInfo.CurrentCulture) : "未知",
             4 => record.AnalysisLoaded || !record.IsTrace ? record.Dps.ToString("N1", CultureInfo.CurrentCulture) : "未知",
             5 => record.DurationMs > 0 ? (record.DurationMs / 1000d).ToString("N1", CultureInfo.CurrentCulture) : "未知",

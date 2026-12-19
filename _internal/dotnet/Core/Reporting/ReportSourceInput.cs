@@ -8,6 +8,9 @@ public sealed record ReportSourceInput(IReadOnlyList<EvidenceObject> Casts, IRea
     IReadOnlyList<EvidenceObject> RefreshEvents, IReadOnlyList<EvidenceObject> PoiseEvents,
     IReadOnlyDictionary<string, long> ModifierLastSeen, IReadOnlyList<EvidenceObject> AtbEvents)
 {
+    // AtbObservation is immutable. Summary workers only need the positive changes, not curve samples.
+    internal IReadOnlyList<AtbObservation> EnergyGains { get; init; } = [];
+
     public static ReportSourceInput Capture(BattleIngestionStream stream)
         => CaptureCore(stream, includeDisplay: true);
 
@@ -43,6 +46,10 @@ public sealed record ReportSourceInput(IReadOnlyList<EvidenceObject> Casts, IRea
                 ("character_key", BuffEvidence.Text(row.CharacterKey)), ("owner_actor_id", BuffEvidence.Text(row.OwnerActorId)),
                 ("value", Number(row.Value)), ("delta", Number(row.Delta)), ("recovery_speed", Number(row.RecoverySpeed)),
                 ("client_tick_ms", Number(row.ClientTickMs)), ("reason", BuffEvidence.Text(row.Reason)),
-                ("source", BuffEvidence.Text(row.Source)), ("original_source", BuffEvidence.Text(row.OriginalSource)))).ToArray() : []);
+                ("source", BuffEvidence.Text(row.Source)), ("original_source", BuffEvidence.Text(row.OriginalSource)))).ToArray() : [])
+        {
+            EnergyGains = stream.Skills.AtbObservations.Where(row => row.Reason == "AddValue"
+                && row.Delta is > 0 && double.IsFinite(row.Delta.Value)).ToArray()
+        };
     }
 }

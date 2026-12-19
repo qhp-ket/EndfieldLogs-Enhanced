@@ -78,6 +78,10 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
                 NpcapDevice = ServiceString("npcap_device", defaults.NpcapDevice), NativeGameDirectory = ServicePath("dll_dir", defaults.NativeGameDirectory),
                 DebugEnabled = SettingsData.Truth(service.Get("debug_enabled")), DebugDirectory = ServicePath("debug_dir", defaults.DebugDirectory),
                 RsaKeyPath = ServicePath("rsa_key_txt", defaults.RsaKeyPath), NameIndexPath = ServicePath("name_index_path", defaults.NameIndexPath),
+                ResourceAttribution = service.Get("resource_attribution") is EvidenceBoolean { Value: true },
+                ResourceWeights = new(
+                    IncludeReactionTrigger: service.Get("resource_reaction_trigger") is not EvidenceBoolean { Value: false },
+                    IncludeSkillConverter: service.Get("resource_skill_converter") is not EvidenceBoolean { Value: false }),
                 MergeMultiPhaseEnemyBattles = SettingsData.Truth(service.Get("merge_multi_phase_enemy_battles")),
             },
             Overlays = overlays, OverlayMigrationCount = removed, OverlayRestoreIds = restore,
@@ -106,7 +110,11 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
             ("log_level", service.LogLevel), ("game_exe", service.GameExecutable), ("npcap_device", service.NpcapDevice), ("dll_dir", service.NativeGameDirectory),
             ("debug_enabled", service.DebugEnabled), ("debug_dir", service.DebugDirectory), ("rsa_key_txt", service.RsaKeyPath), ("name_index_path", service.NameIndexPath),
             ("merge_multi_phase_enemy_battles", service.MergeMultiPhaseEnemyBattles));
-        ((IDictionary<string, EvidenceValue>)servicePayload.Fields)["trace_format"] = new EvidenceText(service.TraceFormat);
+        var fields = (IDictionary<string, EvidenceValue>)servicePayload.Fields;
+        if (service.ResourceAttribution) fields["resource_attribution"] = new EvidenceBoolean(true);
+        if (!service.ResourceWeights.IncludeReactionTrigger) fields["resource_reaction_trigger"] = new EvidenceBoolean(false);
+        if (!service.ResourceWeights.IncludeSkillConverter) fields["resource_skill_converter"] = new EvidenceBoolean(false);
+        fields["trace_format"] = new EvidenceText(service.TraceFormat);
         return PortableSettingsPaths.Transform(SettingsData.Make(
             ("service", servicePayload),
             ("overlays", settings.Overlays.Select(EncodeOverlay).ToArray()), ("overlay_restore_ids", settings.OverlayRestoreIds),

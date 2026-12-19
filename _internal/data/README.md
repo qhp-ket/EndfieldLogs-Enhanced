@@ -1,7 +1,7 @@
 # 运行数据维护
 
 开发环境与便携版共用精简数据。基准为 ZMDLogs 3.0.18（2026-12-02），另含四份项目维护规则。
-解析数据 2,859 个文件，约 17.8 MB。源码恢复包 `runtime-data.zip` 约 6.3 MB。体积使用十进制 MB。
+解析数据 2,905 个文件，约 17.9 MB。源码恢复包 `runtime-data.zip` 约 6.3 MB。体积使用十进制 MB。
 
 ## 来源与保留范围
 
@@ -10,12 +10,13 @@
 | `runtime-data.zip` | 固定 ZMDLogs 发行包，地址与 SHA-256 见 `resource-manifest.json`；`akedata` 保留上游目录名 |
 | 明河角色及技能补充 | AKEData `1.6.4@11529267-11` 提供角色、潜能、技能分组、技能/Buff 配置、技能帧与技力参考。伤害证据随运行数据基准更新，强化导电的物理／以太归因由本项目的条件解析支持 |
 | 小刻角色及技能补充 | AKEData `1.7.2@12190603-5` 提供潜能、技能名及分组、技能/Buff 配置、技能帧与技力参考。数字 ID 经两边对照，伤害证据取自当前运行数据基准 |
+| 米米诺角色及技能补充 | AKEData `1.7.2@12641590-7` 提供角色属性、潜能、技能分组、17 个 Buff、27 项技能、技能帧和技力参考。16 个造成 HP 伤害的动作逐个核对。守备区物理增幅沿用官网通用效果，终结技物理脆弱读取 AKEData 子 Buff 的属性定义 |
 | 唤月外部攻击提升 | 本项目审核规则以 3.0.14 的技能文案和 Buff 证据为依据，见 `packet_semantics/rdps_semantics_registry.json` |
 | 官网独立 uploader | 官网当前仍将上传器并入主程序。独立组件固定为已核验的 3.0.12 原版，来源及 SHA-256 见清单 `uploader_source` |
 | `local_semantics/team_energy_rules.json` | [AKEDatabase](https://github.com/NagiYume/AKEDatabase) 技力机制与技能表，提交 `31b53147cd88fb6e9576b5c389967d21687c85cf` 及表哈希见 `source` |
 | `local_semantics/skill_frame_rules.json` | AKEDatabase SkillData，资源时间、摘要和文件数见 `source` |
 | `game_resource_snapshot.json`、`packet_semantics/rdps_semantics_registry.json` | 本项目维护的元数据及解析规则，含输入哈希和证据 |
-| `ui/characters/` | [AKEData 数据站](https://data.akedata.wiki/) 36 个离线头像，约 1.2 MB。映射和校验见 [头像说明](ui/characters/README.md) |
+| `ui/characters/` | [AKEData 数据站](https://data.akedata.wiki/) 37 个离线头像，约 1.2 MB。映射和校验见 [头像说明](ui/characters/README.md) |
 
 来源和已有许可声明见根目录 `THIRD_PARTY_NOTICES.md`。
 头像是独立展示资源，解析字段投影单独存入 `runtime-data.zip`。
@@ -38,10 +39,10 @@ C# 固定差分使用 `_internal/dotnet/Specs/Fixtures/` 中的夹具，例如[�
 
 | 分组 | MB | 主要读取者 |
 | --- | ---: | --- |
-| `akedata` | 1.69 | 角色、敌人、关卡和 Buff 目录 |
+| `akedata` | 1.70 | 角色、敌人、关卡和 Buff 目录 |
 | `local_static` | 7.71 | typed roots、伤害及公式证据 |
-| `local_semantics` | 3.74 | Buff、技能帧和技力规则 |
-| `local_tables` | 3.28 | 协议数字 ID、名称、角色属性和配装 |
+| `local_semantics` | 3.75 | Buff、技能帧和技力规则 |
+| `local_tables` | 3.32 | 协议数字 ID、名称、角色属性和配装 |
 | `packet_semantics` | 1.17 | 协议映射、Buff 语义和伤害贡献 |
 | 消息 ID 表 | 0.18 | 协议消息识别 |
 | `public` | 0.08 | 关卡词条名称、中文服务端文案 |

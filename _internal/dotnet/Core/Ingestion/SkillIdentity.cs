@@ -47,6 +47,32 @@ public sealed partial class SkillIdentityCatalog(
         return character is not null && !CharacterFamilyMatches(owner, character) ? null : id;
     }
 
+    // The last normal-attack stage varies by character. Executions have separate templates.
+    [GeneratedRegex(@"^chr_\d{4}_[a-z0-9]+_power_?attack\d*(?:_|$)")]
+    private static partial Regex Execution();
+    [GeneratedRegex(@"^(chr_\d{4}_[a-z0-9]+)_attack_?(\d+)(?:_.*)?$")]
+    private static partial Regex AttackStage();
+    private readonly Lazy<Dictionary<string, int>> finalAttacks = new(() =>
+    {
+        Dictionary<string, int> stages = new(StringComparer.Ordinal);
+        foreach (var key in skills.Values)
+        {
+            var match = AttackStage().Match(key);
+            if (!match.Success || !int.TryParse(match.Groups[2].Value, out var stage)) continue;
+            var actor = match.Groups[1].Value;
+            stages[actor] = Math.Max(stages.GetValueOrDefault(actor), stage);
+        }
+        return stages;
+    });
+
+    internal bool IsHeavyOrExecution(string skill)
+    {
+        if (Execution().IsMatch(skill)) return true;
+        var match = AttackStage().Match(skill);
+        return match.Success && int.TryParse(match.Groups[2].Value, out var stage) && stage > 0
+            && finalAttacks.Value.GetValueOrDefault(match.Groups[1].Value) == stage;
+    }
+
     public string? CanonicalSkillNumber(string? number, string? owner) => CanonicalNumber(skills, number, owner);
     public string? CanonicalSkill(string? skill, string? owner) => CanonicalSkillNumber(RuntimeNumber(skill), owner);
     public string? CanonicalBuffNumber(string? number, string? owner) => CanonicalNumber(buffs, number, owner);

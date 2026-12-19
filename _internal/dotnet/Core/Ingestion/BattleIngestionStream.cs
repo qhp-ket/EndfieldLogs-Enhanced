@@ -27,6 +27,7 @@ public sealed class BattleIngestionStream
     public Dictionary<int, long> TimerObservedTimes { get; } = [];
     public TimerEvidenceCollector OfficialTimerCollector { get; } = new();
     public int EvidenceCount { get; private set; }
+    internal Resources.ResourceSignals? ResourceSignals { get; }
     public InkObservationLog Ink { get; } = new();
     public bool HasIdentityInference { get; private set; }
 
@@ -42,6 +43,7 @@ public sealed class BattleIngestionStream
             foreach (var pair in row.Times) copy.Times[pair.Key] = pair.Value;
             Entities.CriticalAttributesByActor[key] = copy;
         }
+        if (resources.TrackResources) ResourceSignals = new();
         Timers = new(resources.Dungeon);
         Loadouts = new(resources.Loadouts, resources.Identities, Party, loadoutOverrides);
         Hits = new(resources.Identities, resources.DamageUnits, resources.SkillProfile,
@@ -149,6 +151,7 @@ public sealed class BattleIngestionStream
         }
         else throw new NotSupportedException("Structured ingestion is not connected for " + item.Type);
         OfficialTimerCollector.Observe(evidenceIndex, item);
+        ResourceSignals?.Observe(evidenceIndex, item);
         Ink.Observe(evidenceIndex, item);
         EvidenceCount = Math.Max(EvidenceCount, evidenceIndex);
         TimestampClockOrigin ??= item.CapturedAtMs;

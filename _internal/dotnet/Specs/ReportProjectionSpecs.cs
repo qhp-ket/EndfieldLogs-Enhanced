@@ -14,6 +14,7 @@ internal static class ReportProjectionSpecs
         try
         {
             ResourceFiles files = new(root);
+            TeamEnergySpecs.Run(check, files);
             BattleIngestionStream stream = new(BattleIngestionResources.Load(files));
             string[] lines = [
                 "[00:00:00.900] SKILL_CAST_START skill=chr_0001_test_skill owner=chr_0001_test ownerId=17 inst=cast",

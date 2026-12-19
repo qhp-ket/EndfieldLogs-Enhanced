@@ -12,4 +12,4 @@
 
 验证结果、性能记录、临时程序、缓存和候选包不入库。不要用旧测量结果代表已经变化的源码。
 
-0.3.0 预发布与 Python／Qt 版分别构建，具体文件名、私有运行时及解压搬目录检查见 [打包](docs/portable-packaging.md)。历史选择和兼容导出的上下文、跨午夜日期与默认命名约定见 [JSONL 协议](docs/trace-jsonl.md)；相关回归使用 `trace-event-history`、`history-analysis`、`trace-export` 组，桌面默认入口另做构建检查。
+0.3.1 仅构建 C#／WPF 便携本体，具体文件名、私有运行时及解压搬目录检查见 [打包](docs/portable-packaging.md)。历史选择和兼容导出的上下文、跨午夜日期与默认命名约定见 [JSONL 协议](docs/trace-jsonl.md)；相关回归使用 `trace-event-history`、`history-analysis`、`trace-export` 组，桌面默认入口另做构建检查。

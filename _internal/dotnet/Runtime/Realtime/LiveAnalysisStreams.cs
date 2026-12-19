@@ -1,5 +1,6 @@
 using System.Threading.Channels;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
@@ -85,13 +86,20 @@ public sealed class LiveAnalysisStreams : IDisposable
     private readonly Stream summary, full;
     private readonly HashSet<LiveAnalysisSubscription> subscribers = [];
     private bool running, disposed;
+    private ResourceWeights? profile;
 
     public LiveAnalysisStreams(Func<bool, LiveBattleSession> createSession, TimeSpan? summaryInterval = null,
         TimeSpan? fullInterval = null)
+        : this((compact, _) => createSession(compact), null, summaryInterval, fullInterval) { }
+
+    internal LiveAnalysisStreams(Func<bool, Func<ResourceWeights?>, LiveBattleSession> createSession,
+        ResourceWeights? initial, TimeSpan? summaryInterval = null, TimeSpan? fullInterval = null)
     {
+        profile = initial;
         Stream Create(bool compact, TimeSpan interval)
         {
-            var session = createSession(compact);
+            // A new calculator must see the policy only after both old generations are invalidated.
+            var session = createSession(compact, () => { lock (gate) return profile; });
             return new(session, new(session, interval), Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
                 { FullMode = BoundedChannelFullMode.DropOldest }));
         }
@@ -100,17 +108,29 @@ public sealed class LiveAnalysisStreams : IDisposable
         catch { summary.Publisher.Dispose(); throw; }
     }
 
-    public static LiveAnalysisStreams Create(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null)
+    public static LiveAnalysisStreams Create(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
+        ResourceWeights? weights = null)
     {
-        LiveBattleEngine Engine()
+        LiveBattleEngine Engine(ResourceWeights? current)
         {
-            // Resource loading and parser construction occur on the calculator task, only when demanded.
-            var resources = BattleIngestionResources.Load(files);
-            var analysis = BattleReportAnalysis.Load(files, timeZone);
+            // The two loaders must see the same policy even if another toggle arrives.
+            var resources = BattleIngestionResources.Load(files, current != null);
+            var analysis = BattleReportAnalysis.Load(files, timeZone, current != null, current);
             return new(resources, analysis, referenceDate, timeZone);
         }
-        return new(compact => new LiveBattleSession(() => Engine().Snapshot, new(Summary: compact),
-            eventCalculatorFactory: () => Engine().SnapshotEvents));
+        return new((compact, read) => new LiveBattleSession(() => Engine(read()).Snapshot, new(Summary: compact),
+            eventCalculatorFactory: () => Engine(read()).SnapshotEvents), resourceAttribution ? weights ?? new() : null);
+    }
+
+    public void SetResourceAttribution(ResourceWeights? next)
+    {
+        lock (gate)
+        {
+            if (disposed || profile == next) return;
+            summary.Publisher.Recalculate(profile, next);
+            full.Publisher.Recalculate(profile, next);
+            profile = next;
+        }
     }
 
     private Stream Select(bool compact) => compact ? summary : full;

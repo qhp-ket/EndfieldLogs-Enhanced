@@ -291,6 +291,15 @@
       "sha256": "1b97376d3bf6a9a0354f6bec9cab95068d594353833da0f0b3fb0661eebfe7f5",
       "bytes": 37854,
       "asset_revision": "2026-11-27T04:15:49.655137+00:00"
+    },
+    "chr_0039_mimino": {
+      "path": "chr_0039_mimino.png",
+      "source": "https://data.akedata.wiki/public/images/assets/beyond/dynamicassets/gameplay/ui/sprites/charroundicon/icon_round_chr_0039_mimino.png",
+      "original_md5": "6319e43f8728449a9ebcd3ff2f9a839d",
+      "original_sha256": "3a4027b81183f23929b707b64aa597c6f59c8291f8ea64f209b4ec8ccc2b4bc5",
+      "sha256": "42b1d9a37c5763f3d80407369f3e890f1a870683830d92a4d87167cd20f53d20",
+      "bytes": 38549,
+      "asset_revision": "2026-12-16T02:22:36.798513+00:00"
     }
   },
   "aliases": {},

@@ -4,7 +4,11 @@ using EndfieldLogs.Runtime.Configuration;
 
 namespace EndfieldLogs.Runtime.History;
 
-public sealed record HistoryAnalysisItem(string Key, EvidenceObject? Snapshot, string? Error, HistoryFileSignature? Signature = null);
+public sealed record HistoryAnalysisItem(string Key, EvidenceObject? Snapshot, string? Error, HistoryFileSignature? Signature = null)
+{
+    internal EvidenceObject? Details { get; init; }
+    internal bool Reused { get; init; }
+}
 public sealed record HistoryNotification(string Kind, IReadOnlyList<string> Errors, bool OpenDetails = false);
 
 /// <summary>Owner-thread state and disposable worker requests; stale tasks can never commit into a new selection.</summary>
@@ -13,9 +17,11 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
 {
     // Only the sealed production analyzer promises a detached result on every call.
     // Arbitrary delegates retain the defensive copy boundary of the public constructor.
-    private readonly bool ownsAnalysisResult;
+    private HistoryProfile? profile;
+    private readonly HistorySummaryCache summaries = new();
+    internal int SummaryCacheHits { get; private set; }
     public HistoryController(SettingsStore settings, HistoryIndex index, HistoryAnalyzer analyzer, Func<string, bool>? isWriting = null)
-        : this(settings, index, analyzer.AnalyzeAsync, isWriting) { ownsAnalysisResult = true; }
+        : this(settings, index, analyzer.AnalyzeAsync, isWriting) { profile = analyzer.Profile; }
 
     private sealed record Completion(string Kind, long Generation, IReadOnlyList<HistoryRecord> Records, IReadOnlyList<string> Errors,
         IReadOnlyList<HistoryAnalysisItem>? Analysis = null, bool OpenDetails = false, bool RestoreRemoved = false);
@@ -24,10 +30,10 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? analysisCancel;
     private long generation, listingGeneration, importGeneration;
-    private bool closed;
-    private string? logDirectory, detailKey;
-    private EvidenceObject? detailSnapshot;
-    private HistoryFileSignature? detailSignature;
+    private bool closed, pendingDetails;
+    private string? logDirectory;
+    private HistoryRecord? displayedSource;
+    private EvidenceObject? displayedSummary, detailSnapshot;
     private List<HistoryRecord> rawRecords = [];
     private readonly Dictionary<string, IReadOnlyList<HistoryRecord>> traces = new(StringComparer.OrdinalIgnoreCase);
     private readonly HashSet<string> pending = new(StringComparer.Ordinal);
@@ -119,7 +125,22 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
         var indexed = Records.ToDictionary(row => row.Key); var requests = keys.Distinct(StringComparer.Ordinal).Where(indexed.ContainsKey).Select(key => indexed[key] with { Players = indexed[key].Players.ToArray() }).ToArray();
         if (requests.Length == 0) return Task.CompletedTask;
         InvalidateAnalysis(); analysisCancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        pendingDetails = openDetails;
         var token = analysisCancel.Token; var request = generation; Record = requests[^1]; pending.UnionWith(requests.Select(row => row.Key));
+        var run = analyze;
+        var policy = profile;
+        // Workers only read private snapshots. Cache updates wait for the generation check in Drain.
+        var full = policy is not null && MatchesDisplay(requests[^1]) ? detailSnapshot : null;
+        var reusable = requests.Select((row, i) =>
+        {
+            if (policy is null) return null;
+            if (i == requests.Length - 1)
+            {
+                if (full is not null) return displayedSummary;
+                if (openDetails) return null;
+            }
+            return summaries.Find(row, policy);
+        }).ToArray();
         return Task.Run(async () =>
         {
             List<HistoryAnalysisItem> results = [];
@@ -132,20 +153,25 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
                     try
                     {
                         var signature = Signature(record.FilePath);
-                        var analyzed = await analyze(record, token).ConfigureAwait(false);
-                        // Earlier selections only update list statistics. Keep the final full
-                        // report for details instead of retaining the entire batch until Drain.
-                        var selected = position == requests.Length - 1 ? analyzed : new EvidenceObject(analyzed.Fields
-                            .Where(pair => pair.Key is "battle" or "participants").ToDictionary());
-                        var snapshot = ownsAnalysisResult ? selected : (EvidenceObject)EvidenceJson.Clone(selected);
-                        if (openDetails && position == requests.Length - 1)
-                            snapshot = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(snapshot);
+                        var summary = reusable[position];
+                        var last = position == requests.Length - 1;
+                        var details = last ? full : null;
+                        if (summary is null)
+                        {
+                            var report = await run(record, token).ConfigureAwait(false);
+                            summary = HistorySummaryCache.Project(report);
+                            if (last)
+                            {
+                                details = policy is null ? (EvidenceObject)EvidenceJson.Clone(report) : report;
+                                if (openDetails) details = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(details);
+                            }
+                        }
                         if (signature != Signature(record.FilePath) || !HistoryCatalog.SourcesUnchanged(record)) throw new InvalidDataException("日志在分析时发生变化，请刷新记录后重试");
-                        results.Add(new(record.Key, snapshot, null, signature));
+                        results.Add(new(record.Key, summary, null, signature) { Details = details, Reused = reusable[position] is not null });
                     }
                     catch (Exception error) when (error is not OperationCanceledException) { results.Add(new(record.Key, null, error.Message)); }
                 }
-                token.ThrowIfCancellationRequested(); completions.Enqueue(new("analysis", request, [], [], results, openDetails));
+                token.ThrowIfCancellationRequested(); completions.Enqueue(new("analysis", request, requests, [], results, openDetails));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }, CancellationToken.None);
@@ -164,8 +190,19 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
                 rawRecords = rawRecords.Select(row => updates.TryGetValue(row.Key, out var snapshot) ? HistoryAnalyzer.ApplySummary(row, snapshot) : row).ToList();
                 foreach (var path in traces.Keys.ToArray()) traces[path] = traces[path].Select(row => updates.TryGetValue(row.Key, out var snapshot) ? HistoryAnalyzer.ApplySummary(row, snapshot) : row).ToArray();
                 RefreshList(); var last = results[^1]; Record = Records.FirstOrDefault(row => row.Key == last.Key);
-                if (last.Snapshot is not null && Record is not null)
-                { DisplayedKey = detailKey = last.Key; detailSnapshot = last.Snapshot; detailSignature = last.Signature; }
+                for (var i = 0; i < results.Count; i++)
+                {
+                    var item = results[i];
+                    if (item.Snapshot is not { } summary) continue;
+                    if (item.Reused) SummaryCacheHits++;
+                    var source = value.Records[i];
+                    if (profile is not null) summaries.Store(source, profile, summary);
+                    if (i != results.Count - 1 || Record is null) continue;
+                    DisplayedKey = item.Key;
+                    displayedSource = source;
+                    displayedSummary = summary;
+                    detailSnapshot = item.Details;
+                }
                 notifications.Add(new("analysis", results.Select(row => row.Error).OfType<string>().ToArray(), value.OpenDetails));
             }
             else if (value.Kind == "listing")
@@ -192,7 +229,9 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
     }
     private static HistoryFileSignature? Signature(string path)
     { try { return HistoryFileSignature.Read(path); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; } }
-    private EvidenceObject? ValidSnapshot(HistoryRecord record) => detailKey == record.Key && detailSignature == Signature(record.FilePath)
+    private bool MatchesDisplay(HistoryRecord record) => displayedSource is { } source && source.Key == record.Key
+        && HistorySummaryCache.SameSource(source, record);
+    private EvidenceObject? ValidSnapshot(HistoryRecord record) => MatchesDisplay(record)
         && HistoryCatalog.SourcesUnchanged(record) ? detailSnapshot : null;
     public EvidenceObject? CachedSnapshot(HistoryRecord record) => ValidSnapshot(record) is { } snapshot ? (EvidenceObject)EvidenceJson.Clone(snapshot) : null;
     public EvidenceObject? ReadSnapshot() => DisplayedKey is not null && Record is not null && Record.Key == DisplayedKey ? CachedSnapshot(Record) : null;
@@ -208,19 +247,33 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
     /// <summary>Independent home/overlay data, projected before cloning; full evidence stays in the detail cache.</summary>
     public EvidenceObject? ReadSummarySnapshot()
     {
-        if (DisplayedKey is null || Record is null || Record.Key != DisplayedKey || ValidSnapshot(Record) is not { } snapshot) return null;
-        var fields = snapshot.Fields.Where(pair => pair.Key is "battle" or "participants" or "snapshot_quality" or "quality_summary").ToDictionary();
-        if (snapshot.Get("rdps_preflight") is EvidenceObject preflight)
-            fields["rdps_preflight"] = new EvidenceObject(new Dictionary<string, EvidenceValue> { ["ok"] = preflight.Get("ok") });
-        return (EvidenceObject)EvidenceJson.Clone(new EvidenceObject(fields));
+        if (displayedSummary is null || Record is null || Record.Key != DisplayedKey || !MatchesDisplay(Record)
+            || !HistoryCatalog.SourcesUnchanged(Record)) return null;
+        return (EvidenceObject)EvidenceJson.Clone(displayedSummary);
     }
     public void ReturnLive() { Owner(); InvalidateAnalysis(); Record = null; DisplayedKey = null; }
-    public void ReleaseCache() { Owner(); detailKey = null; detailSnapshot = null; detailSignature = null; }
+    public Task ReplaceAnalyzerAsync(HistoryAnalyzer analyzer)
+    {
+        Owner();
+        var keys = pending.Count > 0 ? pending.OrderBy(key => key == Record?.Key).ToArray()
+            : DisplayedKey is { } key ? [key] : Array.Empty<string>();
+        var open = pending.Count > 0 && pendingDetails;
+        InvalidateAnalysis();
+        ReleaseDisplay();
+        profile = analyzer.Profile;
+        analyze = analyzer.AnalyzeAsync;
+        // Keep displaying the previous summary until the replacement is ready.
+        return LoadAsync(keys, open);
+    }
+    private void ReleaseDisplay() { displayedSource = null; displayedSummary = detailSnapshot = null; }
+    public void ReleaseDetails() { Owner(); detailSnapshot = null; }
+    public void ReleaseCache() { Owner(); ReleaseDisplay(); summaries.Clear(); }
     public void Remove(IEnumerable<string> keys)
     {
         Owner(); var removed = keys.ToHashSet(StringComparer.Ordinal);
         if (removed.Contains(DisplayedKey ?? "") || Record is not null && removed.Contains(Record.Key) || pending.Overlaps(removed)) ReturnLive();
-        if (removed.Contains(detailKey ?? "")) ReleaseCache();
+        summaries.Remove(removed);
+        if (displayedSource is not null && removed.Contains(displayedSource.Key)) ReleaseDisplay();
         settings.Update(current => current with { HiddenHistoryRecords = current.HiddenHistoryRecords.Concat(removed.Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).ToArray() }); RefreshList();
     }
     public string Rename(string path, string label)
@@ -233,13 +286,17 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
         if (traces.Remove(path, out var moved)) traces[destination] = moved;
         Record = Record is null ? null : HistoryFiles.Relocate(Record, path, destination);
         DisplayedKey = DisplayedKey is null ? null : HistoryFiles.RelocateKey(DisplayedKey, path, destination);
-        detailKey = detailKey is null ? null : HistoryFiles.RelocateKey(detailKey, path, destination);
+        summaries.Clear();
+        if (displayedSource is not null) displayedSource = HistoryFiles.Relocate(displayedSource, path, destination);
         selection = selection.Select(key => HistoryFiles.RelocateKey(key, path, destination)).ToList();
-        if (detailSnapshot is not null && detailSnapshot.Get("battle") is EvidenceObject battle)
+        detailSnapshot = RenameSource(detailSnapshot);
+        displayedSummary = RenameSource(displayedSummary);
+        EvidenceObject? RenameSource(EvidenceObject? snapshot)
         {
+            if (snapshot?.Get("battle") is not EvidenceObject battle) return snapshot;
             var fields = battle.Fields.ToDictionary();
             foreach (var key in new[] { "source_file_name", "file_name" }) if (fields.GetValueOrDefault(key) is EvidenceText name && name.Value == Path.GetFileName(path)) fields[key] = new EvidenceText(Path.GetFileName(destination));
-            var outer = detailSnapshot.Fields.ToDictionary(); outer["battle"] = new EvidenceObject(fields); detailSnapshot = new(outer);
+            var outer = snapshot.Fields.ToDictionary(); outer["battle"] = new EvidenceObject(fields); return new(outer);
         }
         index.Relocate(path, destination); settings.Update(current => HistoryFiles.Relocate(current, path, destination)); RefreshList(); return destination;
     }

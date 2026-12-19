@@ -19,16 +19,11 @@ public sealed class EffectWindowBuilder(IReadOnlyDictionary<string,EvidenceObjec
 {
     public static EffectWindowBuilder Load(ResourceFiles files)
     {
-        var typed=new BuffRootCatalog(files).Roots;
-        SkillResourceCatalog skills=new(files);
-        var packets=PacketBuffCatalog.Load(files,skills);
-        EffectApproval approval=new(EffectApprovalCatalog.Load(files),typed,skills.Buffs,skills.Skills);
-        SemanticEffectCatalog semantics=new(typed,DamageZoneCatalog.Load(files),approval);
-        EffectSpecificationCatalog specifications=new(approval,semantics,new(typed));
-        PacketEffectDisplayCatalog display=new(packets,EnhancedChildEffectCatalog.Load(files));
-        return new(typed,new(semantics,BuffDisplayClassification.Load(files,packets),display),specifications,
-            new(approval,specifications,typed,packets),display,BuffLoadoutFilter.Load(files,packets),
-            EffectStackPolicy.Load(files,typed),approval,new(typed,skills.Buffs,approval));
+        EffectAnalysisCatalog catalog = new(files);
+        var display = catalog.Display();
+        return new(catalog.Roots, catalog.Labels(display), catalog.Specifications, catalog.Dynamics(), display,
+            BuffLoadoutFilter.Load(files, catalog.Packets), EffectStackPolicy.Load(files, catalog.Roots),
+            catalog.Approval, new(catalog.Roots, catalog.Skills.Buffs, catalog.Approval));
     }
 
     private static readonly EvidenceObject Empty=new(new Dictionary<string,EvidenceValue>());

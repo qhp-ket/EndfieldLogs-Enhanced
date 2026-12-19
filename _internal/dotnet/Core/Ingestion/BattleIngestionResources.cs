@@ -23,7 +23,8 @@ public sealed class BattleIngestionResources
     public Func<BuffRecord, EvidenceObject?>? EffectApproval { get; init; }
     public Func<Func<BuffRecord, EvidenceObject?>>? EffectApprovalFactory { get; init; }
 
-    public static BattleIngestionResources Load(ResourceFiles files)
+    internal bool TrackResources { get; init; }
+    public static BattleIngestionResources Load(ResourceFiles files, bool trackResources = false)
     {
         SkillResourceCatalog skills = new(files);
         var identities = skills.CreateIdentityCatalog();
@@ -38,7 +39,7 @@ public sealed class BattleIngestionResources
         var approvalRegistry = EffectApprovalCatalog.Load(files);
         return new()
         {
-            Identities = identities, BuffMappings = PacketBuffCatalog.Load(files, skills),
+            TrackResources = trackResources, Identities = identities, BuffMappings = PacketBuffCatalog.Load(files, skills),
             BuffRoots = roots.Roots, BuffNumbers = skills.Buffs,
             Loadouts = new(new WeaponCatalog(files).Entries, equipment.Pieces, equipment.Suits,
                 WeaponRefinementRules.Load(files), identities, names.Character),

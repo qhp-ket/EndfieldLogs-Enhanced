@@ -14,6 +14,7 @@ public sealed record AllocationEvidenceInput(ReportHitInput Hit, IReadOnlyList<E
     IReadOnlyDictionary<string, IReadOnlyList<EvidenceObject>>? BuffRecordsByUid = null,
     IReadOnlyList<int>? WindowIndices = null, bool IncludeDebug = false)
 {
+    internal bool TrackResources { get; init; }
     // Only the ordered ledger knows which windows were evaluated on its preceding hit.
     internal IReadOnlyList<int>? WindowResetIndices { get; init; }
     // The ledger creates this buffer once per report and never exposes an intermediate hit's array.
@@ -22,7 +23,10 @@ public sealed record AllocationEvidenceInput(ReportHitInput Hit, IReadOnlyList<E
     internal bool ConsumesHit { get; init; }
 }
 
-public sealed record ExternalEffectContribution(string Provider, double Rate, EvidenceObject? Evidence);
+public sealed record ExternalEffectContribution(string Provider, double Rate, EvidenceObject? Evidence)
+{
+    internal Resources.StatusCredit? Resource { get; init; }
+}
 
 /// <summary>One ordered hit's owned state. Allocation phases share it; separate hits never share accumulators.</summary>
 public sealed class HitAllocation
@@ -86,6 +90,7 @@ public sealed class HitAllocation
     internal Dictionary<BigInteger, double> CapturedByAttribute { get; } = [];
     internal Dictionary<string, List<EvidenceObject>> ContributorsByZone { get; } = new(StringComparer.Ordinal);
     internal List<EvidenceObject> IgnoredEffects { get; } = [];
+    internal List<Resources.StatusCredit>? ResourceEffects { get; set; }
     internal bool InvalidNumericAllocation { get; set; }
     internal string? AttackBaselineError { get; set; }
     internal Dictionary<string, double> Multipliers { get; } = new(StringComparer.Ordinal);

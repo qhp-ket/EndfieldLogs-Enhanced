@@ -24,6 +24,13 @@
           "chr_0040_sweetpie"
         ],
         "skill_patch_sha256": "0ecf59a37283aad206a7d371a92012c2f6785791f479bfd7f00e5b3368a77ea6"
+      },
+      {
+        "table_version": "1.7.2@12641590-7",
+        "character_ids": [
+          "chr_0039_mimino"
+        ],
+        "skill_patch_sha256": "50c7611e47af72f423ae02910247004f6611d5c0ef695d628bb70012c978db9d"
       }
     ]
   },
@@ -786,6 +793,42 @@
     },
     "chr_0040_sweetpie_normal_skill": {
       "cost": 100.0,
+      "source": "SkillPatchTable",
+      "levels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    "chr_0039_mimino_normal_skill": {
+      "cost": 100.0,
+      "source": "SkillPatchTable",
+      "levels": [
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11,
+        12
+      ]
+    },
+    "chr_0039_mimino_normal_skillcombo": {
+      "cost": 50.0,
       "source": "SkillPatchTable",
       "levels": [
         1,

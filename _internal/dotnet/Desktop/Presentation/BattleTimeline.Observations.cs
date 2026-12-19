@@ -12,7 +12,7 @@ internal sealed partial class BattleTimeline
     internal EnergySeries Energy { get; }
     internal IReadOnlyList<ControlSegment> Control { get; }
     internal Rect EnergyArea => energyArea;
-    internal int EnergyRows => (Control.Count > 0 ? 1 : 0) + (Energy.Samples.Count > 0 ? 3 : 0);
+    internal int EnergyRows => (Control.Count > 0 ? 1 : 0) + (Energy.Samples.Count > 0 || energyChanges.Length > 0 ? 3 : 0);
     internal int ObservationRows => EnergyRows + Enemies.Tracks.Sum(track => track.Samples.Count > 0 ? 3 : 1);
     internal event Action<double?>? ReferenceChanged;
     internal void SetReference(double? stamp) { if (referenceTime == stamp) return; referenceTime = stamp; UpdateReference(); }
@@ -46,16 +46,26 @@ internal sealed partial class BattleTimeline
             }
             top += rowHeight;
         }
-        if (Energy.Samples.Count == 0) return;
+        if (Energy.Samples.Count == 0 && energyChanges.Length == 0) return;
         var height = rowHeight * 3; energyArea = new(Labels, top, Math.Max(1, ActualWidth - Labels - 10), height);
         if (!VisibleY(top, top + height)) return;
-        Text(dc, "全队共享技力", new(6, top + 6), ink); Text(dc, Energy.Capacity is null ? "上限未知" : $"上限 {Energy.Capacity:N0}", new(6, top + 28), ink, 11);
+        Text(dc, "全队共享技力", new(6, top + 6), ink); Text(dc, Energy.Capacity is null ? "上限未知" : $"上限 {Energy.Capacity:N0}", new(6, top + 26 * fontScale), ink, 11);
+        if (height >= 62 * fontScale) Text(dc, "100 点 = 1 格", new(6, top + 45 * fontScale), ink, 10);
+        if (Energy.Samples.Count == 0)
+        {
+            dc.PushClip(new RectangleGeometry(energyArea));
+            DrawEnergyChanges(dc, x);
+            dc.Pop();
+            DrawEnergyLegend(dc, top);
+            return;
+        }
         var maximum = energyMaximum ??= Math.Max(1, Energy.Samples.Select(row => EvidenceView.Number(row.Get("value")) ?? 0).Concat(Energy.Segments.SelectMany(row => new[] { row.StartValue, row.EndValue })).Max());
         double Y(double value) => top + height - 12 - value / maximum * Math.Max(1, height - 28);
         var grid = axisGridPen;
         for (var tick = 0; tick <= 2; tick++)
         { var value = maximum * tick / 2; dc.DrawLine(grid, new(Labels, Y(value)), new(ActualWidth - 10, Y(value))); Text(dc, $"{value:N0}", new(Labels - 44, Y(value) - 6), ink, 10); }
         dc.PushClip(new RectangleGeometry(energyArea));
+        DrawEnergyChanges(dc, x);
         var estimated = estimatedEnergyPen;
         var segments = VisibleSamples(Energy.Segments, static segment => segment.Start, neighbors: true);
         for (var index = segments.First; index < segments.End; index++)
@@ -68,13 +78,15 @@ internal sealed partial class BattleTimeline
             dc.DrawEllipse(Brushes.SteelBlue, new(CanvasBackground, .8), new(x(time), Y(value)), 2.6, 2.6);
         }
         dc.Pop();
-        Text(dc, "● 实测  ┄ 推算", new(Labels + 6, top + 2), ink, 10);
+        DrawEnergyLegend(dc, top);
     }
     internal string ObservationTooltip(Point point)
     {
         if (!energyArea.Contains(point)) return PoiseTooltip(point);
         var stamp = Math.Clamp((point.X - Labels) / Math.Max(1, ActualWidth - Labels - 10), 0, 1) * Duration;
         var result = EnergyObservations.At(Energy, stamp);
+        if (EnergyChangeTooltip(stamp) is { Length: > 0 } changes)
+            return result.Value is { } points ? $"{changes}\n共享技力 {points:0.##} 点 · {result.Evidence}" : changes;
         return $"全队共享技力 · {stamp / 1000:N3} 秒\n{(result.Value is { } value ? value.ToString("N3") : "未知")} · {result.Evidence}\n" + string.Join("\n", Energy.Notes);
     }
 }

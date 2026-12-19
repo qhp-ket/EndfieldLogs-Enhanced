@@ -14,12 +14,8 @@ public sealed class AllocationPreflight(IReadOnlyDictionary<string, EvidenceObje
 {
     public static AllocationPreflight Load(ResourceFiles files)
     {
-        var roots = new BuffRootCatalog(files).Roots;
-        SkillResourceCatalog skills = new(files);
-        EffectApproval approval = new(EffectApprovalCatalog.Load(files), roots, skills.Buffs, skills.Skills);
-        EffectStructureCatalog structure = new(roots);
-        EffectSpecificationCatalog specifications = new(approval, new(roots, DamageZoneCatalog.Load(files), approval), structure);
-        return new(roots, approval, structure, specifications, new(approval, specifications, roots, PacketBuffCatalog.Load(files, skills)));
+        EffectAnalysisCatalog catalog = new(files);
+        return new(catalog.Roots, catalog.Approval, catalog.Structure, catalog.Specifications, catalog.Dynamics());
     }
     private static string Text(EvidenceValue value) => CatalogValues.Text(CatalogValues.Or(value, new EvidenceText("")));
     private static bool Truth(EvidenceValue value) => CatalogValues.Truth(value);
@@ -247,7 +243,8 @@ public sealed class AllocationPreflight(IReadOnlyDictionary<string, EvidenceObje
         List<string>? missing = blockers is null ? null : [];
         var missingCount = 0;
         void Missing(string field) { missingCount++; missing?.Add(field); }
-        if (!Truth(hit.Get("damage_element")) || hit.Get("damage_element_source") is not EvidenceText { Value: "official_action_unit" }) Missing("damage_action_unit");
+        if (!Truth(hit.Get("damage_element")) || (hit.Get("damage_element_source") is not EvidenceText { Value: "official_action_unit" }
+            && !MiminoDamage.Matches(hit))) Missing("damage_action_unit");
         if (!Truth(hit.Get("damage_school"))) Missing("damage_school");
         if (!Truth(hit.Get("target_enemy_key")) || hit.Get("target_enemy_key") is EvidenceText { Value: "eny_0000_unknown" }) Missing("target_identity");
         if (hit.Get("packet_hit_value") is EvidenceNull) Missing("packet_hp_loss");

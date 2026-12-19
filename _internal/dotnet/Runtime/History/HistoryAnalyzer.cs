@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
@@ -11,10 +12,12 @@ using EndfieldLogs.Runtime.Tracing;
 namespace EndfieldLogs.Runtime.History;
 
 /// <summary>On-demand bounded replay through the production ingestion and canonical report pipeline.</summary>
-public sealed partial class HistoryAnalyzer(ResourceFiles files, TimeZoneInfo? timeZone = null)
+public sealed partial class HistoryAnalyzer(ResourceFiles files, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
+        ResourceWeights? weights = null)
 {
+    internal HistoryProfile Profile { get; } = new(files, timeZone ?? TimeZoneInfo.Local, resourceAttribution ? weights ?? new() : null);
     private sealed record Resources(BattleIngestionResources Ingestion, Lazy<BattleReportAnalysis> Analysis, SkillResourceCatalog Identities);
-    private readonly Lazy<Resources> resources = new(() => new(BattleIngestionResources.Load(files), new(() => BattleReportAnalysis.Load(files, timeZone)), new(files)));
+    private readonly Lazy<Resources> resources = new(() => new(BattleIngestionResources.Load(files, resourceAttribution), new(() => BattleReportAnalysis.Load(files, timeZone, resourceAttribution, weights)), new(files)));
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public Task<EvidenceObject> AnalyzeAsync(HistoryRecord record, CancellationToken cancellationToken = default) =>
         Task.Run(() => Analyze(record, cancellationToken), cancellationToken);
@@ -59,6 +62,12 @@ public sealed partial class HistoryAnalyzer(ResourceFiles files, TimeZoneInfo? t
         var players = TraceData.Rows(snapshot.Get("participants")).Select((row, index) => new HistoryPlayer(index,
             TraceData.Text(row.Get("character_name"), TraceData.S(row.Get("character_key"))), TraceData.S(row.Get("character_key")), index,
             TraceData.Float(row.Get("total_damage")) ?? 0, TraceData.Float(row.Get("max_hit")) ?? 0, (int)(TraceData.Int(row.Get("crit_hits")) ?? 0), (int)(TraceData.Int(row.Get("hit_count")) ?? 0))).ToArray();
-        return record with { TotalDamage = TraceData.Float(battle.Get("total_damage")) ?? 0, DurationMs = (long)(TraceData.Int(battle.Get("duration_ms")) ?? 0), Players = players, AnalysisLoaded = true };
+        var dungeon = TraceData.Text(battle.Get("dungeon_name")).Trim();
+        return record with
+        {
+            DungeonName = dungeon is "" or DungeonCatalog.UnknownName or "未知" ? record.DungeonName : dungeon,
+            TotalDamage = TraceData.Float(battle.Get("total_damage")) ?? 0,
+            DurationMs = (long)(TraceData.Int(battle.Get("duration_ms")) ?? 0), Players = players, AnalysisLoaded = true
+        };
     }
 }

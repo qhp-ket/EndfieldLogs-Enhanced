@@ -7,8 +7,8 @@
   "source_archive_sha256": "93a191206ba3d89ed9cc3f1f344a036dd56b5117391e4b6fa73bdb6dde3c870a",
   "bundle": {
     "path": "data/runtime-data.zip",
-    "bytes": 6251670,
-    "sha256": "6f4bd78dd434b885c7d1166cacc67e53fc8ee04194214f28f3657566c62ef2b2"
+    "bytes": 6273002,
+    "sha256": "9dd0fe1b3888715532463b7581fe87e8d7682e6b74cca78a2cca315ce824ef33"
   },
   "files": [
     {
@@ -3546,6 +3546,108 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_bomb.json",
+      "bytes": 93,
+      "sha256": "4db98d489e3ea072072563b76d0246abd35b784c38f6cabd81b2d607b9ca9408",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_combo_skill_bombborn.json",
+      "bytes": 92,
+      "sha256": "94ab7d75006f43176b3ac49a48daa69248343690f84c938adbb1780be122c0d1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_combo_skill_frozen.json",
+      "bytes": 92,
+      "sha256": "94ab7d75006f43176b3ac49a48daa69248343690f84c938adbb1780be122c0d1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura.json",
+      "bytes": 818,
+      "sha256": "0da0432c0e7afe8c8902bdc906509367db3f42477fc85fdaf001f2b43dce2d33",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura02.json",
+      "bytes": 820,
+      "sha256": "f6beecfce45d30d60d28516c8a5232838fe04483ef57774fe5a0923b16ff8027",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura_DashRecover.json",
+      "bytes": 93,
+      "sha256": "d3ed09c017a47131ee6285a41f068d160fcdfeb310436aeca0622d748d36e407",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura_DashRecover_linger.json",
+      "bytes": 100,
+      "sha256": "9cfa6e907a4eedea1f16f737c19e19c95624c6e45d6b38e4ebbe24f95e999686",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura_linger.json",
+      "bytes": 100,
+      "sha256": "9cfa6e907a4eedea1f16f737c19e19c95624c6e45d6b38e4ebbe24f95e999686",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_frozen.json",
+      "bytes": 93,
+      "sha256": "4db98d489e3ea072072563b76d0246abd35b784c38f6cabd81b2d607b9ca9408",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_linger.json",
+      "bytes": 93,
+      "sha256": "4db98d489e3ea072072563b76d0246abd35b784c38f6cabd81b2d607b9ca9408",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_physical_enhance_child_vfx.json",
+      "bytes": 99,
+      "sha256": "adef5306d824b3b688384e345a089e3bda88ad3a55933cf1c419933cb743e5fe",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_projectile.json",
+      "bytes": 93,
+      "sha256": "f0b798718412d8077c6a77ad3ffdbaff6b1619e9489149840d2d0dc175f1f2ab",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_shelter_child_vfx.json",
+      "bytes": 99,
+      "sha256": "adef5306d824b3b688384e345a089e3bda88ad3a55933cf1c419933cb743e5fe",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_normal_skillcombo.json",
+      "bytes": 92,
+      "sha256": "94ab7d75006f43176b3ac49a48daa69248343690f84c938adbb1780be122c0d1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_power_attack.json",
+      "bytes": 100,
+      "sha256": "102b514d1554433c3c6151065e29cd096adb3f274bb81b3d2daac37a425da6a9",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_ultimate_skill_vulnerable_physical.json",
+      "bytes": 92,
+      "sha256": "94ab7d75006f43176b3ac49a48daa69248343690f84c938adbb1780be122c0d1",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/buff/items/buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid.json",
+      "bytes": 718,
+      "sha256": "75ad6384dec359367bb4bb61f6c5fff07ed977484e6ac51af09ed900fc1b84c5",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/akedata/buff/items/buff_chr_0040_sweetpie_combo_skill_atk_up.json",
       "bytes": 100,
       "sha256": "b13e12700afd428f41c79e7be410850b03a3d60eb796c8409614bd1686741e66",
@@ -4093,8 +4195,8 @@
     },
     {
       "path": "data/akedata/buff/manifest.json",
-      "bytes": 406890,
-      "sha256": "ff5751de25e596dc8ac0b3115150393c88e6fea8b226b851d6ffda8e2602cb2d",
+      "bytes": 410651,
+      "sha256": "1ed39866f1306f9c049c309bd07c70a57e9b8de126db92b03e8fee3960dca705",
       "origin": "runtime_projection"
     },
     {
@@ -4272,6 +4374,12 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/akedata/character/items/chr_0039_mimino.json",
+      "bytes": 5071,
+      "sha256": "dd2fcb39e66207e3a8d033b8829eb9c1c1f1b99d7864cdfe18a7fa25d3285651",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/akedata/character/items/chr_0040_sweetpie.json",
       "bytes": 4093,
       "sha256": "1ca5d03e58b0646a5779166c74e3feb12132696fd1fb337e3ac2d7877fc0a790",
@@ -4285,8 +4393,8 @@
     },
     {
       "path": "data/akedata/character/manifest.json",
-      "bytes": 9187,
-      "sha256": "34df908091889b4b101b36060f85c24fdc20fbd014c5b9f2dd085b5126e4bf86",
+      "bytes": 9482,
+      "sha256": "38848af00f4b5b8a28668fbbc365442226a0113116186fdeb44848103ee8c78e",
       "origin": "runtime_projection"
     },
     {
@@ -8439,6 +8547,168 @@
       "path": "data/akedata/skill/items/chr_0037_minghe_ultimate_skill.json",
       "bytes": 1170,
       "sha256": "ce74614e7198269ff4a6dd2311ea1ecb3e25b6c1efba8b5ff0dc9ce7cda4967b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack1.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack1_projhit.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack2.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack2_projhit.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack2_robot_projhit.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack3.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack3_projhit.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack4.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack4_projhit.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack5.json",
+      "bytes": 94,
+      "sha256": "271ec15b85b24f7ac4a0fa498fd1bae8b35b3516d826d580c8c21912c22c5ec4",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_attack5_projhit.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_combo_skill.json",
+      "bytes": 92,
+      "sha256": "7a07d549af16af4bf23aae7b342a79ace50bc4b5ff2df6a3dd58097dc2b244e8",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_combo_skill_projhit.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_combo_skill_projhit01.json",
+      "bytes": 91,
+      "sha256": "56aac2227b60d2865ff5f111392a6d444be37e49548357b1ec0183119d29c7bf",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_combo_skill_projhit02.json",
+      "bytes": 93,
+      "sha256": "bdd97e968a4bf26685a073b97efc5ccbed29cef4b7ec69afbada0aadb434f5dc",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skill.json",
+      "bytes": 92,
+      "sha256": "66436ccd9afc372e81dab954f9a72614b86d4943e490836241e2d7007a1168b5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange01.json",
+      "bytes": 92,
+      "sha256": "66436ccd9afc372e81dab954f9a72614b86d4943e490836241e2d7007a1168b5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange01combo.json",
+      "bytes": 92,
+      "sha256": "66436ccd9afc372e81dab954f9a72614b86d4943e490836241e2d7007a1168b5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange02.json",
+      "bytes": 92,
+      "sha256": "66436ccd9afc372e81dab954f9a72614b86d4943e490836241e2d7007a1168b5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange_start.json",
+      "bytes": 92,
+      "sha256": "66436ccd9afc372e81dab954f9a72614b86d4943e490836241e2d7007a1168b5",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skill_projhit.json",
+      "bytes": 93,
+      "sha256": "bea940ee9d63a7fe68cb6f3dd6957f017cae0bb6831f9c8ac73353be4cbc814f",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_normal_skillcombo.json",
+      "bytes": 93,
+      "sha256": "bea940ee9d63a7fe68cb6f3dd6957f017cae0bb6831f9c8ac73353be4cbc814f",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_plunging_attack_end.json",
+      "bytes": 95,
+      "sha256": "b55a1724b9870952fc0b3abd82e261a5d6853632bbd47bb245c9fe89db16b11b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_plunging_attack_start.json",
+      "bytes": 95,
+      "sha256": "b55a1724b9870952fc0b3abd82e261a5d6853632bbd47bb245c9fe89db16b11b",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_power_attack.json",
+      "bytes": 820,
+      "sha256": "740e1ee9ddade1e252bad27c78a0b3d781f344c14eadc700970b8a8ac8839a92",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_ult1_projhit.json",
+      "bytes": 94,
+      "sha256": "4ae1ac9a722c7f805668e60e3c3de3c4b485bb48859fbd4fca7a7987a2ac04ef",
+      "origin": "runtime_projection"
+    },
+    {
+      "path": "data/akedata/skill/items/chr_0039_mimino_ultimate_skill.json",
+      "bytes": 329,
+      "sha256": "814e76aa89e87a8accdba6e2f5a14ec564b290c3951e9b79f67b3665785c289a",
       "origin": "runtime_projection"
     },
     {
@@ -15349,14 +15619,14 @@
     },
     {
       "path": "data/local_semantics/skill_frame_rules.json",
-      "bytes": 298466,
-      "sha256": "85056013a780831c38a044b29b05056fa699a4df38409591379226e26872a9da",
+      "bytes": 311157,
+      "sha256": "d49952d324e1ecc7325121b85375b932a37ca5eabb3656999ff22f73e207ea7a",
       "origin": "development_override"
     },
     {
       "path": "data/local_semantics/team_energy_rules.json",
-      "bytes": 13109,
-      "sha256": "7052d0b77847dc7ea3b2ddc242cdd3006c309340013d1fcc41d43a6bf64366d7",
+      "bytes": 13903,
+      "sha256": "0131ca0646074752d375c87b2ba10d749b86f47c99efbec9f202a1255b428b5f",
       "origin": "development_override"
     },
     {
@@ -15624,6 +15894,12 @@
       "origin": "runtime_projection"
     },
     {
+      "path": "data/local_tables/character/items/chr_0039_mimino.json",
+      "bytes": 37098,
+      "sha256": "eae1b2e62aaae1be70afe8f9add89974ce292f63a9785b8e99780a5637958023",
+      "origin": "runtime_projection"
+    },
+    {
       "path": "data/local_tables/character/items/chr_0040_sweetpie.json",
       "bytes": 36310,
       "sha256": "58a94770c4ffe140383c54e0139a6674ab735c5dc9d7bdc737cf41340b6e2593",
@@ -15637,8 +15913,8 @@
     },
     {
       "path": "data/local_tables/character/manifest.json",
-      "bytes": 13841,
-      "sha256": "a8fb6daa33100d29bc4e07f269a7cf92a4a8cc949667090324cd8f8178bfb550",
+      "bytes": 14231,
+      "sha256": "4de5c4872e3af3ab1387e4afd81c813ae099c164d61a880fe111753b5d647bd3",
       "origin": "runtime_projection"
     },
     {
@@ -17119,8 +17395,8 @@
     },
     {
       "path": "data/packet_semantics/rdps_semantics_registry.json",
-      "bytes": 99754,
-      "sha256": "7f731f22227f7262c11ffff1e76f86d188410bf288db10cb3817f12b6776785f",
+      "bytes": 100988,
+      "sha256": "2cfed5dd44bb309d7531584181a35713327d905a8d6ad87b50b9f9cc046bf926",
       "origin": "development_override"
     },
     {
@@ -17155,8 +17431,8 @@
     },
     {
       "path": "jsondata/CharacterNameIndex.json",
-      "bytes": 1060,
-      "sha256": "e6c897923bbb6d29b7b6f89a4e7a9ff497bcd5613015bbda3796ea85054d4b60",
+      "bytes": 1091,
+      "sha256": "7d0d069d74d7bcadaca9958e787537aa99b610b972497adbd6daa9f06a4c7866",
       "origin": "runtime_projection"
     },
     {
@@ -17935,6 +18211,362 @@
         }
       ],
       "scope": "Character skill groups and potentials, skill metadata, buff lifetime, presentation frames and team skill cost"
+    },
+    {
+      "base_url": "https://data.akedata.wiki",
+      "character_ids": [
+        "chr_0039_mimino"
+      ],
+      "table_version": "1.7.2@12641590-7",
+      "asset_revision": "2026-12-16T02:22:36.798513+00:00",
+      "manifest_sha256": "b99255413715b6f60055c2c4ce0bef96b7fd9eab776f21c4e721b686f6a6c9e1",
+      "asset_index_sha256": "2411f4e09cb744a6e39fe92dd23567bb4ed35e922475ed370a10b7277922e76e",
+      "files": [
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/CharacterTable.json",
+          "bytes": 11925373,
+          "sha256": "ca95c27c7d3140a05fc304d5dec0aa3945b70e952cb43c473ddfb3067452b0c4"
+        },
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/CharGrowthTable.json",
+          "bytes": 1787646,
+          "sha256": "a5cb1e8a3222df93b8e73aac71726c7bee12517aae6391dd75eb9c3002c6fe9c"
+        },
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/I18nTextTable_CN.json",
+          "bytes": 14064480,
+          "sha256": "ccdae9674035811f003716d9c2527e1f5b769db92b0a70195289c3eb253629ba"
+        },
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/SkillPatchTable.json",
+          "bytes": 7890712,
+          "sha256": "50c7611e47af72f423ae02910247004f6611d5c0ef695d628bb70012c978db9d"
+        },
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/CharacterPotentialTable.json",
+          "bytes": 84295,
+          "sha256": "d04e129933c1beb011628f2a7e00c6b370cd646d1f839770eaa185fc3a16e738"
+        },
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/PotentialTalentEffectTable.json",
+          "bytes": 697377,
+          "sha256": "4c922ae8ab63dab82b4fbac2e591cde5b781fb5ec9b721f36b8dbb5d9b7b7eb2"
+        },
+        {
+          "path": "public/1.7.2/12641590-7/TableCfg/NumIdStrTable.json",
+          "bytes": 1167761,
+          "sha256": "837eceb078acac9f9a2e2cd7164a44d76c4f869cc3be49dc76d189af35c11e0b"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_bomb.json",
+          "bytes": 27708,
+          "sha256": "cb79d67be70e10562ba3283439ac3b834ecce579039cf5fb7593b6efacc034d0",
+          "md5": "b55f056091f68b31e0a7a147995f712a",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_combo_skill_bombborn.json",
+          "bytes": 15364,
+          "sha256": "91a5c9601536dafcd4f1a6ad59397b9ed6d8628e2a323252646b7ceb8d01ec19",
+          "md5": "6ecc4e80e28115a113940debeff3099c",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_combo_skill_frozen.json",
+          "bytes": 16097,
+          "sha256": "33f3411b6ce3372fd5e16fc153eb0a8387fec46094e6327c4b58f7545c944871",
+          "md5": "e6cbc26333f00336493039ac3d45e6bd",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_Aura.json",
+          "bytes": 35969,
+          "sha256": "35f1f1e9f3956b98e940b4a1e7e789eef8b34cbb72ae430928bbaf0d85ab5231",
+          "md5": "873ebd59f502e404e7fa35e66a3e1499",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_Aura02.json",
+          "bytes": 35977,
+          "sha256": "997db17ad7993d74e74c238bdd28194b46bfd117da2b45d98d42c70f29926e9d",
+          "md5": "b6d9212b54ef85c40c99cdeea452301e",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_Aura_DashRecover.json",
+          "bytes": 11035,
+          "sha256": "e046428aa6b95031b7703dc8da11d64efefaab62b47808fd180671374de950c0",
+          "md5": "6f340b5cd26b315d6f4b76dd32f6d069",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_Aura_DashRecover_linger.json",
+          "bytes": 3197,
+          "sha256": "76a407cfafbb560a7b6256b35e6e1a2b4f5e411d306c7df5cdf72b01654d0738",
+          "md5": "ce9580285bda0ffcd2e9dab5e786d49b",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_Aura_linger.json",
+          "bytes": 3069,
+          "sha256": "9435b3ad382d7aaf1082dcd91b1acf70b506468e6c493745a306473a72dd14fa",
+          "md5": "5867d779f03e96f367ec46825a852502",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_frozen.json",
+          "bytes": 55904,
+          "sha256": "577fff706dfaabfd5fd2a66ad541968e7ff7c38ca1672b559af7cc93525b7e49",
+          "md5": "85e89b0209317dbe6e242d46b2c86fa5",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_linger.json",
+          "bytes": 7009,
+          "sha256": "ec3c6e5e3aebc698bcd153b172daffb50ff1cdd8f7cbd06e7539c51559d66a63",
+          "md5": "a0d3fb00cbc4fcf12d8c7d0366d42927",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_physical_enhance_child_vfx.json",
+          "bytes": 6173,
+          "sha256": "8a8f91d03747e5734d3bc648d42c5c22d5d7403bc0d9f30b4d02300459e15653",
+          "md5": "5b7661f4ddb11ba97e342687621193c5",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_projectile.json",
+          "bytes": 22237,
+          "sha256": "962abd8cae5798818c32333ac8f55968bfefd44b6f2815a5e22eff499731197b",
+          "md5": "1f0ca2d4d7e11006decb95491d850b22",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skill_shelter_child_vfx.json",
+          "bytes": 6158,
+          "sha256": "312c3ac2a48651d4ca0e1fc7869466c170a616e06985c7bb0d98a201f635c808",
+          "md5": "dd0905518e3fad12e47f0165c47f62ee",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_normal_skillcombo.json",
+          "bytes": 28824,
+          "sha256": "62cc399bd0d74d79ed433b89659234b3d0407c1403325f4b6b960b9fca339e4b",
+          "md5": "b8c92a134ba7a27ac186b42b929c7a55",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_power_attack.json",
+          "bytes": 13743,
+          "sha256": "81640ca3544047e248ebe9adbf8240247240158c9fb12a43c6e73690cd4b3844",
+          "md5": "8352fa73b4866bbae62600a6dfdc22f7",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_ultimate_skill_vulnerable_physical.json",
+          "bytes": 16991,
+          "sha256": "03a7205c1f97148f3448554caff687eaafe7449ecf27c8812003114789522519",
+          "md5": "2d539b0e2db845c6facde72dfee402ed",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/BuffData/buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid.json",
+          "bytes": 7007,
+          "sha256": "d19fa17cda00e28fdfbb446878acf5b6033282fe650f223f752e058d9c33eea8",
+          "md5": "992ead96945e6820ac230e7eea50ee5e",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack1.json",
+          "bytes": 46058,
+          "sha256": "c3d316ff280cac8fbd2286190ece8d1804b784d00d7332768dce2ec013be4600",
+          "md5": "c9061af1fddc047edf84b4019dba77fd",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack1_projhit.json",
+          "bytes": 35412,
+          "sha256": "e12435ea3ba1764b2273394d995cbb7812533b656a172cf3b9fdab80f220ec22",
+          "md5": "b85d99e9c9c327ae9b75deb0e97ef365",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack2.json",
+          "bytes": 79161,
+          "sha256": "ac67f2973fdc04d8562c75535f899233457c059918ae064cb914fd08b320467e",
+          "md5": "d1c1b6cdcb36de2b7de4a95d095c7754",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack2_projhit.json",
+          "bytes": 35414,
+          "sha256": "fb5d650852c5f22fdde1742a3b99f43977cb1a25460e3666b6bfa3ca94befe6d",
+          "md5": "f4c870344bbc02475971e9d49b0a4a07",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack2_robot_projhit.json",
+          "bytes": 35419,
+          "sha256": "a372839a4cd4fd5deefd492bb412839d2ca2a168db14310b0bcf556d8f62c636",
+          "md5": "9503a112fbf05188bf90c4e68baaf519",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack3.json",
+          "bytes": 63887,
+          "sha256": "fbf9e3c0e78f44e76e010c4ac8c8c0695ab2a778b56e9a649b8f4c32f146d0a4",
+          "md5": "2723eb66f1a48713775cce07f1326a8a",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack3_projhit.json",
+          "bytes": 35720,
+          "sha256": "17844fe4ae8a6e21331d4c9e0bbe69fc2f04b44e85570023c4465ffb9723b79d",
+          "md5": "da8e9b92b0a3b1e6e5cb5666964b7016",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack4.json",
+          "bytes": 119246,
+          "sha256": "6b72da5b350080922ef566e36f2847bb527eb0142d8fcc338537fc78e8fed144",
+          "md5": "43f53e45d6036ce118796a50e32859f4",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack4_projhit.json",
+          "bytes": 34515,
+          "sha256": "be1f8f32c1675f10f84d29a34520e08da04b233e21b3263ca916796632a2cf19",
+          "md5": "cf9038a042a8cfa23ea438711991c5f6",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack5.json",
+          "bytes": 94559,
+          "sha256": "820c24166a4a9aa0f7d25d8e33afe84f955b1dcc6e7a76efc66e40bc25b4e8fb",
+          "md5": "140c99348840b1fc5f302d4c984230a1",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_attack5_projhit.json",
+          "bytes": 51615,
+          "sha256": "01b25605b01f47992f3470e655ef1e2627fc82dfedad9c7bb4c5bbec1420bb75",
+          "md5": "118c90f9d14848350f3d6b838af28ee8",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_combo_skill.json",
+          "bytes": 321988,
+          "sha256": "0808957766e4c9e3b6307b9e3471738c129efac161eade952387bed474890307",
+          "md5": "0ba9872841cbf89d9e7a5247a05f5f4a",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_combo_skill_projhit.json",
+          "bytes": 34398,
+          "sha256": "4f8c8d3bb95801b95e4ff263ba372fefdf1af81c41ee91c49245f4f970aca321",
+          "md5": "0bbfb9c588858ec3e1b43a2b7adbb3fd",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_combo_skill_projhit01.json",
+          "bytes": 37708,
+          "sha256": "8ebf4798ca5284592f19bae0c5ff8984f96841aeb84627f986efd7b90fc3ed81",
+          "md5": "ea263a28bd11d38556a187279af930ef",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_combo_skill_projhit02.json",
+          "bytes": 50708,
+          "sha256": "0c4fcae84ffc91fdd338aa86b6a659bc9d6b42469584c35a8e012605fc4332a1",
+          "md5": "1d951c5df665893ab837587f6a4194f6",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skill.json",
+          "bytes": 203150,
+          "sha256": "e7236a00dec40a25625224dedd2411514ac328d82437bf3b22e4f0bad6fc8d80",
+          "md5": "82441062e0a920b1723866ac803ef8bb",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skill_abilityrange01.json",
+          "bytes": 123164,
+          "sha256": "b264f53bd7af193c18788f72f1460d7fa1cec800e037d859fef50103b650f003",
+          "md5": "11d8eff177dddae0dd1e89286f243707",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skill_abilityrange01combo.json",
+          "bytes": 103448,
+          "sha256": "c9ff8ea2291e54bf87289179b2ec78638e1d48992c04cca893360dc311e18e3c",
+          "md5": "09f3616719f49e3370865ea531ade324",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skill_abilityrange02.json",
+          "bytes": 140025,
+          "sha256": "dfd0f1cc99e5230024d9700b3a07061eefac3ab4e72656ec254eb1b0cf9ccfeb",
+          "md5": "88dde53c3ec1dd416f3c4b86bb05c086",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skill_abilityrange_start.json",
+          "bytes": 40448,
+          "sha256": "a11146d10cad600eb22b132b5bec1fa1a0702c8260a2f53b7b278f7363b9ee68",
+          "md5": "ce12fa026c73051587b127a776b35188",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skill_projhit.json",
+          "bytes": 36593,
+          "sha256": "765ee32b493228ea541a5f73b4203238d033e1e569934a941ec2c29076e194e0",
+          "md5": "86dd559169f11562069085f2ac361dc1",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_normal_skillcombo.json",
+          "bytes": 48717,
+          "sha256": "6f914b429a263f89de2385ccd29e2455e9a8f4d0396501e089a3d2effa53ff82",
+          "md5": "1641f097fa9b99444ec7a63739b924ef",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_plunging_attack_end.json",
+          "bytes": 80011,
+          "sha256": "a1b73a3fe008647c493a10dbcf9f6493efc709cfbf5e2e7eae95c59887b924dc",
+          "md5": "0bf684bf699db356f0757e0776c01ddf",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_plunging_attack_start.json",
+          "bytes": 34043,
+          "sha256": "4410434f898624caac2a8234c8047de6454c92bf79d5f363350065fec591f9b5",
+          "md5": "e6943f9ab9a0b3e77c9d167314dd69fc",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_power_attack.json",
+          "bytes": 260658,
+          "sha256": "c841db33be1e257706bab7e7ce95dcedbcee0709c8e6ba2c7d99d958756f8b66",
+          "md5": "82aa36fadccb62acd4c75e4e05f15428",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_ult1_projhit.json",
+          "bytes": 40731,
+          "sha256": "a7041a0f4ab43cd965edf7f354c854b9257c118bc1c99c87db744420df6171be",
+          "md5": "cdce8049ba971c9a3204fde193683138",
+          "asset_version": "1.7.2@12641590-7"
+        },
+        {
+          "path": "public/Json/SkillData/chr_0039_mimino_ultimate_skill.json",
+          "bytes": 734747,
+          "sha256": "9f90903b02035364b23a7c57c424e71d9a03c9c039004b80422a11dda840300e",
+          "md5": "4d1addd566e2cda867bfd861d0ef3f7a",
+          "asset_version": "1.7.2@12641590-7"
+        }
+      ],
+      "scope": "Character identity, attributes, skill groups, potentials, skill metadata, buff lifetime, physical vulnerability, frames and team skill costs"
     }
   ],
   "supplement_projection_paths": [
@@ -17963,6 +18595,23 @@
     "data/akedata/buff/items/buff_chr_0037_minghe_ultimate_grab.json",
     "data/akedata/buff/items/buff_chr_0037_minghe_ultimate_hit.json",
     "data/akedata/buff/items/buff_chr_0037_minghe_ultimaterush.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_bomb.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_combo_skill_bombborn.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_combo_skill_frozen.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura02.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura_DashRecover.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura_DashRecover_linger.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_Aura_linger.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_frozen.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_linger.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_physical_enhance_child_vfx.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_projectile.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skill_shelter_child_vfx.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_normal_skillcombo.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_power_attack.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_ultimate_skill_vulnerable_physical.json",
+    "data/akedata/buff/items/buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid.json",
     "data/akedata/buff/items/buff_chr_0040_sweetpie_combo_skill_atk_up.json",
     "data/akedata/buff/items/buff_chr_0040_sweetpie_normal_skill_hammer.json",
     "data/akedata/buff/items/buff_chr_0040_sweetpie_normal_skill_ishit.json",
@@ -17980,6 +18629,7 @@
     "data/akedata/buff/items/buff_delay_trigger_chr_0040_sweetpie_combo_skill_03.json",
     "data/akedata/buff/manifest.json",
     "data/akedata/character/items/chr_0037_minghe.json",
+    "data/akedata/character/items/chr_0039_mimino.json",
     "data/akedata/character/items/chr_0040_sweetpie.json",
     "data/akedata/character/manifest.json",
     "data/akedata/skill/items/chr_0037_minghe_attack1.json",
@@ -18001,6 +18651,33 @@
     "data/akedata/skill/items/chr_0037_minghe_powerattack.json",
     "data/akedata/skill/items/chr_0037_minghe_specialfracture_thunderskill.json",
     "data/akedata/skill/items/chr_0037_minghe_ultimate_skill.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack1.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack1_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack2.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack2_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack2_robot_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack3.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack3_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack4.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack4_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack5.json",
+    "data/akedata/skill/items/chr_0039_mimino_attack5_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_combo_skill.json",
+    "data/akedata/skill/items/chr_0039_mimino_combo_skill_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_combo_skill_projhit01.json",
+    "data/akedata/skill/items/chr_0039_mimino_combo_skill_projhit02.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skill.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange01.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange01combo.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange02.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skill_abilityrange_start.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skill_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_normal_skillcombo.json",
+    "data/akedata/skill/items/chr_0039_mimino_plunging_attack_end.json",
+    "data/akedata/skill/items/chr_0039_mimino_plunging_attack_start.json",
+    "data/akedata/skill/items/chr_0039_mimino_power_attack.json",
+    "data/akedata/skill/items/chr_0039_mimino_ult1_projhit.json",
+    "data/akedata/skill/items/chr_0039_mimino_ultimate_skill.json",
     "data/akedata/skill/items/chr_0040_sweetpie_attack1.json",
     "data/akedata/skill/items/chr_0040_sweetpie_attack2.json",
     "data/akedata/skill/items/chr_0040_sweetpie_attack2_projhit.json",
@@ -18037,7 +18714,10 @@
     "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_2_abilityrange.json",
     "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_3_abilityrange.json",
     "data/akedata/skill/items/chr_0040_sweetpie_ult_skill_weapon_leave_abilityrange.json",
-    "data/akedata/skill/items/chr_0040_sweetpie_ultimate_skill.json"
+    "data/akedata/skill/items/chr_0040_sweetpie_ultimate_skill.json",
+    "data/local_tables/character/items/chr_0039_mimino.json",
+    "data/local_tables/character/manifest.json",
+    "jsondata/CharacterNameIndex.json"
   ],
   "uploader_source": {
     "source_release": "ZMDLogs 3.0.12 (2026-10-16)",

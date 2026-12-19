@@ -59,15 +59,20 @@ internal static partial class ProductProbe
             var list = page.RecordsTable;
             var row = (HistoryRow)list.SelectedItem;
             var card = (ListViewItem)list.ItemContainerGenerator.ContainerFromItem(row);
-            Check("history_defaults_to_two_line_record_cards", list.View is null && Descendants<TextBlock>(card).Select(text => text.Text).SequenceEqual([row.Name, row.Description]));
-            var display = Descendants<ComboBox>(page).Single(); display.SelectedIndex = 1;
+            Check("history_defaults_to_two_line_record_cards", list.View is null && Descendants<TextBlock>(card).Select(text => text.Text).SequenceEqual([row.Title, row.Description]));
+            var display = Descendants<ComboBox>(page).Single();
+            Check("history_brief_label", Equals(display.SelectedItem, "简略信息"));
+            Check("history_missing_stage_falls_back_to_time", row.Name == row.Started && row.Title == $"{row.Started} · chr_0001_test");
+            var named = new HistoryRow(row.Record with { DungeonName = "仪式旋流", SquadNames = ["弭弗", "明河", "陈千语", "余烬"] });
+            Check("history_stage_and_squad", named.Name == "仪式旋流" && named.Title == "仪式旋流 · 弭弗、明河、陈千语、余烬");
+            display.SelectedIndex = 1;
             Check("history_detail_table_retains_selection", list.View is GridView && ReferenceEquals(list.SelectedItem, row) && history.SelectedRecords.Count == 1);
             display.SelectedIndex = 0;
             Check("history_record_cards_retain_selection", list.View is null && ReferenceEquals(list.SelectedItem, row));
             HistoryList themedRecords = new();
             HistoryColumn.Add(themedRecords, "战斗", nameof(HistoryRow.Name), item => item.Name);
             themedRecords.Items.Add(row);
-            themedRecords.Items.Add(new HistoryRow(history.Records[0]));
+            themedRecords.Items.Add(named);
             themedRecords.SelectedIndex = 0;
             foreach (var cards in new[] { true, false })
             {
@@ -77,6 +82,9 @@ internal static partial class ProductProbe
                     Layout(themedRecords, theme, 480, 240);
                     var selectedItem = (ListViewItem)themedRecords.ItemContainerGenerator.ContainerFromIndex(0);
                     var normalItem = (ListViewItem)themedRecords.ItemContainerGenerator.ContainerFromIndex(1);
+                    Check($"{theme}_history_{(cards ? "list" : "details")}_stage", cards
+                        ? Descendants<TextBlock>(normalItem).First().Text == named.Title
+                        : Descendants<HistoryCell>(normalItem).Single().Text == named.Name);
                     Brush[] TextBrushes(ListViewItem item) => cards
                         ? Descendants<TextBlock>(item).Select(text => text.Foreground).ToArray()
                         : Descendants<HistoryCell>(item).Select(cell => cell.Foreground).ToArray();
@@ -102,8 +110,36 @@ internal static partial class ProductProbe
             HomePage home = new(temporary.FullName, () => calls[0]++, () => calls[1]++, () => calls[2]++, () => calls[3]++, () => calls[4]++, () => calls[5]++);
             List<bool> captures = [];
             using UpdatePanel updates = new(settings, _ => { });
-            SettingsPage settingsPage = new(settings, () => { }, _ => { }, updates, captures.Add);
+            var resourceChanges = 0;
+            SettingsPage settingsPage = new(settings, () => { }, message => throw new InvalidOperationException(message),
+                updates, captures.Add, () => resourceChanges++);
             Layout(settingsPage, "dark", 940, 1600);
+            var gear = Descendants<Button>(settingsPage).Single(b => b.ToolTip as string == "详细设置");
+            var weights = Descendants<CheckBox>(settingsPage).Where(c => c.Content is string label && label.EndsWith("权重 +1", StringComparison.Ordinal)).ToArray();
+            Check("resource_options_collapsed", weights.Length == 2 && weights.All(c => c.IsChecked == true && ((Panel)c.Parent).Visibility == Visibility.Collapsed));
+            gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("resource_options_expand", weights.All(c => ((Panel)c.Parent).Visibility == Visibility.Visible));
+            var master = Descendants<CheckBox>(settingsPage).Single(c => c.Content as string == "计算附着伤害贡献");
+            var oldPath = settings.Current.Service.LogDirectory;
+            var pathBox = Descendants<TextBox>(settingsPage).First(box => box.Text == oldPath);
+            pathBox.Text = "unsaved";
+            void Click(CheckBox box)
+            {
+                box.IsChecked = !box.IsChecked;
+                box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            }
+            Click(master); Click(weights[0]);
+            Check("resource_immediate_without_other_edits", resourceChanges == 2 && settings.Current.Service.ResourceAttribution &&
+                !settings.Current.Service.ResourceWeights.IncludeReactionTrigger && settings.Current.Service.LogDirectory == oldPath &&
+                codec.Load().Service == settings.Current.Service);
+            Click(weights[0]); Click(master);
+            pathBox.Text = oldPath;
+            Layout(settingsPage, "dark", 940, 960);
+            Save(settingsPage, "settings-dark", 940, 960);
+            Layout(settingsPage, "light", 570, 860, 130);
+            Save(settingsPage, "settings-narrow", 570, 860);
+            gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("resource_options_collapse", weights.All(c => ((Panel)c.Parent).Visibility == Visibility.Collapsed));
             var shortcutEdits = Descendants<TextBox>(settingsPage).Where(entry => entry.Text is "Ctrl+I" or "Ctrl+O" or "Ctrl+Shift+O").ToArray();
             Check("settings_three_shortcuts_include_recording", shortcutEdits.Length == 3);
             foreach (var edit in shortcutEdits)
@@ -170,6 +206,7 @@ internal static partial class ProductProbe
             FindButton(page, "从列表移除选中记录").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check("history_remove_keeps_original", history.Records.Count == 0 && File.ReadAllBytes(path).SequenceEqual(original));
             VerifyHistoryInteractions(Check);
+            VerifyEnergy(temporary.FullName, output, Check);
             var timelineReport = (EvidenceObject)EvidenceJson.Parse("""
                 {"battle":{"duration_ms":10000},"participants":[{"character_key":"chr_0001_test","character_name":"长名称角色"}],
                  "casts":[{"character_key":"chr_0001_test","skill_key":"chr_0001_test_normal_skill","skill_name":"完整战技名称","ts_ms_from_start":1000,"end_ms_from_start":2000},

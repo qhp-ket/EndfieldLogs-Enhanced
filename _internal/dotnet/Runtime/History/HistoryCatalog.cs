@@ -52,15 +52,18 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
     internal static IReadOnlyList<HistoryRecord> ReadStructured(TraceVolumeChain chain, CancellationToken token)
     {
         var first = chain.Volumes[0]; var offset = TimeSpan.FromMinutes(first.Header.TimeZoneOffsetMinutes);
-        return TraceBattleSplitter.FindEventBounds(TraceVolumes.ReadEvents(chain, token), first.Header.TimeZoneOffsetMinutes,
+        HistoryTraceContext context = new();
+        return TraceBattleSplitter.FindEventBounds(context.Observe(TraceVolumes.ReadEvents(chain, token)), first.Header.TimeZoneOffsetMinutes,
             cancellationToken: token).Select(segment =>
         {
             var bounds = segment.Bounds;
+            var title = context.At(bounds.FirstHitLineIndex);
             var local = DateTimeOffset.FromUnixTimeMilliseconds(segment.FirstHitCapturedAtMs).ToOffset(offset);
             return new HistoryRecord(first.FilePath, bounds.BattleIndex, segment.FirstHitCapturedAtMs,
                 $"trace · {local:yyyy-MM-dd HH:mm:ss} · {Path.GetFileName(first.FilePath)} #{bounds.BattleIndex}",
                 [], 0, 0, bounds.StartLineIndex, bounds.EndLineIndex, false, true, first.Signature,
-                LastHitHint: bounds.LastHitHint, ReferenceDate: local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StructuredSource: chain);
+                LastHitHint: bounds.LastHitHint, ReferenceDate: local.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture), StructuredSource: chain)
+                { DungeonId = title.DungeonId, SquadTemplates = title.Squad };
         }).ToArray();
     }
 
@@ -84,25 +87,33 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
     private IReadOnlyList<HistoryRecord> ParseTraceLines(string path, string[] lines, int bom,
         HistoryFileSignature signature, CancellationToken cancellationToken)
     {
+        HistoryTraceContext context = new();
         List<long> offsets = [bom];
         foreach (var line in lines)
-        { cancellationToken.ThrowIfCancellationRequested(); offsets.Add(offsets[^1] + Utf8.GetByteCount(line)); }
+        {
+            cancellationToken.ThrowIfCancellationRequested();
+            context.Observe(line, offsets.Count - 1);
+            offsets.Add(offsets[^1] + Utf8.GetByteCount(line));
+        }
         var match = FileDate().Match(Path.GetFileName(path));
         var reference = match.Success && DateOnly.TryParseExact(match.Groups[1].Value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
             ? parsed : DateOnly.FromDateTime(Local(signature.ModifiedNanoseconds / 1_000_000));
         return TraceBattleSplitter.FindBounds(lines, cancellationToken: cancellationToken).Select(segment =>
         {
+            var title = context.At(segment.FirstHitLineIndex);
             var time = TimeOnly.ParseExact(segment.FirstHitHint, "HH-mm-ss-fff", CultureInfo.InvariantCulture);
             var local = reference.ToDateTime(time); var stamp = new DateTimeOffset(TimeZoneInfo.ConvertTimeToUtc(local, timeZone)).ToUnixTimeMilliseconds();
             var start = segment.StartLineIndex; var end = start + segment.ContentLineCount;
             return new HistoryRecord(path, segment.BattleIndex, stamp, $"trace · {local:yyyy-MM-dd HH:mm:ss} · {Path.GetFileName(path)} #{segment.BattleIndex}",
-                [], 0, 0, start, end, false, true, signature, offsets[start], offsets[end], segment.LastHitHint, reference.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                [], 0, 0, start, end, false, true, signature, offsets[start], offsets[end], segment.LastHitHint, reference.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                { DungeonId = title.DungeonId, SquadTemplates = title.Squad };
         }).ToArray();
     }
 
     private sealed class Accumulator(string path, int index, long started, int startLine, Dictionary<BigInteger, HistoryPlayer> squad)
     {
         public Dictionary<BigInteger, HistoryPlayer> Players { get; } = squad.ToDictionary(pair => pair.Key, pair => pair.Value with { TotalDamage = 0, MaxDamage = 0, HitCount = 0, CritCount = 0 });
+        public string? DungeonId;
         public long? First, Last;
         public double Total;
         public void Damage(BigInteger attacker, EvidenceArray details, long stamp)
@@ -127,7 +138,8 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
             var players = Players.Values.OrderByDescending(row => row.TotalDamage).ThenBy(row => row.SquadIndex).ThenBy(row => row.DisplayName, PythonDisplay.CodePointComparer).ToArray();
             return new(path, index, stamp, $"{local(stamp):yyyy-MM-dd HH:mm:ss} #{index}", players, Total,
                 First is not null && Last is not null ? Math.Max(1, Last.Value - First.Value) : 0, startLine, end, true, false, signature,
-                ReferenceDate: DateOnly.FromDateTime(local(stamp)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
+                ReferenceDate: DateOnly.FromDateTime(local(stamp)).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
+                { DungeonId = DungeonId };
         }
     }
 
@@ -135,6 +147,7 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
     {
         List<HistoryRecord> records = []; Dictionary<BigInteger, HistoryPlayer> squad = []; Accumulator? current = null;
         var index = 0; var lines = PythonTextLines.Split(text).ToArray();
+        string? dungeonId = null;
         (string Game, string Start)? activeOfficial = null;
         void Finish(int line) { if (current?.Finish(line, signature, Local) is { } record) records.Add(record); }
         for (var line = 0; line < lines.Length; line++)
@@ -143,6 +156,16 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
             try { value = EvidenceJson.Parse(lines[line]); } catch (FormatException) { continue; }
             if (value is not EvidenceObject row) throw new InvalidDataException("日志事件应为对象");
             var type = TraceData.Present(row.Get("type"), ""); var stamp = (long)(TraceData.Int(TraceData.Truth(row.Get("timestamp_ms")) ? row.Get("timestamp_ms") : new EvidenceInteger(0)) ?? throw new FormatException("事件时间无效"));
+            if (type is "DUNGEON_CONTEXT" or "CONTRACT_TAGS")
+            {
+                var id = TraceData.Text(row.Get("dungeon_id"), TraceData.Text(row.Get("dungeonId")));
+                if (id.Length > 0) dungeonId = id;
+            }
+            if (type is "SC_GAME_MECHANICS_SYNC_CHALLENGE_START" or "SC_GAME_MECHANICS_SYNC_ENTER_GAME_INST")
+            {
+                var game = TraceData.Text(row.Get("game_id"));
+                if (game.Length > 0) dungeonId = game;
+            }
             if (type == "SC_GAME_MECHANICS_SYNC_CHALLENGE_START")
             {
                 var identity = (TraceData.Text(row.Get("game_id")), TraceData.Present(row.Get("challenge_start_ts"), ""));
@@ -152,6 +175,7 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
             else if (type is "SC_GAME_MECHANICS_SYNC_CHALLENGE_COMPLETE" or "SC_GAME_MECHANICS_SYNC_LEAVE_GAME_INST" or "SC_GAME_MECHANICS_SYNC_RESTART_GAME_INST")
             {
                 var game = TraceData.Text(row.Get("game_id"));
+                if (type == "SC_GAME_MECHANICS_SYNC_LEAVE_GAME_INST" && (game.Length == 0 || game == dungeonId)) dungeonId = null;
                 if (activeOfficial is { } active && (game.Length == 0 || game == active.Game))
                 {
                     if (type == "SC_GAME_MECHANICS_SYNC_CHALLENGE_COMPLETE") { Finish(line + 1); current = null; }
@@ -183,6 +207,7 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
             EvidenceObject? damage = type == "damage" ? row : NormalizeDamage(row, type);
             if (damage is null || damage.Get("attacker") is not EvidenceObject attacker || TraceData.Int(attacker.Get("battle_inst_id")) is not { } attackerId || !squad.ContainsKey(attackerId)) continue;
             current ??= new(path, ++index, stamp, line, squad);
+            if (current.First is null) current.DungeonId = dungeonId;
             if (damage.Get("details") is EvidenceArray details) current.Damage(attackerId, details, stamp);
         }
         Finish(lines.Length);

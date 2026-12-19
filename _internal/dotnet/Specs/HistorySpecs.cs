@@ -55,6 +55,19 @@ internal static class HistorySpecs
             var appended = index.Records(path, true);
             check(appended.Count == 2 && appended[0].Key == row.Key && appended[0].SourceSignature != row.SourceSignature,
                 "Appending a battle invalidates the disposable cache and preserves previous stable record keys");
+            var titled = Path.Combine(root, "trace_titles.log");
+            File.WriteAllLines(titled, [
+                "[00:00:00.000] SQUAD size=2 members=[chr_0001_test_11 chr_0002_guest_22]",
+                "[00:00:00.100] DUNGEON_CONTEXT dungeonId=indie_hard016", Hit,
+                "[00:00:02.000] GAME_INST_LEAVE gameId=indie_hard016",
+                Hit.Replace("00:00:01.100", "00:01:01.100", StringComparison.Ordinal)]);
+            for (var pass = 0; pass < 2; pass++)
+            {
+                var titles = index.Records(titled, trace: true);
+                check(titles.Count == 2 && titles[0].DungeonName == "仪式旋流" && titles[1].DungeonName is null
+                    && titles.All(r => !r.AnalysisLoaded && r.SquadNames.SequenceEqual(["chr_0001_test", "chr_0002_guest"])),
+                    "Both fresh and cached trace titles follow the squad and clear the stage on leave");
+            }
             var occupied = Path.Combine(root, "read-only-cache"); File.WriteAllText(occupied, "file");
             check(new HistoryIndex(occupied).Records(path, true).Count == 2, "History remains available when cache storage cannot be created");
             SettingsContext context = new(root, Path.Combine(root, "cwd"));
@@ -102,22 +115,77 @@ internal static class HistorySpecs
         finally { folder.Delete(recursive: true); }
     }
 
+    private static void SummaryEviction(HistoryRecord row, HistoryProfile profile, Action<bool, string> check)
+    {
+        var cache = new HistorySummaryCache();
+        HistoryRecord At(int i) => row with { RecordIndex = i };
+        for (var i = 0; i < HistorySummaryCache.Capacity; i++) cache.Store(At(i), profile, Snapshot(i));
+        cache.Store(At(0), profile, cache.Find(At(0), profile)!);
+        cache.Store(At(100), profile, Snapshot(100));
+        check(cache.Find(At(1), profile) is null && Total(cache.Find(At(0), profile)) == 0,
+            "A committed cache hit promotes the summary before the least recent entry is evicted");
+        var large = new EvidenceObject(new Dictionary<string, EvidenceValue>
+            { ["snapshot_quality"] = new EvidenceText(new string('x', HistorySummaryCache.WeightLimit * 17)) });
+        cache.Store(At(101), profile, large);
+        cache.Store(At(102), profile, large);
+        check(cache.Find(At(101), profile) is null && cache.Find(At(102), profile) is not null,
+            "Large evidence evicts older summaries even below the entry limit");
+        HistoryRecord Volumes(long size) => row with { IsTrace = false, SessionSource = new(
+            [new(row.FilePath, null, row.SourceSignature), new("part2", null, new(1, size))], []) };
+        cache.Store(Volumes(10), profile, Snapshot(10));
+        check(cache.Find(Volumes(11), profile) is null, "Refreshing a later volume invalidates the old summary under the same key");
+    }
+
     public static void Analysis(Action<bool, string> check)
     {
         var folder = Directory.CreateTempSubdirectory("endfield-history-analysis-");
         try
         {
-            var root = folder.FullName; HistoryCatalog catalog = new(TimeZoneInfo.Utc); HistoryAnalyzer analyzer = new(new ResourceFiles(root), TimeZoneInfo.Utc);
+            var root = folder.FullName; HistoryCatalog catalog = new(TimeZoneInfo.Utc); var files = new ResourceFiles(root); HistoryAnalyzer analyzer = new(files, TimeZoneInfo.Utc);
             var path = Path.Combine(root, "trace_20261028.log");
             File.WriteAllText(path, Hit + "\n" + Hit.Replace("00:00:01.100", "00:01:01.100", StringComparison.Ordinal).Replace("hit=100", "hit=60", StringComparison.Ordinal) + "\n", new UTF8Encoding(true));
             var rows = catalog.Read(path, true); var hash = SHA256.HashData(File.ReadAllBytes(path));
+            SummaryEviction(rows[1], analyzer.Profile, check);
             var snapshot = analyzer.Analyze(rows[1]);
             check(Total(snapshot) == 60 && Battle(snapshot).Get("battle_start_at") is EvidenceText date && date.Value.StartsWith("2026-10-28", StringComparison.Ordinal),
                 "Selected trace byte range reaches the production canonical calculation with the original reference date");
             check(snapshot.Get("timeline_events") is EvidenceArray { Items.Count: 1 } && snapshot.Get("snapshot_quality") is EvidenceObject,
                 "On-demand history preserves timeline evidence and quality in addition to damage totals");
             check(SHA256.HashData(File.ReadAllBytes(path)).SequenceEqual(hash), "History analysis leaves original signed trace bytes unchanged");
+            var context = new SettingsContext(root);
+            var store = new SettingsStore(new() { Service = ServiceSettings.Default(context) }, new(context));
+            using var controller = new HistoryController(store, new(Path.Combine(root, "reload-index"), catalog), analyzer);
+            Wait(controller.ImportFilesAsync([path]));
+            controller.Drain();
+            controller.Select([rows[1].Key]);
+            Wait(controller.LoadAsync([rows[1].Key]));
+            controller.Drain();
+            var replacement = controller.ReplaceAnalyzerAsync(new(files, TimeZoneInfo.Utc, true));
+            check(controller.DisplayedKey == rows[1].Key && controller.PendingKeys.SequenceEqual([rows[1].Key]),
+                "Switching attribution keeps the historical overlay selected during recalculation");
+            Wait(replacement);
+            var update = controller.Drain().Single();
+            check(update.Errors.Count == 0 && !update.OpenDetails && controller.DisplayedKey == rows[1].Key &&
+                Total(controller.ReadSummarySnapshot()) == 60, "The selected history refreshes without opening another detail window");
+            Wait(controller.ReplaceAnalyzerAsync(new(files, TimeZoneInfo.Utc, false, new(false, false))));
+            controller.Drain();
+            check(controller.SummaryCacheHits == 1 && Total(controller.ReadSummarySnapshot()) == 60 && controller.ReadOnlySnapshot() is null,
+                "Disabling attribution ignores inactive options and restores only the compact report");
+            Wait(controller.LoadAsync([rows[0].Key])); controller.Drain();
+            Wait(controller.LoadAsync([rows[1].Key])); controller.Drain();
+            check(controller.SummaryCacheHits == 2 && Total(controller.ReadSummarySnapshot()) == 60,
+                "Switching battles reuses the earlier summary under the same policy");
+            Wait(controller.LoadAsync([rows[1].Key], openDetails: true)); controller.Drain();
+            check(controller.SummaryCacheHits == 2 && controller.ReadOnlySnapshot()?.Get("timeline_events") is EvidenceArray,
+                "A compact cache hit cannot substitute for a requested timeline");
+            Wait(controller.ReplaceAnalyzerAsync(new(files, TimeZoneInfo.Utc, true, new(true, false)))); controller.Drain();
+            Wait(controller.ReplaceAnalyzerAsync(new(files, TimeZoneInfo.Utc, true, new()))); controller.Drain();
+            check(controller.SummaryCacheHits == 3 && controller.ReadSnapshot() is null,
+                "Different weights compute separately, explicit default weights share the enabled entry");
             File.AppendAllText(path, "tail"); var failed = false;
+            Wait(controller.LoadAsync([rows[1].Key]));
+            check(controller.Drain().Single().Errors.Count == 1 && controller.ReadSummarySnapshot() is null,
+                "Cached selections revalidate the original file before returning any summary");
             try { analyzer.Analyze(rows[1]); } catch (InvalidDataException) { failed = true; }
             check(failed, "A changed trace source cannot be analyzed with stale byte boundaries");
             var unicode = string.Concat(Enumerable.Repeat("中🙂", 20000));
@@ -141,6 +209,16 @@ internal static class HistorySpecs
                 $$"""{"type":"SC_GAME_MECHANICS_SYNC_CHALLENGE_COMPLETE","timestamp_ms":{{start + 1500}},"game_id":"challenge","is_pass":true,"pass_time":500}""",
             ];
             File.WriteAllText(eventPath, string.Join('\n', events) + "\n", new UTF8Encoding(false));
+            var titledSession = Path.Combine(root, "session_titles.ndjson");
+            File.WriteAllLines(titledSession, [
+                """{"type":"squad_update","members":[{"battle_inst_id":11,"display_name":"乙","squad_index":1},{"battle_inst_id":12,"display_name":"甲","squad_index":0}]}""",
+                """{"type":"DUNGEON_CONTEXT","dungeon_id":"indie_hard016"}""", Damage(start, 90),
+                $$"""{"type":"SC_GAME_MECHANICS_SYNC_CHALLENGE_START","timestamp_ms":{{start + 1000}},"game_id":"indie_hard017"}""",
+                Damage(start + 1200, 80)]);
+            var titledRows = new HistoryIndex(Path.Combine(root, "titles"), catalog).Records(titledSession);
+            check(titledRows.Count == 2 && titledRows[0].DungeonName == "仪式旋流" && titledRows[1].DungeonName == "死寂表象"
+                && titledRows.All(r => r.SquadNames.SequenceEqual(["甲", "乙"])),
+                "The next challenge cannot relabel an earlier session battle and squad order includes non-attackers");
             var record = catalog.Read(eventPath, false).Last(); var result = analyzer.Analyze(record); var battle = Battle(result);
             check(Total(result) == 80 && battle.Get("official_timer_start_seen") is EvidenceBoolean { Value: true }
                 && battle.Get("duration_ms") is EvidenceInteger { Value: var duration } && duration == 500,

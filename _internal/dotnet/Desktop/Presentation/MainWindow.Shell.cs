@@ -32,7 +32,7 @@ internal sealed partial class MainWindow
         if (closing) return;
         foreach (var window in Application.Current.Windows.OfType<Window>().Where(window => window != this && Belongs(window) && window.IsVisible).ToArray())
         { hiddenWindows.Add((new(window), window.WindowState)); window.Hide(); }
-        history.ReleaseCache();
+        history.ReleaseDetails();
         if (shell?.TrayAvailable == true) Hide(); else WindowState = WindowState.Minimized;
     }
     internal void RestoreGui()

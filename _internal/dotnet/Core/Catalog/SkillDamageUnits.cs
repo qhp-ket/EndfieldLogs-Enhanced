@@ -6,7 +6,11 @@ using EndfieldLogs.Core.Ingestion;
 namespace EndfieldLogs.Core.Catalog;
 
 public sealed record SkillDamageUnit(EvidenceValue Index, string Element, string Attribute,
-    BigInteger? StaticMask, string? StaticMaskSource, EvidenceObject? Calculation);
+    BigInteger? StaticMask, string? StaticMaskSource, EvidenceObject? Calculation)
+{
+    internal string? RequiredCharacter { get; init; }
+    internal string ElementSource { get; init; } = "official_action_unit";
+}
 
 /// <summary>Exact typed action units. Static masks describe generation, never observed runtime propagation.</summary>
 public sealed class SkillDamageUnits(SkillResourceCatalog skills, BuffRootCatalog buffs)
@@ -31,7 +35,8 @@ public sealed class SkillDamageUnits(SkillResourceCatalog skills, BuffRootCatalo
             identities ??= new(skills.Skills, new Dictionary<string, string>(), new Dictionary<string, RuntimeBuffDamageProfile>());
             var canonical = identities.CanonicalPacketSkill(skill);
             skills.Profiles.TryGetValue(canonical, out var profile);
-            value = Project(canonical, profile, profile is null ? null : buffs.Roots.GetValueOrDefault(canonical));
+            value = profile is null ? MiminoDamage.For(canonical, skills.Skills)
+                : Project(canonical, profile, buffs.Roots.GetValueOrDefault(canonical));
         }
         if (cache.Count == 4096)
         {

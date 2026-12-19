@@ -24,6 +24,10 @@ public sealed record HistoryRecord(string FilePath, int RecordIndex, long Starte
     long SourceByteEnd = 0, string LastHitHint = "", string ReferenceDate = "", TraceVolumeChain? StructuredSource = null,
     SessionVolumeChain? SessionSource = null, string SourcePrefixSha256 = "")
 {
+    public string? DungeonId { get; init; }
+    public string? DungeonName { get; init; }
+    public IReadOnlyList<string> SquadTemplates { get; init; } = [];
+    public IReadOnlyList<string> SquadNames { get; init; } = [];
     public string Key => PythonSortedJson.Serialize(new EvidenceArray([new EvidenceText(Path.GetFullPath(FilePath).Replace('/', '\\').ToLowerInvariant()),
         new EvidenceInteger(RecordIndex), new EvidenceInteger(StartedAtMs)]));
     public double Dps => DurationMs <= 0 ? 0 : TotalDamage / (DurationMs / 1000.0);

@@ -193,7 +193,11 @@ def load_supplement_projections(inventory, internal):
             or paths != set(installed.get('supplement_projection_paths', []))):
         raise ValueError('The installed supplements do not match the raw source inventory')
     rows = {row['path']: row for row in installed['files'] if row['origin'] == 'runtime_projection'}
-    if any(path not in rows or not path.startswith('data/akedata/') or not path.endswith('.json')
+    # Only reviewed character metadata may supplement the official tables.
+    character_paths = {'jsondata/CharacterNameIndex.json', 'data/local_tables/character/manifest.json',
+                       'data/local_tables/character/items/chr_0039_mimino.json'}
+    if any(path not in rows or not (path.startswith('data/akedata/') or path in character_paths)
+           or not path.endswith('.json')
            or '..' in PurePosixPath(path).parts or '\\' in path for path in paths):
         raise ValueError('Invalid supplement projection member')
     bundle = internal / 'data/runtime-data.zip'

@@ -15,15 +15,8 @@ public sealed class ReportBuffEvents(IReadOnlyDictionary<string, EvidenceObject>
 {
     public static ReportBuffEvents Load(ResourceFiles files)
     {
-        var roots = new BuffRootCatalog(files).Roots;
-        SkillResourceCatalog skills = new(files);
-        var packets = PacketBuffCatalog.Load(files, skills);
-        EffectApproval approval = new(EffectApprovalCatalog.Load(files), roots, skills.Buffs, skills.Skills);
-        SemanticEffectCatalog semantics = new(roots, DamageZoneCatalog.Load(files), approval);
-        EffectSpecificationCatalog specifications = new(approval, semantics, new(roots));
-        PacketEffectDisplayCatalog display = new(packets, EnhancedChildEffectCatalog.Load(files));
-        return new(roots, new(semantics, BuffDisplayClassification.Load(files, packets), display), specifications,
-            new(approval, specifications, roots, packets));
+        EffectAnalysisCatalog catalog = new(files);
+        return new(catalog.Roots, catalog.Labels(catalog.Display()), catalog.Specifications, catalog.Dynamics());
     }
 
     private static readonly EvidenceObject Empty = new(new Dictionary<string, EvidenceValue>());

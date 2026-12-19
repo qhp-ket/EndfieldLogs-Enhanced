@@ -5,7 +5,14 @@ using EndfieldLogs.Runtime.History;
 
 namespace EndfieldLogs.Desktop.Presentation;
 
-internal sealed record ParticipantRow(string Key, string Name, double? Damage, double? Dps, double? RDamage, double? RDps, double? CritRate, string Full);
+internal sealed record ParticipantRow(string Key, string Name, double? Damage, double? Dps, double? RDamage, double? RDps, double? CritRate, string Full, EnergyTotals? Energy)
+{
+    public double? Spent => Energy?.Spent;
+    public double? Recovered => Energy?.Recovered;
+    public double? Refunded => Energy?.Refunded;
+    public double? HeavyExecution => Energy?.HeavyExecution;
+    public double? Net => Energy?.Net;
+}
 
 internal sealed record HistoryRankingRow(int Rank, string Name, double Damage, double Share, double CritRate, double MaxDamage);
 
@@ -79,5 +86,5 @@ internal sealed class BattleSummaryView : Grid
             EvidenceView.Text(item.Get("character_key")), EvidenceView.Text(item.Get("character_name"), EvidenceView.Text(item.Get("character_key"))),
             EvidenceView.Number(item.Get("total_damage")), EvidenceView.Number(item.Get("dps")), EvidenceView.Number(item.Get("total_rd")),
             EvidenceView.Number(item.Get("rdps")), EvidenceView.Number(item.Get("crit_rate")),
-            $"DMG：{EvidenceView.Exact(item.Get("total_damage"))}\nrDMG：{EvidenceView.Exact(item.Get("total_rd"))}\nrDPS：{EvidenceView.Exact(item.Get("rdps"))}")).OrderByDescending(row => row.RDamage).ToArray();
+            $"DMG：{EvidenceView.Exact(item.Get("total_damage"))}\nrDMG：{EvidenceView.Exact(item.Get("total_rd"))}\nrDPS：{EvidenceView.Exact(item.Get("rdps"))}", EnergyTotals.Read(item))).OrderByDescending(row => row.RDamage).ToArray();
 }

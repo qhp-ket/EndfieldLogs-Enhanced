@@ -12,14 +12,16 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal sealed record HistoryRow(HistoryRecord Record)
 {
-    public string Name => Record.Label;
+    public string Name => Record.DungeonName is null or "" or DungeonCatalog.UnknownName or "未知" ? Started : Record.DungeonName;
+    public string Title => Players.Length == 0 ? Name : $"{Name} · {Players}";
     public string Started => DateTimeOffset.FromUnixTimeMilliseconds(Record.StartedAtMs).ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss");
-    public string Players => string.Join("、", Record.Players.Select(player => player.DisplayName));
+    public string Players { get; } = string.Join("、", Record.SquadNames.Count > 0
+        ? Record.SquadNames : Record.Players.OrderBy(player => player.SquadIndex).Take(4).Select(player => player.DisplayName));
     public double? Damage => Record.AnalysisLoaded || !Record.IsTrace ? Record.TotalDamage : null;
     public double? Dps => Record.AnalysisLoaded || !Record.IsTrace ? Record.Dps : null;
     public double? Duration => Record.DurationMs > 0 ? Record.DurationMs / 1000d : null;
     public string Description => Record.AnalysisLoaded || !Record.IsTrace ? $"伤害 {Record.TotalDamage:N2}   DPS {Record.Dps:N2}   时长 {Record.DurationMs / 1000d:N2} 秒" : "待加载 · 点击加载后分析所选战斗";
-    public string Full => $"{Record.Label}\n{Record.FilePath}\n{Description}";
+    public string Full => $"{Title}\n{Record.Label}\n{Record.FilePath}\n{Description}";
 }
 
 /// <summary>Index rows stay lightweight; only explicit loading asks Runtime for a complete report.</summary>
@@ -71,7 +73,7 @@ internal sealed class HistoryPage : DockPanel
         state.HorizontalAlignment = HorizontalAlignment.Right; state.VerticalAlignment = VerticalAlignment.Center; SetDock(state, Dock.Right); toolbar.Children.Add(state);
         WrapPanel listActions = new(); listActions.Children.Add(Ui.Button("刷新记录", () => track(history.RefreshAsync()), true));
         listActions.Children.Add(Ui.Button("全选", table.SelectAll));
-        ComboBox display = new() { ItemsSource = new[] { "记录列表", "详细表格" }, SelectedIndex = 0, MinWidth = 106, MinHeight = 32, Margin = new(0, 0, 8, 6), VerticalAlignment = VerticalAlignment.Center, ToolTip = "详细表格保留列宽调整、数值排序和列选择复制" };
+        ComboBox display = new() { ItemsSource = new[] { "简略信息", "详细表格" }, SelectedIndex = 0, MinWidth = 106, MinHeight = 32, Margin = new(0, 0, 8, 6), VerticalAlignment = VerticalAlignment.Center, ToolTip = "详细表格保留列宽调整、数值排序和列选择复制" };
         display.SelectionChanged += (_, _) => table.SetRecordLayout(display.SelectedIndex == 0); listActions.Children.Add(display);
         toolbar.Children.Add(listActions); SetDock(toolbar, Dock.Top); listing.Children.Add(toolbar);
         HistoryColumn.Add(table, "时间", nameof(HistoryRow.Started), row => row.Started, width: 165);

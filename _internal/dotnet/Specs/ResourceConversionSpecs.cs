@@ -1,0 +1,209 @@
+using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Resources;
+using static EndfieldLogs.Core.Resources.ResourceRules;
+
+internal static partial class ResourceAttributionSpecs
+{
+    private const string Fire = "buff_common_energy_shard_attached_fire", Pulse = "buff_common_energy_shard_attached_pulse",
+        Nature = "buff_common_energy_shard_attached_natural", Provider = "chr_provider", Other = "chr_other";
+
+    private static EvidenceObject Row(string key, string actor, int line, int time, string target = "8", string uid = "",
+        int end = 0, string bb = "{}", string extra = "") => Obj($$"""
+        {"event_key":"{{key}}","source_character_key":"{{actor}}","target_actor_id":"{{target}}","uid":"{{uid}}",
+         "ts_ms":{{time}},"line_no":{{line}},"end_ts_ms":{{end}},{{extra}}"bb_values":{{bb}}}
+        """);
+
+    private static void ConversionChains(Action<bool,string> check)
+    {
+        var lightning = new[] {
+            Row(Pulse,Provider,1,10,uid:"1",end:40),
+            Row(Pulse,Other,2,20),
+            Row(Pulse,Provider,3,30),
+            Row(PulsePotential.Key,Minghe,4,40,"2","22",200,"""{"adddamage":0.06}"""),
+            Row(Conduct,Minghe,5,40,uid:"8",end:900,bb:"""{"count":4,"duration":30}"""),
+            Row(Thunder,Minghe,6,40,uid:"9",end:100),
+            Row(Pulse,"chr_later",7,60,uid:"11",end:150),
+            Row(Crush,"chr_trigger",8,100,uid:"10") };
+        var detonation = Ordinary(Hit(Explosion,Minghe,""" "dynamic_bb_values":{"7":3.3,"8":13.2}, """));
+        var thunder = ResourceAllocation.Apply(detonation,lightning);
+        check(thunder.Totals[Minghe] == 70000 && thunder.Totals[Provider] == 20000 && thunder.Totals[Other] == 10000
+            && thunder.Totals.Count == 4, "Stored pulse identities survive conduction and thunder; neither trigger nor later layers participate");
+        var bonus = ResourceAllocation.Apply(Ordinary(Hit("attack",Minghe,""" "_resource_damage_factor":1.2, """)),lightning);
+        check(Math.Abs(bonus.Totals[Provider]-2500)<1e-6 && bonus.Totals["chr_support"]==28000,
+            "Potential 3 uses its observed damage-zone increment and the consumed layer, even when buff arrives first");
+        var natural = ResourceAllocation.Apply(Ordinary(Hit(Explosion,Minghe,""" "dynamic_bb_values":{"7":3.3,"8":3.3}, """)),
+            [Row(Fire,Provider,1,10,uid:"1",end:40), Row("buff_common_pulse_cryst_triggered",Minghe,5,40,uid:"8",end:900,
+                bb:"""{"count":1,"consumed_layer":1}"""),lightning[5],lightning[7]]);
+        check(natural.Totals[Provider]==25000 && natural.Totals[Minghe]==75000,
+            "Ordinary conduction includes the final trigger once in the downstream thunder");
+        var noConverter = ResourceAllocation.Apply(detonation, lightning, weights: new(true, false));
+        check(noConverter.Totals[Provider] == 25000 && noConverter.Totals[Other] == 12500 && noConverter.Totals[Minghe] == 62500,
+            "Disabling the converter vote preserves Minghe's native level and all three consumed layers");
+        foreach (var enabled in new[]{false,true})
+        {
+            ResourceProvenance ledger = new(new(true,enabled));
+            foreach (var row in lightning.Take(5)) ledger.Observe(row);
+            var conduct = ledger.Conduction!.Value;
+            check(conduct.Rank == 4 && conduct.Source.Shares().ToDictionary()[Minghe] == (enabled ? 2d/5 : 1d/4)
+                && ledger.PulseConsumption!.Value.Layers.Owners.Length == 3,
+                "Downstream resources inherit the extra vote independently of rank and actual consumption");
+        }
+        var alias = new ResourceProvenance(new(false,true));
+        alias.Observe(Row(Fire,Provider,1,10,uid:"44",end:40));
+        alias.Observe(Row(Conduct,Qingting.Actor,2,40,end:100,bb:"""{"count":1}""",
+            extra:""" "raw_event_key":"buff_common_pulse_cryst_triggered", """));
+        check(alias.Conduction!.Value.Source.Shares().Single().Key == Provider,
+            "A canonical status alias retains the ordinary reaction path even on a converter character");
+        var noTrigger = ResourceAllocation.Apply(detonation, lightning, weights: new(false, true));
+        check(noTrigger.Totals[Provider]==20000 && noTrigger.Totals[Minghe]==70000,
+            "The ordinary reaction switch cannot affect forced conduction");
+
+        var frozen = new[] { Row(Fire,Provider,1,10,uid:"2",end:40),
+            Row("buff_common_cryst_fire_triggered",Other,2,40,uid:"3",end:100),
+            Row(Shatter,"chr_admin",3,100,uid:"77",end:110) };
+        var shatter = ResourceAllocation.Apply(Ordinary(Hit(Shatter)),frozen);
+        check(shatter.Totals[Provider]==25000 && shatter.Totals[Other]==25000 && shatter.Totals["chr_admin"]==50000,
+            "Freeze includes the trigger in the resource pool; only shatter pays it out");
+        var original = ResourceAllocation.Apply(Ordinary(Hit(Shatter)),frozen,weights: new(false,true));
+        check(original.Totals[Provider]==50000 && !original.Totals.ContainsKey(Other), "Disabling the trigger retains original layers only");
+        var ownHit = Ordinary(Hit("buff_common_cryst_fire_triggered",Other));
+        var initial = new[] {frozen[0],Row("buff_common_cryst_fire_triggered",Other,2,40,uid:"77",end:150)};
+        check(ResourceAllocation.Apply(ownHit,initial).Totals[Provider]==50000 &&
+            ResourceAllocation.Apply(ownHit,initial,weights:new(false,false)).Totals[Provider]==50000,
+            "Conversion weights do not dilute the reaction's own damage");
+        foreach (var rank in new[]{1,2})
+        {
+            var forced = new[] {Row(Pulse,Provider,1,10,uid:"1",end:40),
+                Row(Conduct,Qingting.Actor,2,40,uid:"2",end:100,bb:$$"""{"count":{{rank}}}""")};
+            foreach (var include in new[]{false,true})
+            {
+                ResourceProvenance tracker = new(new(!include,include));
+                foreach (var row in forced) tracker.Observe(row);
+                var status = tracker.Conduction!.Value;
+                var shares = status.Source.Shares().ToDictionary();
+                check(status.Rank==rank && shares[Provider]==(include ? .5 : 1) &&
+                    shares.GetValueOrDefault(Qingting.Actor)==(include ? .5 : 0),
+                    "Zhuang Fangyi receives one optional skill vote regardless of rank");
+            }
+        }
+
+        var frozenHit = ResourceAllocation.Apply(Ordinary(Hit(Frozen)), [frozen[0],
+            Row("buff_common_cryst_fire_triggered",Other,2,40,uid:"3",end:45),
+            Row(Frozen,Other,3,40,uid:"77",end:100), Row(Shatter,"chr_admin",4,100,uid:"80")]);
+        check(frozenHit.Totals[Provider]==25000 && frozenHit.Totals[Other]==25000, "Shatter inherits through the freeze instance after its initial helper expired");
+
+        var flame = new[] { Row(Fire,Provider,1,10,uid:"1",end:40), Row(Fire,Provider,2,20),
+            Row(Fire,Other,3,30), Row(MoltenFlame.Absorb,MoltenFlame.Actor,4,40),
+            Row(MoltenFlame.Energy,MoltenFlame.Actor,5,40,"3",bb:"""{"count":3}"""),
+            Row(MoltenFlame.Energy,MoltenFlame.Actor,6,45,"3"), Row(MoltenFlame.Full,MoltenFlame.Actor,7,70,"3"),
+            Row(MoltenFlame.Burn,MoltenFlame.Actor,8,90,uid:"77",end:200) };
+        var plus = ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Skill,MoltenFlame.Actor,""" "action_id":36, """)),flame);
+        var burn = ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Burn,MoltenFlame.Actor)),flame);
+        check(plus.Totals[Provider]==25000 && plus.Totals[Other]==12500 && burn.Totals[Provider]==25000,
+            "Empowered slash and forced burn inherit molten layers");
+        check(ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Skill,MoltenFlame.Actor)),flame).Totals.Count==2,
+            "An ordinary Laevatain attack retains its baseline");
+        SiChain(check);
+        ArrowChain(check);
+        SwordChain(check);
+    }
+
+    private static void SiChain(Action<bool,string> check)
+    {
+        const string finisher = SiCombo.Actor + "_combo_skill_abilityrange";
+        const string calc = """ "action_id":105,"calc_bb_values":{"100":{"combolayer_count":2},"101":{"atk_scale_count":2},"103":{"atk_scale_count":5.5}}, """;
+        var rows = new[] { Row(Fire,Provider,1,10,uid:"1",end:40,extra:""" "end_line_no":3, """), Row(Fire,SiCombo.Actor,2,20),
+            Row(SiCombo.Marker,SiCombo.Actor,4,40,"3","2",150),
+            Row(Fire,Other,5,40,uid:"4",end:130),
+            Row(SiCombo.Actor+"_combo_skill",SiCombo.Actor,6,60,"3") };
+        var fin = Hit(finisher,SiCombo.Actor,calc);
+        var result = ResourceAllocation.Apply(Ordinary(fin),rows[..4],rows[4..]);
+        var ambiguous = ResourceAllocation.Apply(Ordinary(fin),[rows[0],rows[1],
+            Row(Fire,Other,1,10,"9","40",40,extra:""" "end_line_no":3, """),
+            Row(Fire,Other,2,20,"9"),rows[2]],rows[4..]);
+        check(ambiguous.Totals.Count==2,"Two indistinguishable simultaneous consumption candidates never assign arbitrary ownership");
+        check(Math.Abs(result.Totals[Provider]-50000d/5.5)<1e-6 && !result.Totals.ContainsKey(Other),
+            "Si snapshots consumed layers at the marker before the target receives new fire");
+        var special = new SpecialResources();
+        var book = new ResourceProvenance();
+        foreach (var row in rows)
+        {
+            if (Text(row,"event_key")==SiCombo.Marker) special.Detach(rows[0],book);
+            special.Observe(row,book);
+            book.Observe(row);
+            special.After(row,book);
+        }
+        check(special.Direct(Hit(finisher,SiCombo.Actor,""" "action_id":79, """)) == null && special.Direct(fin) != null,
+            "Only the finisher spends Si's bonus");
+        check(special.Direct(fin) != null, "One finisher can pay each of its actual targets");
+        var later = Hit(finisher,SiCombo.Actor,calc);
+        ((Dictionary<string,EvidenceValue>)later.Fields)["event_inst_id"] = new EvidenceText("88");
+        check(special.Direct(later)==null, "A second cast cannot spend the old marker even before its buff ends");
+    }
+
+    private static void ArrowChain(Action<bool,string> check)
+    {
+        var book = new ResourceProvenance();
+        var arrows = new Typhoeus();
+        for (int i = 1; i <= 8; i++)
+        {
+            book.Observe(Row(Nature,Provider,i,2*i,uid:i.ToString(),end:2*i+1));
+            arrows.Observe(Row(Typhoeus.Burst,Other,i,2*i+1),book);
+        }
+        arrows.Observe(Row(Typhoeus.Combo,Typhoeus.Actor,17,50),book);
+        arrows.Observe(Row(Typhoeus.ArrowField,Typhoeus.Actor,18,60),book);
+        arrows.Observe(Row(Typhoeus.Ammo,Typhoeus.Actor,19,70,bb:"""{"auto_enhance_rate":1.6}"""),book);
+        check(arrows.Direct(Hit(Typhoeus.Actor+"_combo_persistentdamage",Typhoeus.Actor))?.Weights?[Provider]==1
+            && arrows.Effect(18)?.Weights?[Provider]==1, "Eight points feed combo and arrow-field status without intermediate payments");
+        book.Observe(Row(Nature,Other,20,90,uid:"11",end:100));
+        arrows.Observe(Row(Typhoeus.Forced,Typhoeus.Actor,21,100,uid:"77"),book);
+        arrows.Observe(Row(Typhoeus.Consumption,Typhoeus.Actor,22,100,"3"),new ResourceProvenance());
+        var shot = arrows.Direct(Hit(Typhoeus.Shot,Typhoeus.Actor,
+            """ "action_id":24,"calc_bb_values":{"4":{"total_damage_rate":1},"13":{"total_damage_rate":2}}, """),book);
+        var burst = arrows.Direct(Hit(Typhoeus.Forced,Typhoeus.Actor));
+        check(shot?.Fraction == .375 && burst?.Weights?[Provider] == .5 && burst.Weights[Other] == .5,
+            "Arrow pays only shot increment; the forced burst separates original arrow and newly consumed layer");
+        check(arrows.Direct(Hit(Typhoeus.FreeShot,Typhoeus.Actor,""" "action_id":28, """))==null,
+            "Free enhanced shots never spend inherited arrows");
+    }
+
+    private static void SwordChain(Action<bool,string> check)
+    {
+        var signals = new ResourceSignals();
+        void Signal(int line, int time, string type, string data) =>
+            signals.Observe(line,new(line,time,type,Obj(data),Obj("{}")));
+        Signal(3,30,"skill_cast",$$"""{"phase":"start","skill":"{{Qingting.Skill}}","owner_id":"5"}""");
+        Signal(4,40,"blackboard_dynamic",$$"""{"skill":"{{Qingting.Skill}}","action_id":49,"value":1}""");
+        Signal(5,50,"ability_spawn",$$$"""{"skill":"{{{Qingting.Spawn}}}","action_id":8,"detail":{"entity_id":"11"}}""");
+        Signal(6,50,"ability_spawn",$$$"""{"skill":"{{{Qingting.Spawn}}}","action_id":9,"detail":{"entity_id":12}}""");
+        Signal(7,80,"skill_cast",$$"""{"phase":"start","skill":"{{Qingting.Skill}}","owner_id":"5"}""");
+        var strike = Ordinary(Hit(Qingting.Strike,Qingting.Actor));
+        var status = new[] { Row(Fire,Provider,1,10,uid:"1",end:20),
+            Row("buff_common_pulse_cryst_triggered",Other,2,20,uid:"2",end:40,bb:"""{"count":1}"""),
+            Row(Qingting.Strike,Qingting.Actor,8,90,"12","77") };
+        var result = ResourceAllocation.Apply(strike,status,signals.Snapshot());
+        check(result.Totals[Provider]==25000 && result.Totals[Other]==25000,"Structured entity IDs bind a later strike to the correct inherited sword");
+        Signal(9,95,"entity_die","""{"entity_id":"12"}""");
+        check(ResourceAllocation.Apply(strike,status,signals.Snapshot()).Totals.Count==2,"A death signal removes the exact sword");
+        var swords = new Qingting();
+        void Send(string key,int time,string id = "8", string extra = "") =>
+            swords.Observe(Row(key,Qingting.Actor,1,time,id,extra:extra));
+        Send(Qingting.Skill,10);
+        swords.Register("8",(20,2,new Origin([Provider,Other])));
+        Send(Qingting.Generation,20,extra:""" "action_id":49,"value":2, """);
+        foreach (var id in new[]{"11","12","13","13"}) Send(Qingting.Spawn,21,id);
+        Origin? Sword(int id) => swords.Direct(Hit(Qingting.Strike,Qingting.Actor,$$""" "event_owner_id":"{{id}}", """));
+        Send(Qingting.Skill,30);
+        check(swords.Count==3 && Sword(11)==null && Sword(12)?.Weights?[Provider]==.5 && Sword(13)?.Weights?[Other]==.5,
+            "Each sword carries its own creation history into later casts");
+        for (int n = 0; n < 3; n++)
+        {
+            Send(Qingting.Free,40+10*n);
+            Send(Qingting.UltSkill,41+10*n);
+            for (int i=0; i<(n==2?1:3); i++) Send(Qingting.Spawn,42+10*n,(20+3*n+i).ToString());
+        }
+        check(swords.Count==9 && Sword(12)==null && Sword(13)!=null, "Overflow prefers recent swords and preserves native on a tied oldest batch");
+        Send(Qingting.Remove,90,"13");
+        check(swords.Count==8 && Sword(13)==null,"Removed swords no longer pay");
+    }
+}

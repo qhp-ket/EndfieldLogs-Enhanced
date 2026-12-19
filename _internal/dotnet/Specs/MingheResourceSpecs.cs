@@ -79,6 +79,7 @@ internal static class MingheResourceSpecs
                 "Kay's normal skill has a configured cost and a frame reference");
 
             CheckPortableBomb(check, files);
+            MiminoSpecs.Run(check, files, installed);
         }
         finally { if (Directory.Exists(temporary)) Directory.Delete(temporary, true); }
     }

@@ -1,5 +1,6 @@
 using System.Numerics;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
 
@@ -25,15 +26,16 @@ public sealed record BattleReportAnalysisResult(ReportLifecycleResult Lifecycle,
 
 /// <summary>Owned snapshot entry for Runtime: prepare observations, select scope, calculate and project participants.</summary>
 public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalculation calculation, ReportParticipants participants,
-    ReportTimeline? timeline = null, BattleLoadoutResolver? loadouts = null, ReportExport? export = null)
+    ReportTimeline? timeline = null, BattleLoadoutResolver? loadouts = null, ReportExport? export = null, TeamEnergyAccounting? energy = null)
 {
-    public static BattleReportAnalysis Load(ResourceFiles files, TimeZoneInfo? timeZone = null)
+    public static BattleReportAnalysis Load(ResourceFiles files, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
+        ResourceWeights? weights = null)
     {
         var identities = new SkillResourceCatalog(files).CreateIdentityCatalog();
         DisplayNameCatalog names = new(files, new(files), identities);
         var loadouts = BattleLoadoutResolver.Load(files);
-        return new(ReportLifecycle.Load(files), ReportCalculation.Load(files), new(names.Character), ReportTimeline.Load(files), loadouts,
-            new(loadouts, names.Enemy, new ContractTagCatalog(files).Payload, timeZone));
+        return new(ReportLifecycle.Load(files), ReportCalculation.Load(files, resourceAttribution, weights), new(names.Character), ReportTimeline.Load(files), loadouts,
+            new(loadouts, names.Enemy, new ContractTagCatalog(files).Payload, timeZone), new(files, identities));
     }
 
     public BattleReportAnalysisResult Analyze(BattleReportInput input, string traceText, bool includeDebug = false,
@@ -96,10 +98,12 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         var result = AnalyzeCore(input, traceText, false, cancellationToken, cache: null, summary: false, ownsInput: true);
         var report = export.BuildOwned(result, traceText, fileName);
         cancellationToken.ThrowIfCancellationRequested();
+        if (report is null) return null;
+        var projection = Realtime.LiveReportProjection.OverlayOwned(report);
+        if (energy != null) projection = energy.Attach(projection, result, summary: false);
         // Transfer private report containers, detach protected descendants and convert
         // wide/nonfinite numbers. Neither stream state nor resource objects escape.
-        return report is null ? null : (EndfieldLogs.Core.Compatibility.EvidenceObject)SnapshotQuality.JsonEvidenceOwned(
-            Realtime.LiveReportProjection.OverlayOwned(report));
+        return (EndfieldLogs.Core.Compatibility.EvidenceObject)SnapshotQuality.JsonEvidenceOwned(projection);
     }
 
     // The live engine transfers its fresh capture and discards it after this call. Public entries retain isolation.
@@ -116,10 +120,12 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         {
             var compact = export.BuildSummary(result, cache?.Maxima ?? Realtime.LiveReportProjection.MaximaFromHits(result.Calculation?.Hits ?? []));
             cancellationToken.ThrowIfCancellationRequested();
-            return compact;
+            return compact is null ? null : energy?.Attach(compact, result, summary: true) ?? compact;
         }
         var report = export.Build(result, traceText, "live-overlay.log", allowEmpty: true);
         cancellationToken.ThrowIfCancellationRequested();
-        return report is null ? null : Realtime.LiveReportProjection.Overlay(report);
+        if (report is null) return null;
+        var projection = Realtime.LiveReportProjection.Overlay(report);
+        return energy?.Attach(projection, result, summary: false) ?? projection;
     }
 }

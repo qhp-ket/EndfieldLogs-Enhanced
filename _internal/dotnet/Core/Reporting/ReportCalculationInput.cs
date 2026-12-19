@@ -9,6 +9,7 @@ namespace EndfieldLogs.Core.Reporting;
 public sealed record ReportCalculationInput(ReportBaselineInput Baseline, IReadOnlyList<EvidenceObject> Records,
     IReadOnlyList<EvidenceObject> UnresolvedHits, IReadOnlyList<EvidenceObject> UnresolvedBuffActions)
 {
+    internal IReadOnlyList<EvidenceObject> Signals { get; init; } = [];
     public InkObservationInput? Ink { get; init; }
 
     public static ReportCalculationInput Capture(BattleIngestionStream stream) => Capture(stream, ReportBaselineInput.Capture(stream));
@@ -24,5 +25,5 @@ public sealed record ReportCalculationInput(ReportBaselineInput Baseline, IReadO
             ("source_actor", BuffEvidence.Text(row.SourceActor)), ("attacker_actor", BuffEvidence.Text(row.AttackerActor)),
             ("target_actor", BuffEvidence.Text(row.TargetActor)), ("raw_skill_key", BuffEvidence.Text(row.RawSkill)),
             ("packet_hit_value", BuffEvidence.Text(row.PacketHit)), ("reason", new EvidenceText(row.Reason)))).ToArray(),
-        stream.Buffs.UnresolvedActions.Select(row => (EvidenceObject)BuffEvidence.Clone(row.Evidence)).ToArray()) { Ink = stream.Ink.Capture() };
+        stream.Buffs.UnresolvedActions.Select(row => (EvidenceObject)BuffEvidence.Clone(row.Evidence)).ToArray()) { Ink = stream.Ink.Capture(), Signals = stream.ResourceSignals?.Snapshot() ?? [] };
 }

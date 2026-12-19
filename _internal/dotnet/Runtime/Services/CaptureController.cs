@@ -38,6 +38,13 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         required = streams.Where(value => value is "analysis_summary" or "analysis_snapshot").ToHashSet(StringComparer.Ordinal);
         foreach (var key in subscriptions.Keys.Except(required).ToArray()) { subscriptions[key].Dispose(); subscriptions.Remove(key); }
     }
+    public void ApplyResourceAttribution()
+    {
+        Owner();
+        var current = settings.Current.Service;
+        if (!closed && Running) service?.SetResourceAttribution(current.ResourceAttribution ? current.ResourceWeights : null);
+    }
+
     public void Start()
     {
         Owner(); ObjectDisposedException.ThrowIf(closed, this); if (Running) return;

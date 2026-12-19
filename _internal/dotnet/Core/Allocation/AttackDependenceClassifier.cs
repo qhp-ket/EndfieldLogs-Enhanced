@@ -22,6 +22,7 @@ public sealed class AttackDependenceClassifier(
     public AttackDependenceResult Classify(EvidenceObject hit)
     {
         var calculation = hit.Get("damage_calculation");
+        if (calculation is EvidenceNull && MiminoDamage.Matches(hit)) return new(AttackDependence.Linear, calculation);
         var present = hit.Fields.ContainsKey("damage_calculation");
         IEnumerable<EvidenceObject> candidates = calculation is EvidenceObject exact ? [exact] : [];
         if (calculation is not EvidenceObject && present)

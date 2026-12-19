@@ -3,6 +3,7 @@ using System.Threading.Channels;
 using System.Text.RegularExpressions;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Tracing;
+using EndfieldLogs.Core.Resources;
 
 namespace EndfieldLogs.Runtime.Realtime;
 
@@ -33,7 +34,7 @@ public sealed class LiveSnapshotPublisher : IDisposable
         { FullMode = BoundedChannelFullMode.DropOldest, SingleReader = false });
     private LiveSnapshotFrame message;
     private bool clearPending = true, pending, disposed;
-    private long generation, revisionBase;
+    private long generation, revisionBase, policyRevision;
     private long? lastStarted;
     private double lastAnalysisMs;
 
@@ -121,6 +122,18 @@ public sealed class LiveSnapshotPublisher : IDisposable
             newStream ? 0 : message.Sequence + 1, generation, 0, null);
     }
 
+    internal void Recalculate(ResourceWeights? previous, ResourceWeights? next)
+    {
+        lock (gate)
+        {
+            policyRevision++;
+            if (!session.ChangePolicy(previous, next)) return;
+            pending = true;
+            lastStarted = null;
+            changed.Writer.TryWrite(true);
+        }
+    }
+
     public void RequestCurrent()
     {
         lock (gate)
@@ -162,13 +175,14 @@ public sealed class LiveSnapshotPublisher : IDisposable
                 delay = lastStarted is { } started ? minimumInterval - time.GetElapsedTime(started) : TimeSpan.Zero;
             }
             if (delay > TimeSpan.Zero) await Task.Delay(delay, time, linked.Token).ConfigureAwait(false);
-            long startedAt;
+            long startedAt, capturedPolicy;
             lock (gate)
             {
                 linked.Token.ThrowIfCancellationRequested();
                 if (clearPending) { clearPending = false; return Copy(message); }
                 pending = false;
                 capturedGeneration = generation;
+                capturedPolicy = policyRevision;
                 lastStarted = startedAt = time.GetTimestamp();
             }
             var result = await session.SnapshotAsync(cancellationToken: linked.Token).ConfigureAwait(false);
@@ -177,7 +191,7 @@ public sealed class LiveSnapshotPublisher : IDisposable
             lock (gate)
             {
                 linked.Token.ThrowIfCancellationRequested();
-                if (capturedGeneration != generation) return null;
+                if (capturedGeneration != generation || capturedPolicy != policyRevision) return null;
                 lastAnalysisMs = time.GetElapsedTime(startedAt).TotalMilliseconds;
                 source = Math.Max(source - revisionBase, 0);
                 if ((snapshot is null && message.Snapshot is null)

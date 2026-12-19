@@ -11,9 +11,9 @@ public sealed record DamageShareResult(IReadOnlyList<ReportHitInput> Hits, IRead
     IReadOnlyDictionary<string, double> Totals, EvidenceObject InkSummary);
 
 /// <summary>Ordered report allocation. Incremental cache ownership is supplied by the live report layer separately.</summary>
-public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionary<string, EvidenceObject> roots)
+public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionary<string, EvidenceObject> roots, bool resourceAttribution = false)
 {
-    public static DamageShareLedger Load(ResourceFiles files) => new(HitAllocator.Load(files), new BuffRootCatalog(files).Roots);
+    public static DamageShareLedger Load(ResourceFiles files, bool resourceAttribution = false) => new(HitAllocator.Load(files), new BuffRootCatalog(files).Roots, resourceAttribution);
     private static string Text(EvidenceValue value) => CatalogValues.Text(CatalogValues.Or(value, new EvidenceText("")));
     public DamageShareResult Compute(IReadOnlyList<ReportHitInput> source, IReadOnlyList<EvidenceObject> windows,
         IReadOnlyList<EvidenceObject>? records = null, string? traceText = null, LiveAllocationCache? cache = null,
@@ -76,7 +76,7 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
                 var targets = new[] { Text(input.Evidence.Get("character_key")), Text(input.Evidence.Get("target_enemy_key")) }.Distinct(StringComparer.Ordinal);
                 var byTarget = targets.ToDictionary(target => target, target => conditions!.At(target, stamp), StringComparer.Ordinal);
                 var allocation = allocator.Allocate(new(input, currentWindows, records, byTarget, byUid, byActor, WindowIndices: windowIndex!.At(stamp))
-                    { WindowResetIndices = resetWindows, OwnsWindowBuffer = true, ConsumesHit = ownsHits && cache is null });
+                    { TrackResources = resourceAttribution, WindowResetIndices = resetWindows, OwnsWindowBuffer = true, ConsumesHit = ownsHits && cache is null });
                 hit = allocation.Hit; currentWindows = allocation.Windows;
                 // Cache hits and recorded ink bypass evaluation and leave the previous dirty set intact.
                 resetWindows = allocation.EvaluatedWindowIndices ?? resetWindows;

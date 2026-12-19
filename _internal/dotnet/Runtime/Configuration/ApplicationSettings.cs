@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Runtime.Capture;
 
 namespace EndfieldLogs.Runtime.Configuration;
@@ -31,11 +32,14 @@ public sealed record ServiceSettings
     public required string DebugDirectory { get; init; }
     public required string RsaKeyPath { get; init; }
     public required string NameIndexPath { get; init; }
+    public bool ResourceAttribution { get; init; }
+    public ResourceWeights ResourceWeights { get; init; } = new();
     public bool MergeMultiPhaseEnemyBattles { get; init; }
 
     public GameCaptureOptions ToCaptureOptions() => new(GameExecutable, NativeGameDirectory, RsaKeyPath,
         LogDirectory, NpcapDevice, MergeMultiPhaseEnemyBattles, DebugDirectory: DebugEnabled ? DebugDirectory : null,
-        WebSocketPort: WebSocketPort, BrowserToken: BrowserToken, NameIndexPath: NameIndexPath, TraceFormat: TraceFormat);
+        WebSocketPort: WebSocketPort, BrowserToken: BrowserToken, NameIndexPath: NameIndexPath, TraceFormat: TraceFormat, ResourceAttribution: ResourceAttribution,
+        ResourceWeights: ResourceWeights);
 
     public static ServiceSettings Default(SettingsContext context) => new()
     {

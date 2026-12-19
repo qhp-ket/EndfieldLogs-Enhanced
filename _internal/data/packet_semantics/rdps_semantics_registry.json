@@ -1053,6 +1053,54 @@
       "allowed_bb_keys": ["rate", "duration", "child_buff_id"],
       "effects": [{"zone": "amp", "element": "pulse", "bb_key": "rate"}]
     },
+    "buff_common_affixes_enhance_physical": {
+      "cn_name": "米米诺·守备区物理增幅",
+      "numeric_ids": [
+        "1085"
+      ],
+      "source": "AKEData 1.7.2@12641590-7",
+      "guard": {
+        "source_character_key": "chr_0039_mimino",
+        "target_kind": "character"
+      },
+      "value_source": "runtime_packet",
+      "allowed_bb_keys": [
+        "rate",
+        "duration",
+        "child_buff_id"
+      ],
+      "effects": [
+        {
+          "zone": "amp",
+          "element": "physical",
+          "bb_key": "rate"
+        }
+      ]
+    },
+    "buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid": {
+      "cn_name": "米米诺·直接瞄准射击物理脆弱",
+      "numeric_ids": [
+        "5715"
+      ],
+      "source": "AKEData 1.7.2@12641590-7",
+      "guard": {
+        "source_character_key": "chr_0039_mimino",
+        "target_kind": "enemy"
+      },
+      "value_source": "runtime_packet",
+      "allowed_bb_keys": [
+        "rate",
+        "duration",
+        "child_buff_id"
+      ],
+      "effects": [
+        {
+          "zone": "fragile",
+          "element": "physical",
+          "bb_key": "rate"
+        }
+      ]
+    },
     "buff_common_affixes_enhance_natural": {
       "cn_name": "梨诺姿态自然增幅",
       "numeric_ids": [],

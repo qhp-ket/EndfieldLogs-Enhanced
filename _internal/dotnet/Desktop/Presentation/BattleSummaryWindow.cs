@@ -27,8 +27,13 @@ internal sealed class BattleSummaryWindow : Window
         Ui.Column(Participants, "DPS", nameof(ParticipantRow.Dps), true, "N2");
         Ui.Column(Participants, "rDPS", nameof(ParticipantRow.RDps), true, "N2");
         Ui.Column(Participants, "暴击率", nameof(ParticipantRow.CritRate), true, "P2");
+        Ui.Column(Participants, "消耗（格）", nameof(ParticipantRow.Spent), true, "N2");
+        Ui.Column(Participants, "恢复（格）", nameof(ParticipantRow.Recovered), true, "N2");
+        Ui.Column(Participants, "返还（格）", nameof(ParticipantRow.Refunded), true, "N2");
+        Ui.Column(Participants, "净消耗（格）", nameof(ParticipantRow.Net), true, "N2");
+        Ui.Column(Participants, "重击／处决（格）", nameof(ParticipantRow.HeavyExecution), true, "N2");
         Style row = new(typeof(DataGridRow)); row.Setters.Add(new Setter(ToolTipProperty, new Binding(nameof(ParticipantRow.Full)))); Participants.RowStyle = row;
-        Participants.ToolTip = "直接展示核心报告中的角色统计；缺失字段显示未知。";
+        Participants.ToolTip = "重击／处决回能单独统计，不抵扣净消耗。缺失字段显示未知。";
         Participants.ItemsSource = BattleSummaryView.Rows(snapshot);
         var quality = snapshot.Get("snapshot_quality") as EvidenceObject ?? snapshot.Get("quality_summary") as EvidenceObject ?? EvidenceView.Empty();
         var text = PythonSortedJson.Serialize(quality);

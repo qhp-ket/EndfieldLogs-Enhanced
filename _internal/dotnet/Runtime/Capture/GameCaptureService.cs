@@ -1,6 +1,7 @@
 using System.Runtime.ExceptionServices;
 using EndfieldLogs.Capture;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Models;
 using EndfieldLogs.Native.Capture;
@@ -13,7 +14,8 @@ namespace EndfieldLogs.Runtime.Capture;
 public sealed record GameCaptureOptions(string GameExecutable, string NativeGameDirectory, string RsaKeyPath,
     string? LogDirectory = null, string NpcapDevice = "auto", bool MergeMultiPhaseEnemyBattles = false,
     bool RotationClockTrace = true, string? DebugDirectory = null, int? WebSocketPort = 29325, string BrowserToken = "",
-    string? NameIndexPath = null, string TraceFormat = "jsonl", bool RecordingOnStart = true);
+    string? NameIndexPath = null, string TraceFormat = "jsonl", bool RecordingOnStart = true, bool ResourceAttribution = false,
+    ResourceWeights? ResourceWeights = null);
 
 /// <summary>Native capture/crypto → ordered business → shared trace → demand-driven live publications.</summary>
 public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptions options,
@@ -23,6 +25,17 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
     private TraceRecording? activeRecording;
     private CaptureArtifacts? activeArtifacts;
     private LiveAnalysisStreams? activeStreams;
+    private ResourceWeights? profile = options.ResourceAttribution ? options.ResourceWeights ?? new() : null;
+
+    internal void SetResourceAttribution(ResourceWeights? next)
+    {
+        lock (gate)
+        {
+            profile = next;
+            activeStreams?.SetResourceAttribution(next);
+        }
+    }
+
     private LoopbackWebSocketServer? activeSocket;
     private CaptureRuntime? activeRuntime;
     private CaptureRuntimeSnapshot? status;
@@ -75,7 +88,7 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         var header = options.TraceFormat == "jsonl" ? TraceRecording.CreateHeader(resources) : null;
         var zone = header is null ? TimeZoneInfo.Local : TimeZoneInfo.CreateCustomTimeZone(header.TimeZoneId,
             TimeSpan.FromMinutes(header.TimeZoneOffsetMinutes), header.TimeZoneId, header.TimeZoneId);
-        using var analysis = LiveAnalysisStreams.Create(resources, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.Now, zone).DateTime), zone);
+        using var analysis = LiveAnalysisStreams.Create(resources, DateOnly.FromDateTime(TimeZoneInfo.ConvertTime(DateTimeOffset.Now, zone).DateTime), zone, options.ResourceAttribution, options.ResourceWeights);
         using var subscription = deliver is null ? null : analysis.Subscribe();
         CaptureArtifacts? destination = null;
         using var recording = header is null ? new TraceRecording(line => { destination?.WriteTraceLine(line); analysis.FeedLine(line); }, null, identities)
@@ -99,7 +112,11 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         long nextDiagnostic = 0;
         bool? lastRecording = null;
         string? shutdownStatusPath = null;
-        lock (gate) { activeRecording = recording; activeArtifacts = artifacts; activeStreams = analysis; activeSocket = sockets; }
+        lock (gate)
+        {
+            analysis.SetResourceAttribution(profile);
+            activeRecording = recording; activeArtifacts = artifacts; activeStreams = analysis; activeSocket = sockets;
+        }
         try
         {
             var names = ReadNames(); var dungeons = ReadMap(resources.ReadRelative("jsondata/Dungeon.json"));

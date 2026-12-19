@@ -16,6 +16,22 @@ internal static class SettingsSpecs
             var path = Path.Combine(root, "settings.json");
             SettingsCodec formatCodec = new(new(root));
             var defaults = formatCodec.Decode(Object("{}"));
+            var experiment = formatCodec.Decode(formatCodec.Encode(defaults with
+                { Service = defaults.Service with { ResourceAttribution = true } }));
+            check(!defaults.Service.ResourceAttribution && experiment.Service.ToCaptureOptions().ResourceAttribution
+                && !formatCodec.Decode(Object("""{"service":{"resource_attribution":"false"}}""")).Service.ResourceAttribution,
+                "Resource attribution is opt-in and persists through capture settings");
+            check(defaults.Service.ResourceWeights is { IncludeReactionTrigger: true, IncludeSkillConverter: true },
+                "Both downstream resource weights default on for existing profiles");
+            foreach (bool reaction in new[]{false,true})
+            foreach (bool skill in new[]{false,true})
+            {
+                var service = defaults.Service with { ResourceWeights = new(reaction,skill) };
+                var storedService = formatCodec.Decode(formatCodec.Encode(defaults with { Service = service })).Service;
+                check(!storedService.ResourceAttribution && storedService.ResourceWeights == service.ResourceWeights &&
+                    storedService.ToCaptureOptions().ResourceWeights == service.ResourceWeights,
+                    "Resource details survive save and capture independently of the master switch");
+            }
             var battleFont = formatCodec.Decode(formatCodec.Encode(defaults with { BattleFontPercent = 150 }));
             check(defaults.BattleFontPercent == 115 && battleFont.BattleFontPercent == 150 && battleFont.FontPercent == defaults.FontPercent,
                 "Battle font persists independently of the main interface font");

@@ -38,6 +38,7 @@ internal static class LiveEventSessionSpecs
         ConcurrentAndReset(check);
         FailureAndCancellation(check);
         PublicationAndDemand(check);
+        ResourceRefresh(check);
         SharedEventOwnership(check);
         Production(check);
     }
@@ -214,6 +215,72 @@ internal static class LiveEventSessionSpecs
         full.Dispose(); streams.FeedEvent(Damage(2, Start + 100)); Complete(streams.FlushPendingAsync()); compact.TryRead(out compactResult);
         check(Count(compactResult?.Snapshot) == 2 && compactCalls == 2 && fullCalls == 1,
             "Removing full-report demand stops that calculation while the compact event stream advances");
+    }
+
+    private static void ResourceRefresh(Action<bool, string> check)
+    {
+        using ManualResetEventSlim entered = new(), release = new();
+        using var streams = new LiveAnalysisStreams((compact, read) => Session(() =>
+        {
+            var mode = read();
+            return (batch, _, _, _) =>
+            {
+                if (mode is { IncludeReactionTrigger: false }) { entered.Set(); Wait(release); }
+                return Value(batch.Events.Count + (mode == null ? 0 : mode.IncludeSkillConverter ? 10 : 20));
+            };
+        }, new(Summary: compact)), null, TimeSpan.Zero, TimeSpan.Zero);
+        using var sub = streams.Subscribe();
+        sub.TryRead(out _);
+        Complete(streams.FlushPendingAsync());
+        streams.FeedEvents([Timer(1, Start, "start"), Damage(2, Start+200), Timer(3, Start+300, "end")]);
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var before);
+        streams.SetResourceAttribution(new());
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var enabled);
+        check(Count(before?.Snapshot)==3 && Count(enabled?.Snapshot)==13 && before!.StreamId==enabled!.StreamId
+            && before.Sequence+1==enabled.Sequence && streams.State().ClosedByOfficialTimerEnd,
+            "An idle overlay replays the closed battle immediately without a reset or another hit");
+        streams.SetResourceAttribution(new(true,false));
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var adjusted);
+        check(Count(adjusted?.Snapshot)==23 && streams.State(false).Calculations==0,
+            "Weight changes retain evidence while unsubscribed full analysis remains idle");
+        var calls = streams.State().Calculations;
+        streams.SetResourceAttribution(new(false,false));
+        var oldWork = streams.FlushPendingAsync();
+        Wait(entered);
+        streams.SetResourceAttribution(null);
+        release.Set();
+        Complete(oldWork);
+        check(!sub.TryRead(out _), "A superseded attribution result is never published");
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var disabled);
+        check(Count(disabled?.Snapshot)==3 && streams.State().HitCount==1,
+            "Turning off the experiment restores the original result with no duplicate input");
+        streams.SetResourceAttribution(null);
+        Complete(streams.FlushPendingAsync());
+        check(!sub.TryRead(out _), "Unchanged settings never restart the calculator");
+        streams.SetResourceAttribution(new());
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var restored);
+        check(Count(restored?.Snapshot) == 13 && restored!.Sequence > disabled!.Sequence
+            && streams.State().Calculations == calls + 1 && streams.State(false).Calculations == 0,
+            "Returning to either completed policy publishes a fresh sequence without replay or full calculation");
+        streams.FeedEvent(Event(4, Start + 500, "battle_result", "{}"));
+        streams.SetResourceAttribution(null);
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var changed);
+        check(Count(changed?.Snapshot) == 4 && streams.State().Calculations == calls + 2,
+            "New evidence invalidates every cached policy even when a toggle precedes publication");
+        streams.Reset();
+        Complete(streams.FlushPendingAsync()); sub.TryRead(out _);
+        streams.FeedEvent(Damage(1, Start + 1000));
+        streams.SetResourceAttribution(new());
+        Complete(streams.FlushPendingAsync());
+        sub.TryRead(out var fresh);
+        check(Count(fresh?.Snapshot) == 11 && streams.State().Calculations == calls + 3,
+            "Reset cannot leak the previous battle into a new policy selection");
     }
 
     private static void SharedEventOwnership(Action<bool, string> check)

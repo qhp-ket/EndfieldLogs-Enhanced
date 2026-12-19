@@ -8,10 +8,11 @@ namespace EndfieldLogs.Desktop.Overlays;
 internal sealed class DamageOverlay : IOverlayModule
 {
     private sealed record Column(string Key, string Label, string Field);
-    private sealed record Row(EvidenceObject Player, string Name, string Crit, string[] Cells, string[] Tips);
+    private sealed record Row(EvidenceObject Player, string Name, string Crit, string[] Cells, string[] Tips, EnergyStrip? Energy);
     private sealed record LayoutData(OverlayPalette Palette, EvidenceObject Battle, Row[] Rows, Column[] Columns,
         double[] Widths, double NameWidth, double RowHeight, double Avatar, double Header, double Heading, double Footer, string Metric, string Status,
-        string[] HeaderValues, double[] HeaderLabelHeights, double Maximum);
+        string[] HeaderValues, double[] HeaderLabelHeights, double Maximum,
+        double EnergyHeight, double EnergyWidth, double MaxSpent);
     private static readonly string[] headerLabels = ["总伤害", "DPS", "战斗时间"], industrialHeaderLabels = ["团队 DMG", "团队 DPS", "战斗时间"];
     private static readonly Column[] columns = [new("damage", "DMG", "total_damage"), new("damage_rate", "DMG rate", "total_damage"),
         new("rdamage", "rDMG", "total_rd"), new("rdamage_rate", "rDMG rate", "total_rd")];
@@ -52,14 +53,19 @@ internal sealed class DamageOverlay : IOverlayModule
             }).ToArray();
             var crit = OverlayDrawing.Number(player.Get("crit_rate"));
             return new Row(player, name, "CRIT " + (crit is null ? "—" : (crit * 100)?.ToString("N1") + "%"), values,
-                shown.Select(c => c.Label + "：" + OverlayDrawing.Format(player.Get(c.Field), 2)).ToArray());
+                shown.Select(c => c.Label + "：" + OverlayDrawing.Format(player.Get(c.Field), 2)).ToArray(), EnergyStrip.Create(player, metric));
         }).ToArray();
+        var energy = rows.Select(row => row.Energy).OfType<EnergyStrip>().ToArray();
+        var energyHeight = energy.Length == 0 ? 0 : OverlayDrawing.Measure("净技力", palette, dpi, 11).Height + 3;
+        var energyWidth = energy.Select(item => OverlayDrawing.Measure(item.Label, palette, dpi, 11).Width + 4).DefaultIfEmpty().Max();
+        var maxSpent = energy.Select(item => item.Totals.Spent).DefaultIfEmpty().Max();
+        rowHeight += energyHeight;
         var nameWidth = Math.Min(420, Math.Max(130, rows.Select(row => OverlayDrawing.Measure(row.Name, palette, dpi, industrial ? 15 : 13, industrial).Width + avatar + 22).DefaultIfEmpty(130).Max()));
         var widths = shown.Select((column, i) => Math.Max(80, Math.Max(OverlayDrawing.Measure(column.Label, palette, dpi).Width + 20,
             rows.Select(row => OverlayDrawing.Measure(row.Cells[i], palette, dpi, industrial ? 19 : 13, industrial, mono: industrial).Width + 20).DefaultIfEmpty(0).Max()))).ToArray();
         var headerValues = new[] { OverlayDrawing.Format(battle.Get("total_damage")), OverlayDrawing.Format(battle.Get("total_dps"), 1), OverlayDrawing.Clock(battle.Get("duration_ms")) };
         var headerCell = Math.Max(headerValues.Select(value => OverlayDrawing.Measure(value, palette, dpi, industrial ? 30 : 20, true).Width).Max(), normal.Width + 32) + 16;
-        var naturalWidth = Math.Max(320, Math.Max(nameWidth + widths.Sum() + 24, headerCell * 3 + 48));
+        var naturalWidth = Math.Max(Math.Max(320, energyWidth + 150), Math.Max(nameWidth + widths.Sum() + 24, headerCell * 3 + 48));
         var header = Math.Max(industrial ? 60 : 68, normal.Height + OverlayDrawing.Measure("100", palette, dpi, industrial ? 30 : 20, true).Height + 20);
         var heading = normal.Height + 12; var footer = secondary.Height + (industrial ? 10 : 18);
         var height = header + heading + Math.Max(rowHeight * rows.Length, rowHeight) + footer;
@@ -75,13 +81,17 @@ internal sealed class DamageOverlay : IOverlayModule
             $"总伤害 {OverlayDrawing.Format(battle.Get("total_damage"), 2)}\nDPS {OverlayDrawing.Format(battle.Get("total_dps"), 2)}\n时长 {OverlayDrawing.Clock(battle.Get("duration_ms"))}")];
         for (var index = 0; index < rows.Length; index++)
         {
-            var y = header + heading + index * rowHeight; hits.Add(new(new(12, y, nameWidth, rowHeight), rows[index].Name + "\n" + rows[index].Crit));
-            var x = nameWidth + 12; for (var column = 0; column < widths.Length; column++) { hits.Add(new(new(x, y, widths[column], rowHeight), rows[index].Tips[column])); x += widths[column]; }
+            var y = header + heading + index * rowHeight;
+            var mainHeight = rowHeight - energyHeight;
+            var hitHeight = energyHeight > 0 ? mainHeight - 3 : mainHeight;
+            if (rows[index].Energy is { } strip) hits.Add(new(new(8, y + mainHeight - 3, naturalWidth - 16, energyHeight), strip.Tip));
+            hits.Add(new(new(12, y, nameWidth, hitHeight), rows[index].Name + "\n" + rows[index].Crit));
+            var x = nameWidth + 12; for (var column = 0; column < widths.Length; column++) { hits.Add(new(new(x, y, widths[column], hitHeight), rows[index].Tips[column])); x += widths[column]; }
         }
         var labelHeights = (industrial ? industrialHeaderLabels : headerLabels).Select(label => OverlayDrawing.Measure(label, palette, dpi).Height + 8).ToArray();
         var maximum = rows.Select(row => OverlayDrawing.Number(row.Player.Get(metric)) ?? 0).DefaultIfEmpty(0).Max();
         return new(new(naturalWidth, height), hits, new LayoutData(palette, battle, rows, shown, widths, nameWidth, rowHeight, avatar, header, heading, footer, metric, status,
-            headerValues, labelHeights, maximum));
+            headerValues, labelHeights, maximum, energyHeight, energyWidth, maxSpent));
     }
     public void Draw(OverlayDrawContext context, Rect area, OverlayLayout layout, double dpi, AvatarCache avatars, double pixelScale)
     {
@@ -106,17 +116,20 @@ internal sealed class DamageOverlay : IOverlayModule
             if (industrial) context.DrawRectangle(OverlayDrawing.Brush("#d2ffffff"), OverlayDrawing.Pen(OverlayDrawing.Brush("#bba4ad"), .7), new(8, y, area.Width - 16, data.RowHeight - 3));
             var ratio = data.Maximum > 0 ? Math.Clamp((OverlayDrawing.Number(row.Player.Get(data.Metric)) ?? 0) / data.Maximum, 0, 1) : 0;
             context.DrawRectangle(OverlayDrawing.Alpha(palette["accent"], data.Metric == "total_damage" ? .14 : .22), null, new(8, y, (area.Width - 16) * ratio, data.RowHeight - 3));
+            var mainHeight = data.RowHeight - data.EnergyHeight;
+            row.Energy?.Draw(context, new(12, y + mainHeight - 3, area.Width - 32, data.EnergyHeight),
+                data.MaxSpent, data.EnergyWidth, palette, dpi);
             left = 12;
             if (data.Avatar > 0)
             {
-                OverlayDrawing.Portrait(context, avatars, EvidenceView.Text(row.Player.Get("character_key")), new(left, y + (data.RowHeight - data.Avatar) / 2, data.Avatar, data.Avatar), false, palette["muted"], "", palette, dpi);
+                OverlayDrawing.Portrait(context, avatars, EvidenceView.Text(row.Player.Get("character_key")), new(left, y + (mainHeight - data.Avatar) / 2, data.Avatar, data.Avatar), false, palette["muted"], "", palette, dpi);
                 left += data.Avatar + 8;
             }
-            OverlayDrawing.Write(context, row.Name, new(left, y + 3, Math.Max(1, data.NameWidth - (left - 12) - 8), data.RowHeight / 2), palette, dpi, industrial ? 15 : 13, bold: industrial);
-            OverlayDrawing.Write(context, row.Crit, new(left, y + data.RowHeight / 2, Math.Max(1, data.NameWidth - (left - 12) - 8), data.RowHeight / 2 - 3), palette, dpi, industrial ? 10 : 13, palette["muted"]);
+            OverlayDrawing.Write(context, row.Name, new(left, y + 3, Math.Max(1, data.NameWidth - (left - 12) - 8), mainHeight / 2), palette, dpi, industrial ? 15 : 13, bold: industrial);
+            OverlayDrawing.Write(context, row.Crit, new(left, y + mainHeight / 2, Math.Max(1, data.NameWidth - (left - 12) - 8), mainHeight / 2 - 3), palette, dpi, industrial ? 10 : 13, palette["muted"]);
             left = data.NameWidth + 12;
             for (var j = 0; j < row.Cells.Length; j++)
-            { OverlayDrawing.Write(context, row.Cells[j], new(left, y, data.Widths[j] - 8, data.RowHeight), palette, dpi, industrial ? 19 : 13, bold: industrial, align: TextAlignment.Right, mono: industrial); left += data.Widths[j]; }
+            { OverlayDrawing.Write(context, row.Cells[j], new(left, y, data.Widths[j] - 8, mainHeight), palette, dpi, industrial ? 19 : 13, bold: industrial, align: TextAlignment.Right, mono: industrial); left += data.Widths[j]; }
         }
         if (data.Rows.Length == 0) OverlayDrawing.Write(context, "等待战斗数据", new(12, data.Header + data.Heading, area.Width - 24, data.RowHeight), palette, dpi, brush: palette["muted"]);
         context.DrawEllipse(OverlayDrawing.Brush(recording ? "#e34b55" : "#92969e"), null, new Point(15.5, area.Height - data.Footer / 2), 3.5, 3.5);

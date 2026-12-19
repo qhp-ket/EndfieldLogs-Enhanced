@@ -27,12 +27,22 @@ public sealed class HitAllocator(AllocationContextBuilder context, EffectStackPo
         baselines.CheckRemaining(state);
         AllocationMultipliers.Compute(state);
         var shares = LogMarginalAllocation.Allocate(state);
+        if (input.TrackResources && state.Attacker == Resources.ResourceRules.Minghe && state.Element == "pulse"
+            && PacketAllocationEvidence.Bucket("dmg_inc", state.Hit.Get("dpd_raw") as EvidenceObject) is double zone)
+        {
+            var own = zone - state.ExternalSums.GetValueOrDefault("dmg_inc");
+            if (double.IsFinite(own) && own > 1)
+                ((Dictionary<string,EvidenceValue>)state.Hit.Fields)["_resource_damage_factor"] = new EvidenceReal(own);
+        }
+        if (state.ResourceEffects != null) Resources.ResourceAllocation.RecordEffects(state);
         return new(state.Hit, state.Windows, explanation.Project(state, shares))
         {
             EvaluatedWindowIndices = state.RequiresFullWindowReset
                 ? Enumerable.Range(0, state.Windows.Count).ToArray() : state.WindowIndices,
         };
     }
+
+    internal IReadOnlyList<EvidenceObject> AdjustedRows(EvidenceObject shares) => explanation.RecordedContributionRows(shares);
 
     private HitAllocationResult ProjectRecordedInk(AllocationEvidenceInput input)
     {
@@ -62,15 +72,12 @@ public sealed class HitAllocator(AllocationContextBuilder context, EffectStackPo
 
     public static HitAllocator Load(ResourceFiles files)
     {
-        var roots = new BuffRootCatalog(files);
-        SkillResourceCatalog skills = new(files);
-        DisplayNameCatalog names = new(files, new(files), skills.CreateIdentityCatalog());
-        var packets = PacketBuffCatalog.Load(files, skills);
-        EffectApproval approval = new(EffectApprovalCatalog.Load(files), roots.Roots, skills.Buffs, skills.Skills);
-        SemanticEffectCatalog semantics = new(roots.Roots, DamageZoneCatalog.Load(files), approval);
-        BuffLabelCatalog labels = new(semantics, BuffDisplayClassification.Load(files, packets), new(packets, EnhancedChildEffectCatalog.Load(files)));
+        EffectAnalysisCatalog catalog = new(files);
+        DisplayNameCatalog names = new(files, new(files), catalog.Skills.CreateIdentityCatalog());
+        var labels = catalog.Labels(catalog.Display());
         AllocationDebug debug = new(names.Character);
-        return new(new(new AttackDependenceClassifier(new SkillDamageUnits(skills, roots))), EffectStackPolicy.Load(files, roots.Roots),
-            new(roots), new(debug), new(debug), new(debug, labels.Collect));
+        var units = new SkillDamageUnits(catalog.Skills, catalog.Official);
+        return new(new(new AttackDependenceClassifier(units)), EffectStackPolicy.Load(files, catalog.Roots),
+            new(catalog.Official), new(debug), new(debug), new(debug, labels.Collect));
     }
 }

@@ -97,7 +97,9 @@ public sealed class HitObservationState(SkillIdentityCatalog identities,
         if (action is BigInteger a && unitIndex is BigInteger i && units.TryGetValue(a, out var candidates))
         {
             var exact = candidates.Where(unit => unit.Index is EvidenceInteger index && index.Value == i && unit.Attribute == "hp").ToArray();
-            if (exact.Length == 1) staticUnit = exact[0] with { Calculation = exact[0].Calculation is { } calc ? SkillDamageUnits.CopyObject(calc) : null };
+            if (exact.Length == 1 && exact[0].RequiredCharacter is { } required && required != character)
+                element = null;
+            else if (exact.Length == 1) staticUnit = exact[0] with { Calculation = exact[0].Calculation is { } calc ? SkillDamageUnits.CopyObject(calc) : null };
         }
         var criticalFlag = observation.Critical;
         var owner = ActorId(observation.PacketOwner);
