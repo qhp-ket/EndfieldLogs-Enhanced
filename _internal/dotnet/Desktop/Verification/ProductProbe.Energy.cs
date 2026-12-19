@@ -21,10 +21,11 @@ internal static partial class ProductProbe
                 "energy":{"spent":100,"refunded":0,"recovered":150}},
                {"character_key":"chr_0005_chen","character_name":"陈千语","total_damage":50000,"total_rd":65000,"crit_rate":0.28,
                 "energy":{"spent":100,"refunded":0,"recovered":100}}],
-             "atb_events":[{"ts_ms_from_start":0,"value":200,"recovery_speed":8},{"ts_ms_from_start":3000,"value":150,"recovery_speed":8}],
+             "atb_events":[{"ts_ms_from_start":0,"value":200,"recovery_speed":8},{"ts_ms_from_start":3000,"line_no":8,"value":174,"recovery_speed":8},
+                {"ts_ms_from_start":3000,"line_no":9,"value":209,"recovery_speed":8}],
              "energy_events":[{"ts_ms_from_start":1000,"kind":"spent","character_key":"chr_0031_mifu","amount":100},
-                {"ts_ms_from_start":3000,"kind":"refunded","character_key":"chr_0031_mifu","amount":50},
-                {"ts_ms_from_start":3000,"kind":"recovered","character_key":"chr_0029_pograni","amount":35},
+                {"ts_ms_from_start":3000,"line_no":8,"kind":"refunded","character_key":"chr_0031_mifu","amount":50},
+                {"ts_ms_from_start":3000,"line_no":9,"kind":"recovered","character_key":"chr_0029_pograni","amount":35},
                 {"ts_ms_from_start":5000,"kind":"heavy_execution","character_key":"chr_0031_mifu","amount":50},
                 {"ts_ms_from_start":6000,"kind":"spent","character_key":"chr_0005_chen","amount":100}]}}
             """);
@@ -59,6 +60,24 @@ internal static partial class ProductProbe
             Save(drawing, layout.Size, "energy-" + mode);
         }
 
+        var (series, changes) = EnergyCurve.Build(snapshot, null);
+        check("energy_segments_connect_at_both_ends", changes.GroupBy(c => c.Time).All(group =>
+            series.Segments.Single(segment => segment.End == group.Key).EndValue == group.First().Before &&
+            series.Segments.Single(segment => segment.Start == group.Key).StartValue == group.Last().After));
+        check("energy_exact_signed_steps", changes.Select(c => c.After - c.Before).SequenceEqual(new double?[] { -100, 50, 35, 50, -100 })
+            && changes[1].Before == 124 && changes[1].After == changes[2].Before && changes[2].After == 209);
+        var (costSeries, costs) = EnergyCurve.Build(Parse("""
+            {"battle":{"duration_ms":3000},
+             "atb_events":[{"ts_ms_from_start":0,"value":150,"recovery_speed":8}],
+             "casts":[{"ts_ms_from_start":1000,"skill_key":"test_normal_skill"}],
+             "energy_events":[{"ts_ms_from_start":1000,"kind":"spent","amount":50}]}
+            """), Parse("""{"skills":{"test_normal_skill":{"cost":50}}}"""));
+        check("energy_half_bar_deducted_once", costs.Single().Before == 158 && costs.Single().After == 108 &&
+            costSeries.Segments.Single(s => s.Start == 1000).EndValue == 108 &&
+            costSeries.Segments.Last().EndValue == 120);
+        check("energy_no_invented_balance", EnergyCurve.Build(Parse("""
+            {"energy_events":[{"ts_ms_from_start":100,"kind":"spent","amount":100}]}
+            """), null).Changes.Single().Before == null);
         BattleTimeline timeline = new(snapshot);
         timeline.Configure("", false, 1, 1, false); timeline.FitToWindow(1000);
         timeline.SetViewport(0, 0, 1000, 600); timeline.ApplyPresentation(avatars, 100, false, 100, true);
@@ -66,6 +85,10 @@ internal static partial class ProductProbe
         timeline.Arrange(new Rect(new Point(), timeline.DesiredSize)); timeline.UpdateLayout();
         Save(timeline, timeline.RenderSize, "energy-axis");
         var areaPlot = timeline.EnergyArea;
+        check("energy_track_height", areaPlot.Height == 160);
+        timeline.ApplyPresentation(avatars, 100, false, 100, false);
+        timeline.UpdateLayout();
+        Save(timeline, timeline.RenderSize, "energy-axis-light");
         var strike = timeline.ObservationTooltip(new Point(areaPlot.X + areaPlot.Width * .5, areaPlot.Y + 30));
         check("heavy_execution_timeline", strike.Contains("重击／处决") && strike.Contains("弭弗"));
         var hover = timeline.ObservationTooltip(new Point(areaPlot.X + areaPlot.Width * .3 + 4, areaPlot.Y + 30));

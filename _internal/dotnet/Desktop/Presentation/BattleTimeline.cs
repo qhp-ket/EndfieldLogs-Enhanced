@@ -82,8 +82,9 @@ internal sealed partial class BattleTimeline : FrameworkElement
         this.snapshot = snapshot; names = EvidenceView.Rows(snapshot.Get("participants")).ToDictionary(row => EvidenceView.Text(row.Get("character_key")), row => EvidenceView.Text(row.Get("character_name")), StringComparer.Ordinal);
         ownerOrder = names.Keys.Select((owner, index) => (owner, index)).ToDictionary(item => item.owner, item => item.index, StringComparer.Ordinal);
         Duration = Math.Max(1, EvidenceView.Number((snapshot.Get("battle") as EvidenceObject)?.Get("duration_ms")) ?? 1);
-        energyChanges = ReadEnergyChanges(snapshot);
-        Energy = EnergyObservations.Build(snapshot, energyRules); Control = EnergyObservations.Control(snapshot);
+        (Energy, energyChanges) = EnergyCurve.Build(snapshot, energyRules);
+        hasHeavyExecution = energyChanges.Any(c => c.Kind == "heavy_execution");
+        Control = EnergyObservations.Control(snapshot);
         Enemies = EnemyObservations.Build(snapshot);
         marks = BuildMarks(snapshot, names.Keys.ToHashSet(StringComparer.Ordinal), BuffDisplay.Names(resources), SkillFrameReference.Rules(resources)); ClipToBounds = true; Focusable = true;
         hoverTip.PlacementTarget = this; hoverTip.Content = hoverContent;

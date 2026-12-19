@@ -44,7 +44,7 @@ internal static class BattlePresentationCheck
         var avatars = new AvatarCache(root);
         foreach (var dark in new[] { false, true })
         {
-            BattleTimeline timeline = new(report, resources: files);
+            BattleTimeline timeline = new(report, EnergyObservations.Rules(files), files);
             timeline.Configure("", false, 1, 1, false); timeline.SetViewport(0, 0, 1200, 1000);
             timeline.ApplyPresentation(avatars, 115, true, 100, dark);
             Layout(timeline); var originalHeight = timeline.DesiredSize.Height;
@@ -78,6 +78,7 @@ internal static class BattlePresentationCheck
         var codec = new SettingsCodec(new(Path.Combine(folder, "profile"))); var defaults = codec.Decode(new(new Dictionary<string, EvidenceValue>()));
         BattleAnalysisWindow window = new(report, new SettingsStore(defaults, codec), resources: files);
         var sliders = Descendants<Slider>(window).ToArray(); var graph = sliders.Single(slider => slider.Maximum == 2.5);
+        Check("default_graph_scale_half_maximum", graph.Value == graph.Maximum / 2 && window.Plot.Height == 155 * graph.Value);
         graph.Value = 1.8;
         Check("graph_scale_also_resizes_curve", window.Plot.Height == 155 * 1.8);
         window.Close();

@@ -199,7 +199,7 @@ internal static partial class ProductProbe
                 observed.Timeline.Configure(owner, false, 1, 1, false); observed.UpdateLayout();
                 Check("buff_visibility_does_not_change_report", observed.Timeline.BuffChangeMarkers == 0 && observedBefore == PythonSortedJson.Serialize(new EvidenceObject(observedFields)));
                 observed.SetDetails(false); observed.Timeline.Configure(owner, true, 1, 1, false); observed.UpdateLayout();
-                Check("shared_energy_control_tracks_are_drawn", observed.Timeline.EnergyRows == 4 && !observed.Timeline.EnergyArea.IsEmpty
+                Check("shared_energy_control_tracks_are_drawn", observed.Timeline.EnergyRows == 6 && !observed.Timeline.EnergyArea.IsEmpty
                     && observed.Timeline.Control[0].Character.Length == 0 && observed.Timeline.Energy.Samples.Count == 2 && observed.Timeline.Energy.Capacity is null);
                 var energyRect = observed.Timeline.EnergyArea;
                 var unknownTip = observed.Timeline.ObservationTooltip(new(energyRect.Left + 1, energyRect.Top + 20));
@@ -216,7 +216,7 @@ internal static partial class ProductProbe
                 await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.ContextIdle);
                 var observedSamples = observed.Timeline.Energy.Samples;
                 observed.Timeline.Configure(owner, true, 2, 1.5, false); observed.UpdateLayout();
-                Check("role_filter_preserves_shared_energy", ReferenceEquals(observedSamples, observed.Timeline.Energy.Samples) && observed.Timeline.EnergyRows == 4);
+                Check("role_filter_preserves_shared_energy", ReferenceEquals(observedSamples, observed.Timeline.Energy.Samples) && observed.Timeline.EnergyRows == 6);
                 var ambiguous = observed.Timeline.Enemies.Tracks.Single(track => track.Key.Actor == "unbound");
                 Check("poise_multi_target_evidence_remains_unbound", ambiguous.Samples.Single().Ambiguous && observed.Timeline.PoiseAreas.Count == 3
                     && observed.Timeline.Enemies.Tracks.Single(track => track.Key.Actor == "2").Samples.Count == 0);

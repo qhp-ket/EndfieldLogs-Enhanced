@@ -16,7 +16,8 @@ internal sealed partial class BattleAnalysisWindow : Window
     private readonly TextBox overview = EvidenceBox(), raw = EvidenceBox();
     private readonly ComboBox character = new() { MinWidth = 120, Margin = new(4) };
     private readonly Slider timeZoom = new() { Minimum = 1, Maximum = 10, Value = 1, Width = 110, Margin = new(4) };
-    private readonly Slider graphScale = new() { Minimum = .75, Maximum = 2.5, Value = 1, Width = 100, Margin = new(4) };
+    private const double MaximumGraphScale = 2.5;
+    private readonly Slider graphScale = new() { Minimum = .75, Maximum = MaximumGraphScale, Value = MaximumGraphScale / 2, Width = 100, Margin = new(4) };
     private readonly CheckBox showBuffs = new() { Content = "BUFF", IsChecked = false, Margin = new(6) }, frames = new() { Content = "帧（30F/s）", Margin = new(6) };
     private readonly DamagePlot plot = new() { Height = 155 };
     private readonly ComboBox metric = new() { ItemsSource = new[] { "累计 rDMG", "累计 DMG", "rDPS", "DPS", "关闭曲线" }, SelectedIndex = 0, MinWidth = 105, Margin = new(4) };

@@ -32,7 +32,6 @@ internal sealed partial class BattleTimeline
     private static readonly Pen selectedInsetPen = Frozen(new Pen(Brushes.White, .8));
     private static readonly Pen buffPointPen = Frozen(new Pen(Brushes.AliceBlue, .8));
     private static readonly Pen damageHitPen = Frozen(new Pen(Brushes.IndianRed, 1.3));
-    private static readonly Pen estimatedEnergyPen = Frozen(new Pen(Brushes.SteelBlue, 1.8) { DashStyle = DashStyles.Dash });
     private static readonly Pen poisePen = Frozen(new Pen(Brushes.DarkGoldenrod, 1.9));
     private static readonly Pen poiseDividerPen = Frozen(new Pen(new SolidColorBrush(Color.FromArgb(50, 128, 128, 128)), 1));
     private static readonly Brush[] controlColors = [
