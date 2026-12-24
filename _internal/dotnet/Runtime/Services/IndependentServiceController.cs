@@ -26,6 +26,19 @@ public sealed class IndependentServiceController(IInputRecordingService input, V
     private long inputRevision;
     private string? session, trace, inputError;
     private bool recording;
+    public bool InputBusy => input.Running || InputTransitioning;
+    public async Task StopInputForUpdateAsync()
+    {
+        AssertOwner();
+        if (!InputBusy) return;
+        inputDesired = recording = false;
+        ++inputRevision;
+        await inputTask;
+        if (input is InputRecordingController recorder) await recorder.StopForUpdateAsync();
+        else await input.StopAsync();
+        if (input.Running || input.Status.Get("status") is EvidenceText { Value: "error" })
+            throw new IOException("输入记录未安全退出");
+    }
     public bool InputEnabled => settings.Current.InputRecordingEnabled || settings.Current.StartInputRecordingOnLaunch;
 
     public string GameExecutable => Path.Combine(settings.Current.Service.NativeGameDirectory, settings.Current.Service.GameExecutable);

@@ -46,7 +46,9 @@ internal static class ResourceAllocation
     internal static DamageShareResult Apply(DamageShareResult ordinary, IReadOnlyList<EvidenceObject> records, IReadOnlyList<EvidenceObject>? signals = null,
         ResourceWeights? weights = null)
     {
-        SpecialResources special = new();
+        var providerShare = (weights ?? ResourceWeights.Default).ProviderShare;
+        if (providerShare == 0) return ordinary;
+        SpecialResources special = new(weights);
         var targets = new Dictionary<string, ResourceProvenance>(StringComparer.Ordinal);
         var events = new List<(double Line, EvidenceObject Row, bool End)>();
         foreach (var row in records)
@@ -99,7 +101,11 @@ internal static class ResourceAllocation
                 foreach (var (owner, weight) in source.Shares())
                 {
                     if (owner == payer || !owner.StartsWith("chr_", StringComparison.Ordinal)) continue;
-                    var credit = amount * source.Fraction * .5 * weight;
+                    var credit = amount * source.Fraction * providerShare * weight;
+                    // At 0% the last provider can exhaust the payer's share to within one rounding error.
+                    var remaining = Number(shares, payer) + changes.GetValueOrDefault(payer);
+                    if (credit > remaining && credit - remaining <= amount * 1e-12) credit = remaining;
+                    if (credit <= 0) continue;
                     changes[owner] = changes.GetValueOrDefault(owner) + credit;
                     changes[payer] = changes.GetValueOrDefault(payer) - credit;
                     audit.Add(BuffEvidence.Object(("from", new EvidenceText(payer)), ("to", new EvidenceText(owner)),

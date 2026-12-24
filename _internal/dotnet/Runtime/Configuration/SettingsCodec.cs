@@ -81,7 +81,9 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
                 ResourceAttribution = service.Get("resource_attribution") is EvidenceBoolean { Value: true },
                 ResourceWeights = new(
                     IncludeReactionTrigger: service.Get("resource_reaction_trigger") is not EvidenceBoolean { Value: false },
-                    IncludeSkillConverter: service.Get("resource_skill_converter") is not EvidenceBoolean { Value: false }),
+                    IncludeSkillConverter: service.Get("resource_skill_converter") is not EvidenceBoolean { Value: false },
+                    IncludeMifuKaitian: service.Get("resource_mifu_kaitian") is not EvidenceBoolean { Value: false },
+                    AttackerPercent: SettingsData.Int(service.Get("resource_attacker_percent"), defaults.ResourceWeights.AttackerPercent, 0, 100)),
                 MergeMultiPhaseEnemyBattles = SettingsData.Truth(service.Get("merge_multi_phase_enemy_battles")),
             },
             Overlays = overlays, OverlayMigrationCount = removed, OverlayRestoreIds = restore,
@@ -114,6 +116,8 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
         if (service.ResourceAttribution) fields["resource_attribution"] = new EvidenceBoolean(true);
         if (!service.ResourceWeights.IncludeReactionTrigger) fields["resource_reaction_trigger"] = new EvidenceBoolean(false);
         if (!service.ResourceWeights.IncludeSkillConverter) fields["resource_skill_converter"] = new EvidenceBoolean(false);
+        if (!service.ResourceWeights.IncludeMifuKaitian) fields["resource_mifu_kaitian"] = new EvidenceBoolean(false);
+        fields["resource_attacker_percent"] = new EvidenceInteger(service.ResourceWeights.AttackerPercent);
         fields["trace_format"] = new EvidenceText(service.TraceFormat);
         return PortableSettingsPaths.Transform(SettingsData.Make(
             ("service", servicePayload),

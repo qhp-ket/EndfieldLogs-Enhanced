@@ -281,6 +281,14 @@ internal static class LiveEventSessionSpecs
         sub.TryRead(out var fresh);
         check(Count(fresh?.Snapshot) == 11 && streams.State().Calculations == calls + 3,
             "Reset cannot leak the previous battle into a new policy selection");
+        var prior = streams.State().Calculations;
+        foreach (var percent in new[] { 25, 75, 25, 50 })
+        {
+            streams.SetResourceAttribution(new(AttackerPercent:percent));
+            Complete(streams.FlushPendingAsync());
+            sub.TryRead(out _);
+        }
+        check(streams.State().Calculations == prior + 2, "Distinct percentages recalculate once and reuse their own summaries");
     }
 
     private static void SharedEventOwnership(Action<bool, string> check)

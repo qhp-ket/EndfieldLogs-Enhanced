@@ -18,6 +18,7 @@ internal static partial class ResourceAttributionSpecs
     internal static void Run(Action<bool,string> check)
     {
         ConversionChains(check);
+        Kaitian(check);
         const string chen = "chr_0005_chen", actor = "chr_admin", pulse = "buff_common_energy_shard_attached_pulse";
         var records = Enumerable.Range(1, 4).Select(i => Buff(Guard, chen, i, i == 1 ? "1" : "")).ToList();
         records.Add(Buff(Crush, actor, 6, "77", 110, """{"count":4}"""));
@@ -25,6 +26,16 @@ internal static partial class ResourceAttributionSpecs
         var result = ResourceAllocation.Apply(ordinary, records);
         check(result.Totals[chen] == 50000 && result.Totals[actor] == 50000 && result.Totals["chr_support"] == 28000,
             "Four guard stacks split only the residual crush; an ordinary external credit is unchanged");
+        foreach (var percent in new[] {0, 1, 37, 75, 99, 100})
+        {
+            var adjusted = ResourceAllocation.Apply(ordinary, records, weights: new(AttackerPercent: percent));
+            check(Math.Abs(adjusted.Totals[actor] - 1000 * percent) < 1e-6 &&
+                Math.Abs(adjusted.Totals.GetValueOrDefault(chen) - 1000 * (100-percent)) < 1e-6 &&
+                adjusted.Totals["chr_support"] == 28000 && (percent != 100 || ReferenceEquals(adjusted,ordinary)),
+                "Only the eligible share is adjustable, including both endpoints");
+        }
+        check(ResourceAllocation.Apply(ordinary, records.Skip(1).ToArray(), weights:new(AttackerPercent:0)).Totals[actor] == 25000,
+            "Even at zero, the attacker retains unobserved guard layers");
         check(ordinary.Totals[actor] == 100000 && ordinary.Hits[0].Evidence.Get("resource_attribution") is EvidenceNull
             && ResourceAllocation.Apply(ordinary, records).Totals[chen] == 50000, "Repeated live projection leaves the ordinary cache intact");
         check(ResourceAllocation.Apply(ordinary, records.Skip(1).ToArray()).Totals[chen] == 37500,
@@ -43,6 +54,8 @@ internal static partial class ResourceAttributionSpecs
             """" "action_id":234,"dynamic_bb_values":{"226":1},"calc_bb_values":{"227":{"atk_scale_once":1.8},"228":{"atk_scale_once":4.8}}, """");
         var boosted = ResourceAllocation.Apply(Ordinary(rossi), [Buff(pulse, chen, 1, "1")]);
         check(Math.Abs(boosted.Totals[chen] - 18750) < 1e-6, "Only the extra coefficient of Rossi's second combo transfers");
+        check(Math.Abs(ResourceAllocation.Apply(Ordinary(rossi), [Buff(pulse,chen,1,"1")], weights:new(AttackerPercent:0))
+            .Totals[chen] - 37500) < 1e-6, "Zero percent still preserves the base skill coefficient");
         var slash = Hit("chr_0026_lastrite_combo_skill", "chr_0026_lastrite",
             """ "calc_bb_values":{"23":{"final_combo_atkscale":8.8}},"dynamic_bb_values":{"24":3}, """);
         var ice = Enumerable.Range(1, 3).Select(i => Buff("buff_common_energy_shard_attached_cryst", chen, i, i==1 ? "9" : "")).ToArray();
@@ -95,6 +108,9 @@ internal static partial class ResourceAttributionSpecs
         teamFields["_resource_effects"] = new EvidenceArray([Obj("""{"provider":"chr_0032_lizhiyan","line":6,"rate":44,"credit":22000}""")]);
         var team = Ordinary(teamHit) with { Totals = new Dictionary<string, double> { [actor]=100000, [jue]=28000 } };
         var teamResult = ResourceAllocation.Apply(team, [source, initial, corrosion]);
+        var quarter = ResourceAllocation.Apply(team, [source, initial, corrosion], weights:new(AttackerPercent:25));
+        check(quarter.Totals[actor] == 100000 && quarter.Totals[chen] == 15000 && quarter.Totals[jue] == 13000,
+            "The adjustable split applies to the corrosion provider's eligible credit, preserving both the cap and attacker");
         check(teamResult.Totals[actor] == 100000 && teamResult.Totals[chen] == 10000 && teamResult.Totals[jue] == 18000,
             "Only the 40/44 ordinary part of a teammate's 22000 corrosion credit is eligible");
         var capped = ResourceAllocation.Apply(Ordinary(effectHit), [source, initial, corrosion]);

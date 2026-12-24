@@ -36,9 +36,10 @@ public sealed partial class LiveBattleSession : IDisposable
     private LiveBattleCalculation? calculator;
     private long calculatorGeneration = -1;
     private EvidenceObject? snapshot;
-    // Disabled plus four combinations. Only detached summaries, never multiple live engines.
+    // A slider can produce many policies for a single watermark. Keep only recent detached summaries.
+    private const int SummaryLimit = 8;
     private readonly record struct Policy(ResourceWeights? Weights);
-    private readonly Dictionary<Policy, EvidenceObject> summaries = [];
+    private readonly Dictionary<Policy, (EvidenceObject Snapshot, long Revision)> summaries = [];
     private long generation, revision, sourceRevision, dayOffsetMs, hitCount, calculations, discardedResults;
     private long? lastClockMs, lastHitAbsMs, officialStartAbsMs, failedRevision;
     private string officialGameId = "";
@@ -111,10 +112,10 @@ public sealed partial class LiveBattleSession : IDisposable
             if (options.Summary && options.AlignToDataWatermark)
             {
                 if (!dirty && !fromExplicitClock && lastError is null && snapshot is not null)
-                    summaries[new(previous)] = snapshot;
-                if (summaries.TryGetValue(new(next), out var saved))
+                    summaries[new(previous)] = (snapshot, revision);
+                if (summaries.Remove(new(next), out var saved))
                 {
-                    snapshot = saved;
+                    snapshot = saved.Snapshot;
                     sourceRevision = revision;
                     dirty = forceReparse = fromExplicitClock = false;
                     lastError = null;
@@ -122,6 +123,8 @@ public sealed partial class LiveBattleSession : IDisposable
                     lastParseMs = null;
                     return true;
                 }
+                if (summaries.Count > SummaryLimit)
+                    summaries.Remove(summaries.MinBy(pair => pair.Value.Revision).Key);
             }
             dirty = forceReparse = true;
             return true;

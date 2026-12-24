@@ -6,15 +6,19 @@ using System.Text.RegularExpressions;
 
 namespace EndfieldLogs.Runtime.Updates;
 
-public sealed record ReleaseUpdate(string Version, DateTimeOffset PublishedAt, Uri Url);
+public sealed record ReleaseUpdate(string Version, DateTimeOffset PublishedAt, Uri Url)
+{
+    public string Notes { get; init; } = "";
+    public UpdateOption[] Options { get; init; } = [];
+}
 
-/// <summary>Only reads the official stable release metadata. Downloading is a user browser action.</summary>
+/// <summary>Checking the official stable release never starts a package download.</summary>
 public static partial class ReleaseUpdates
 {
     public const string Repository = "qhp-ket/EndfieldLogs-Enhanced";
     public static Uri Endpoint { get; } = new($"https://api.github.com/repos/{Repository}/releases/latest");
     private const int Limit = 1024 * 1024;
-    private static readonly HttpClient Client = new();
+    private static readonly HttpClient Client = new(new HttpClientHandler { AllowAutoRedirect = false });
     [GeneratedRegex(@"\Av?(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\z")] private static partial Regex Stable();
     [GeneratedRegex(@"\Av?([0-9]+)\.([0-9]+)\.([0-9]+)(.*)\z")] private static partial Regex Installed();
     [GeneratedRegex(@"(?:Z|[+-][0-9]{2}:[0-9]{2})\z")] private static partial Regex Zone();
@@ -26,11 +30,16 @@ public static partial class ReleaseUpdates
         if (Flag("draft") || Flag("prerelease")) return null;
         var tag = Text("tag_name"); var match = Stable().Match(tag); var installed = Installed().Match(currentVersion); var published = Text("published_at");
         if (!match.Success || !installed.Success || published.Length == 0 || !Zone().IsMatch(published)) return null;
-        var date = DateTimeOffset.Parse(published, CultureInfo.InvariantCulture, DateTimeStyles.None);
+        if (!DateTimeOffset.TryParse(published, CultureInfo.InvariantCulture, DateTimeStyles.None, out var date)) return null;
         var comparison = 0;
         for (var index = 1; index <= 3 && comparison == 0; index++) comparison = BigInteger.Parse(match.Groups[index].Value, CultureInfo.InvariantCulture).CompareTo(BigInteger.Parse(installed.Groups[index].Value, CultureInfo.InvariantCulture));
         if (comparison < 0 || comparison == 0 && !installed.Groups[4].Value.StartsWith('-') || tag.TrimStart('v') == ignoredVersion.TrimStart('v')) return null;
-        return new(tag.TrimStart('v'), date, new Uri($"https://github.com/{Repository}/releases/tag/{Uri.EscapeDataString(tag)}"));
+        var version = tag.TrimStart('v');
+        return new(version, date, new Uri($"https://github.com/{Repository}/releases/tag/{Uri.EscapeDataString(tag)}"))
+        {
+            Notes = new string(Text("body").Where(c => !char.IsControl(c) || c == '\n').Take(3000).ToArray()),
+            Options = UpdateDownload.Options(payload, tag, version, currentVersion)
+        };
     }
     public static async Task<ReleaseUpdate?> CheckAsync(string currentVersion, string ignoredVersion = "", CancellationToken token = default, HttpClient? client = null)
     {

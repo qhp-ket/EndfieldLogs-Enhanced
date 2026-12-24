@@ -2,6 +2,7 @@ using System.IO;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -110,15 +111,20 @@ internal static partial class ProductProbe
             HomePage home = new(temporary.FullName, () => calls[0]++, () => calls[1]++, () => calls[2]++, () => calls[3]++, () => calls[4]++, () => calls[5]++);
             List<bool> captures = [];
             using UpdatePanel updates = new(settings, _ => { });
+            var updateActions = updates.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ToArray();
+            Check("update_button_and_progress", Equals(updateActions[0].Content, "检查更新") &&
+                Equals(updateActions[1].Content, "一键更新") && !updateActions[1].IsEnabled &&
+                updates.Children.OfType<ProgressBar>().Single().Visibility == Visibility.Collapsed);
             var resourceChanges = 0;
             SettingsPage settingsPage = new(settings, () => { }, message => throw new InvalidOperationException(message),
                 updates, captures.Add, () => resourceChanges++);
             Layout(settingsPage, "dark", 940, 1600);
             var gear = Descendants<Button>(settingsPage).Single(b => b.ToolTip as string == "详细设置");
             var weights = Descendants<CheckBox>(settingsPage).Where(c => c.Content is string label && label.EndsWith("权重 +1", StringComparison.Ordinal)).ToArray();
-            Check("resource_options_collapsed", weights.Length == 2 && weights.All(c => c.IsChecked == true && ((Panel)c.Parent).Visibility == Visibility.Collapsed));
+            var kaitian = Descendants<CheckBox>(settingsPage).Single(c => c.Content is string label && label.Contains("「开天」"));
+            Check("resource_options_collapsed", weights.Length == 2 && weights.Append(kaitian).All(c => c.IsChecked == true && ((Panel)c.Parent).Visibility == Visibility.Collapsed));
             gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check("resource_options_expand", weights.All(c => ((Panel)c.Parent).Visibility == Visibility.Visible));
+            Check("resource_options_expand", weights.Append(kaitian).All(c => ((Panel)c.Parent).Visibility == Visibility.Visible));
             var master = Descendants<CheckBox>(settingsPage).Single(c => c.Content as string == "计算附着伤害贡献");
             var oldPath = settings.Current.Service.LogDirectory;
             var pathBox = Descendants<TextBox>(settingsPage).First(box => box.Text == oldPath);
@@ -132,9 +138,36 @@ internal static partial class ProductProbe
             Check("resource_immediate_without_other_edits", resourceChanges == 2 && settings.Current.Service.ResourceAttribution &&
                 !settings.Current.Service.ResourceWeights.IncludeReactionTrigger && settings.Current.Service.LogDirectory == oldPath &&
                 codec.Load().Service == settings.Current.Service);
-            Click(weights[0]); Click(master);
+            Click(kaitian);
+            Check("kaitian_immediate", resourceChanges == 3 &&
+                settings.Current.Service.ResourceWeights is { IncludeMifuKaitian: false, IncludeReactionTrigger: false, IncludeSkillConverter: true } &&
+                codec.Load().Service == settings.Current.Service);
+            var share = Descendants<ResourceShareEditor>(settingsPage).Single();
+            var percentage = Descendants<TextBox>(share).Single();
+            var slider = Descendants<Slider>(share).Single();
+            Check("resource_share_default", percentage.Text == "50" && slider.Value == 50);
+            void CommitPercent() => percentage.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, percentage, null)
+                { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            percentage.Text = "37";
+            Check("resource_share_preview", slider.Value == 37 && resourceChanges == 3);
+            CommitPercent();
+            Check("resource_share_entry", codec.Load().Service.ResourceWeights.AttackerPercent == 37 && resourceChanges == 4);
+            slider.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
+            slider.Value = 60;
+            slider.Value = 100;
+            Check("resource_share_drag_preview", percentage.Text == "100" && resourceChanges == 4);
+            slider.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
+            Check("resource_share_drag_once", codec.Load().Service.ResourceWeights.AttackerPercent == 100 && resourceChanges == 5);
+            percentage.Text = "abc";
+            CommitPercent();
+            Check("resource_share_invalid", percentage.Text == "100" && resourceChanges == 5);
+            slider.Value = 0;
+            Check("resource_share_zero", percentage.Text == "0" && codec.Load().Service.ResourceWeights.AttackerPercent == 0);
+            slider.Value = 50;
+            Click(kaitian); Click(weights[0]); Click(master);
             pathBox.Text = oldPath;
             Layout(settingsPage, "dark", 940, 960);
+            Check("resource_share_width", slider.ActualWidth > 100);
             Save(settingsPage, "settings-dark", 940, 960);
             Layout(settingsPage, "light", 570, 860, 130);
             Save(settingsPage, "settings-narrow", 570, 860);

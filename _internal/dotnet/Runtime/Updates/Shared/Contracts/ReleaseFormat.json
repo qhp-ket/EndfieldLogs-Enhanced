@@ -1,0 +1,10 @@
+{
+  "identity": {
+    "schema_version": 1,
+    "component": "csharp-wpf-candidate",
+    "runtime": "win-x64-private-dotnet",
+    "layout": "private-frameworks-v1"
+  },
+  "full": "Endfield-Logs-Enhanced-{version}-csharp-windows-x64.zip",
+  "delta": "Endfield-Logs-Enhanced-{from}-to-{version}-csharp-windows-x64-update.zip"
+}

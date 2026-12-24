@@ -38,7 +38,8 @@ internal static partial class ProductProbe
         var release = new ReleaseUpdate("999.0.0", DateTimeOffset.Parse("2026-10-28T10:20:30Z", System.Globalization.CultureInfo.InvariantCulture), new("https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/tag/v999.0.0"));
         query.SetResult(release); await pending;
         check("update_result_reaches_native_about_panel", !panel.Busy && panel.Release?.Version == "999.0.0" && panel.Status.Contains("2026-10-28", StringComparison.Ordinal)
-            && panel.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().Count(button => button.Visibility == Visibility.Visible) == 3);
+            && panel.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().Count(button => button.Visibility == Visibility.Visible) == 5
+            && panel.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ElementAt(1).Content?.ToString() == "一键更新");
         panel.Ignore(); check("ignore_update_persists_existing_config_field", settings.Current.IgnoredUpdateVersion == "999.0.0" && panel.Release is null);
         settings.Update(current => current with { IgnoredUpdateVersion = oldIgnored });
         TaskCompletionSource<ReleaseUpdate?> late = new(TaskCreationOptions.RunContinuationsAsynchronously);

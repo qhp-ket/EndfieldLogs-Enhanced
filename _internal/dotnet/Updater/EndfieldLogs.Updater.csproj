@@ -1,0 +1,21 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>WinExe</OutputType>
+    <PublishAot>true</PublishAot>
+    <RuntimeIdentifier>win-x64</RuntimeIdentifier>
+    <OptimizationPreference>Size</OptimizationPreference>
+    <InvariantGlobalization>true</InvariantGlobalization>
+    <StackTraceSupport>false</StackTraceSupport>
+    <DebugType>none</DebugType>
+    <NativeDebugSymbols>false</NativeDebugSymbols>
+    <IlcSingleThreaded>true</IlcSingleThreaded>
+  </PropertyGroup>
+  <ItemGroup>
+    <LinkerArg Include="/Brepro" />
+    <EmbeddedResource Include="../Runtime/Updates/Shared/Contracts/ReleaseFormat.json" LogicalName="EndfieldLogs.ReleaseFormat.json" />
+    <Compile Include="../Runtime/Updates/Shared/Contracts/*.cs" Link="Shared/Contracts/%(Filename)%(Extension)" />
+    <Compile Include="../Runtime/Updates/Shared/Verification/*.cs" Link="Shared/Verification/%(Filename)%(Extension)" />
+    <Compile Include="../Runtime/Updates/Shared/Transactions/*.cs" Link="Shared/Transactions/%(Filename)%(Extension)" />
+    <Compile Include="../Runtime/Updates/Shared/Coordination/*.cs" Link="Shared/Coordination/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

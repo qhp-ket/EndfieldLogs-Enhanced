@@ -37,6 +37,9 @@ internal sealed partial class MainWindow : Window
     private string? lastServiceState;
     private EvidenceObject? liveSnapshot;
     private string? lastError;
+    private UpdateHost? updateHost;
+    private bool preparingUpdate;
+    private readonly HashSet<Task> pendingTasks = [];
     private bool wasRunning, closing, cleaned, remoteCombo, rotatingRecording;
     private readonly List<BattleAnalysisWindow> analysisWindows = [];
     internal HistoryController History => history;
@@ -44,11 +47,12 @@ internal sealed partial class MainWindow : Window
     internal bool ServicesDisposed => cleaned;
     internal OverlayManager Overlays => overlays;
     internal MainWindow(SettingsStore settings, ResourceFiles resources, Func<SettingsStore, CaptureController>? captureFactory = null,
-        Func<SettingsStore, Action<IReadOnlySet<string>>, Action<string>, IndependentServiceController>? independentFactory = null)
+        Func<SettingsStore, Action<IReadOnlySet<string>>, Action<string>, IndependentServiceController>? independentFactory = null, UpdateBoot? update = null)
     {
         this.settings = settings; this.resources = resources;
         runtimeLog = new(Path.Combine(settings.Context.ApplicationRoot, ".dev-gui", "logs", "runtime.log"));
-        updates = new(settings, Notify);
+        updates = new(settings, Notify, installing: InstallAsync, occupied: () => ServicesBusy);
+        if (update != null) ShowActivated = false;
         Title = "Endfield Logs - Enhanced"; Width = 1200; Height = 800; MinWidth = 780; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         capture = captureFactory?.Invoke(settings) ?? new(resources, settings);
         independent = independentFactory?.Invoke(settings, capture.SetStreams, QueueNotice) ?? ServiceComposition.Independent(settings, capture.SetStreams, QueueNotice);
@@ -84,10 +88,15 @@ internal sealed partial class MainWindow : Window
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => Poll(), Dispatcher);
         Loaded += (_, _) =>
         {
+            if (update != null)
+            {
+                try { update.Confirm(this); }
+                catch (Exception error) { Log("更新启动失败", error); Close(); return; }
+            }
             Track(history.RefreshAsync());
             overlays.Sync();
             if (settings.Current.OverlayMigrationCount > 0) Notify($"已迁移悬浮窗配置，移除 {settings.Current.OverlayMigrationCount} 个旧格式条目，可按需导入原生皮肤。");
-            if (settings.Current.StartCaptureOnLaunch) Guard(capture.Start);
+            if (update == null && settings.Current.StartCaptureOnLaunch) Guard(capture.Start);
             if (settings.Current.CheckUpdatesOnStart) Track(updates.ScheduleAsync());
         };
         Closing += OnClosing;
@@ -98,14 +107,47 @@ internal sealed partial class MainWindow : Window
     { diagnostic.AppendText(runtimeLog.Write(text, error) + "\n"); if (diagnostic.Text.Length > 64 * 1024) diagnostic.Text = diagnostic.Text[^48_000..]; diagnostic.ScrollToEnd(); }
     private void QueueNotice(string text) => messages.Enqueue(text);
     private void Guard(Action action) { try { action(); } catch (Exception error) { notice.Text = error.Message; Log("操作失败", error); } }
-    internal void Track(Task task) => _ = ObserveAsync(task);
+    private bool ServicesBusy => capture.Running || rotatingRecording || independent.InputBusy;
+    private async Task InstallAsync(EndfieldLogs.Runtime.Updates.UpdateJob job)
+    {
+        if (closing || rotatingRecording) throw new InvalidOperationException("请等记录状态切换完成后重试");
+        IsEnabled = false;
+        preparingUpdate = true;
+        UpdateHost? host = null;
+        try
+        {
+            host = await Task.Run(() => UpdateHost.Start(job));
+            if (closing) return;
+            if (capture.Running)
+            {
+                await capture.StopAsync();
+                if (capture.Poll().Error is { Length: > 0 } failure) throw new IOException(failure);
+            }
+            await independent.StopInputForUpdateAsync();
+            if (closing) return;
+            updateHost = host;
+            host = null;
+            Close();
+        }
+        finally
+        {
+            host?.Dispose();
+            preparingUpdate = false;
+            if (!closing) IsEnabled = true;
+        }
+    }
+    internal void Track(Task task)
+    {
+        pendingTasks.Add(task);
+        _ = ObserveAsync(task);
+    }
     private async Task ObserveAsync(Task task)
-    { try { await task; } catch (OperationCanceledException) when (closing) { } catch (Exception error) { runtimeLog.Write("后台操作失败", error); if (!closing) QueueNotice(error.Message); } }
+    { try { await task; } catch (OperationCanceledException) when (closing) { } catch (Exception error) { runtimeLog.Write("后台操作失败", error); if (!closing) QueueNotice(error.Message); } finally { pendingTasks.Remove(task); } }
     private void ToggleCapture()
     { if (capture.Running) Track(capture.StopAsync()); else { liveSnapshot = null; overlays.ClearLive(); if (history.DisplayedKey is null) summary.SetSnapshot(null); capture.Start(); } }
     private async Task NewRecordingAsync()
     {
-        if (rotatingRecording || closing || !capture.Running || capture.Poll().Status?.Running != true) return;
+        if (rotatingRecording || preparingUpdate || closing || !capture.Running || capture.Poll().Status?.Running != true) return;
         rotatingRecording = true; newRecordingButton.IsEnabled = false;
         try
         {
@@ -149,7 +191,7 @@ internal sealed partial class MainWindow : Window
     }
     internal void Poll()
     {
-        if (closing) return;
+        if (closing || preparingUpdate) return;
         try
         {
             while (messages.TryDequeue(out var message)) Notify(message);
@@ -198,6 +240,7 @@ internal sealed partial class MainWindow : Window
                 }
             }
             historyPage.UpdateState();
+            updates.ResumeWhenIdle();
         }
         catch (Exception error) { if (error.Message != lastError) { notice.Text = error.Message; Log("界面状态更新失败", error); } lastError = error.Message; }
     }
@@ -213,9 +256,19 @@ internal sealed partial class MainWindow : Window
             history.Dispose();
             overlays.Dispose();
             await Task.WhenAll(independent.DisposeAsync().AsTask(), capture.DisposeAsync().AsTask());
+            if (updateHost != null)
+            {
+                foreach (var task in pendingTasks.ToArray())
+                    try { await task; } catch (OperationCanceledException) { }
+                updateHost.Accept();
+            }
         }
-        catch (Exception error) { Log("退出清理失败", error); }
+        catch (Exception error)
+        {
+            Log("退出清理失败", error);
+            if (updateHost != null) Environment.ExitCode = 1;
+        }
         // Cleanup may complete synchronously. Defer the second close until WPF leaves the first Closing event.
-        finally { Log("程序退出，服务清理流程结束"); runtimeLog.Dispose(); cleaned = true; _ = Dispatcher.BeginInvoke(new Action(Close)); }
+        finally { updateHost?.Dispose(); Log("程序退出，服务清理流程结束"); runtimeLog.Dispose(); cleaned = true; _ = Dispatcher.BeginInvoke(new Action(Close)); }
     }
 }

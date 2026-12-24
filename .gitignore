@@ -134,6 +134,11 @@
 !/_development/tools/audit_repository.py
 !/_development/tools/check_documentation.py
 !/_development/tools/build_dotnet_portable.py
+!/_development/tools/portable_update.py
+!/_development/tools/release.py
+!/_development/tools/test_portable_upgrade.py
+!/_development/tests/resources/test_portable_update.py
+!/_development/tests/resources/test_release_signer.py
 !/_development/tools/benchmark_dotnet_overlays.py
 !/_development/tools/prepare_native.py
 !/_development/tools/portable_uploader.py
@@ -155,6 +160,9 @@
 **/id_rsa*
 **/id_ed25519*
 *.pem
+*.pk8
+*.p8
+*.dpapi
 *.key
 *.pfx
 *.p12

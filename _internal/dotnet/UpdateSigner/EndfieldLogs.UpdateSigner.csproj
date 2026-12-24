@@ -1,0 +1,12 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows</TargetFramework>
+    <OutputType>Exe</OutputType>
+  </PropertyGroup>
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.WindowsDesktop.App" />
+    <EmbeddedResource Include="../Runtime/Updates/Shared/Contracts/ReleaseFormat.json" LogicalName="EndfieldLogs.ReleaseFormat.json" />
+    <Compile Include="../Runtime/Updates/Shared/Contracts/*.cs" Link="Shared/Contracts/%(Filename)%(Extension)" />
+    <Compile Include="../Runtime/Updates/Shared/Verification/*.cs" Link="Shared/Verification/%(Filename)%(Extension)" />
+  </ItemGroup>
+</Project>

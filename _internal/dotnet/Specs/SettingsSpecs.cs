@@ -21,12 +21,16 @@ internal static class SettingsSpecs
             check(!defaults.Service.ResourceAttribution && experiment.Service.ToCaptureOptions().ResourceAttribution
                 && !formatCodec.Decode(Object("""{"service":{"resource_attribution":"false"}}""")).Service.ResourceAttribution,
                 "Resource attribution is opt-in and persists through capture settings");
-            check(defaults.Service.ResourceWeights is { IncludeReactionTrigger: true, IncludeSkillConverter: true },
-                "Both downstream resource weights default on for existing profiles");
+            check(defaults.Service.ResourceWeights is { IncludeReactionTrigger: true, IncludeSkillConverter: true, IncludeMifuKaitian: true, AttackerPercent: 50 },
+                "All resource details default on for existing profiles");
+            foreach (var (raw,expected) in new[]{("-1",0),("101",100),("null",50),("false",50)})
+                check(formatCodec.Decode(Object("{\"service\":{\"resource_attacker_percent\":" + raw + "}}"))
+                    .Service.ResourceWeights.AttackerPercent == expected, "Resource percentage is bounded and invalid input uses the default");
             foreach (bool reaction in new[]{false,true})
             foreach (bool skill in new[]{false,true})
+            foreach (bool kaitian in new[]{false,true})
             {
-                var service = defaults.Service with { ResourceWeights = new(reaction,skill) };
+                var service = defaults.Service with { ResourceWeights = new(reaction,skill,kaitian,skill ? 37 : 0) };
                 var storedService = formatCodec.Decode(formatCodec.Encode(defaults with { Service = service })).Service;
                 check(!storedService.ResourceAttribution && storedService.ResourceWeights == service.ResourceWeights &&
                     storedService.ToCaptureOptions().ResourceWeights == service.ResourceWeights,

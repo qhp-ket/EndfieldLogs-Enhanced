@@ -1,11 +1,12 @@
 namespace EndfieldLogs.Core.Resources;
 
-// A reaction can pay its own damage and also create a resource. Only the latter
-// receives the final attachment or skill converter's optional unit of weight.
-public sealed record ResourceWeights(bool IncludeReactionTrigger = true, bool IncludeSkillConverter = true)
+public sealed record ResourceWeights(bool IncludeReactionTrigger = true, bool IncludeSkillConverter = true,
+    bool IncludeMifuKaitian = true, int AttackerPercent = 50)
 {
     internal static readonly ResourceWeights Default = new();
+    internal double ProviderShare => (100 - Math.Clamp(AttackerPercent, 0, 100)) / 100d;
 
+    // Only the resource created by the reaction receives the optional unit of weight.
     internal Origin? Convert(Origin? layers, string actor, bool skill)
     {
         if (layers == null || !(skill ? IncludeSkillConverter : IncludeReactionTrigger)) return layers;

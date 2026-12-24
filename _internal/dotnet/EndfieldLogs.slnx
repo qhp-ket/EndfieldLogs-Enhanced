@@ -6,9 +6,11 @@
     <Project Path="Capture/EndfieldLogs.Capture.csproj" />
     <Project Path="Runtime/EndfieldLogs.Runtime.csproj" />
     <Project Path="Desktop/EndfieldLogs.Desktop.csproj" />
+    <Project Path="Updater/EndfieldLogs.Updater.csproj" />
   </Folder>
   <Folder Name="/Verification/">
     <Project Path="Specs/EndfieldLogs.Specs.csproj" />
     <Project Path="Tools/EndfieldLogs.Tools.csproj" />
+    <Project Path="UpdateSigner/EndfieldLogs.UpdateSigner.csproj" />
   </Folder>
 </Solution>

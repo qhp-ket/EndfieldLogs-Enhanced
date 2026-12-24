@@ -14,6 +14,7 @@ internal sealed class SettingsPage : DockPanel
     private readonly Action<string> notify;
     private readonly Dictionary<string, TextBox> text = [];
     private readonly Dictionary<string, CheckBox> checks = [];
+    private readonly ResourceShareEditor resourceShare;
     private readonly ComboBox theme = new() { ItemsSource = new[] { "跟随系统", "浅色", "深色" }, MinWidth = 130 };
     private readonly Slider font = new() { Minimum = 80, Maximum = 180, TickFrequency = 5, IsSnapToTickEnabled = true, MinWidth = 110 };
     public SettingsPage(SettingsStore settings, Action changed, Action<string> notify, UpdatePanel updates, Action<bool>? hotkeyCapture = null, Action? resourceChanged = null)
@@ -131,7 +132,7 @@ internal sealed class SettingsPage : DockPanel
 
         StackPanel experiment = new();
         StackPanel resourceRow = new() { Orientation = Orientation.Horizontal };
-        StackPanel details = new() { Visibility = Visibility.Collapsed, Margin = new(22, 2, 0, 10) };
+        StackPanel details = new() { Visibility = Visibility.Collapsed, Margin = new(25, 4, 0, 0) };
         Check("resource", "计算附着伤害贡献", service.ResourceAttribution, resourceRow);
         var gear = Ui.Button("\uE713", () =>
             details.Visibility = details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
@@ -142,24 +143,29 @@ internal sealed class SettingsPage : DockPanel
         System.Windows.Automation.AutomationProperties.SetName(gear, "附着伤害贡献详细设置");
         resourceRow.Children.Add(gear);
         experiment.Children.Add(resourceRow);
-        var example = Ui.Text("猛击消耗陈千语施加的破防时，她会分得部分猛击贡献。切换后自动更新当前伤害浮窗。", 12);
+        var example = Ui.Text("例如，弭弗的猛击消耗陈千语施加的破防时，陈千语会分得部分贡献。调整后伤害浮窗自动刷新。", 12);
+        example.Margin = new(25, 2, 0, 4);
         example.Opacity = .8;
         experiment.Children.Add(example);
+        resourceShare = new(service.ResourceWeights.AttackerPercent, () => CommitResourceOptions(resourceChanged ?? changed));
+        details.Children.Add(resourceShare);
         Check("reaction_trigger", "异色附着触发异常时，最后施加附着的干员权重 +1",
             service.ResourceWeights.IncludeReactionTrigger, details);
-        details.Children.Add(Ui.Text("例如，寒冷附着触发冻结后，施加寒冷的干员也参与后续碎冰的分配。", 12));
+        details.Children.Add(Ui.Text("例如，施加寒冷附着触发冻结的干员也能分得后续碎冰的贡献。", 12));
         Check("skill_converter", "技能将附着转为异常时，施放技能的干员权重 +1",
             service.ResourceWeights.IncludeSkillConverter, details);
-        details.Children.Add(Ui.Text("每次技能转换额外加 1 份。明河奔霆自带的 1 份始终保留，开启后共计 2 份。", 12));
-        details.Children.Add(Ui.Text("两项只影响异常作为资源产生的后续收益，不改变异常本身的伤害或增益分配。", 12));
+        details.Children.Add(Ui.Text("例如，庄方宜用连携转出一级或二级导电，都加 1 份。明河奔霆自带的 1 份始终保留。", 12));
+        Check("mifu_kaitian", "弭弗「开天」继承「追形」消耗的破防来源", service.ResourceWeights.IncludeMifuKaitian, details);
+        details.Children.Add(Ui.Text("关闭后，破防提供者只参与追形的猛击分配。", 12));
         foreach (var note in details.Children.OfType<TextBlock>())
         {
             note.Opacity = .78;
             note.Margin = new(25, 0, 0, 6);
         }
+        details.Children.Add(ResourceExamples());
         experiment.Children.Add(details);
         Card("实验性选项", experiment);
-        foreach (var key in new[] { "resource", "reaction_trigger", "skill_converter" })
+        foreach (var key in new[] { "resource", "reaction_trigger", "skill_converter", "mifu_kaitian" })
             checks[key].Click += (_, _) => CommitResourceOptions(resourceChanged ?? changed);
 
         StackPanel keys = new();
@@ -206,7 +212,8 @@ internal sealed class SettingsPage : DockPanel
             settings.Update(current => current with { Service = current.Service with
             {
                 ResourceAttribution = checks["resource"].IsChecked == true,
-                ResourceWeights = new(checks["reaction_trigger"].IsChecked == true, checks["skill_converter"].IsChecked == true),
+                ResourceWeights = new(checks["reaction_trigger"].IsChecked == true, checks["skill_converter"].IsChecked == true,
+                    checks["mifu_kaitian"].IsChecked == true, resourceShare.Percent),
             } });
         }
         catch (Exception error)
@@ -215,11 +222,52 @@ internal sealed class SettingsPage : DockPanel
             checks["resource"].IsChecked = previous.Service.ResourceAttribution;
             checks["reaction_trigger"].IsChecked = previous.Service.ResourceWeights.IncludeReactionTrigger;
             checks["skill_converter"].IsChecked = previous.Service.ResourceWeights.IncludeSkillConverter;
+            checks["mifu_kaitian"].IsChecked = previous.Service.ResourceWeights.IncludeMifuKaitian;
+            resourceShare.Restore(previous.Service.ResourceWeights.AttackerPercent);
             notify("实验性选项保存失败，已恢复原设置。" + error.Message);
             return;
         }
         apply();
     }
+    private static Border ResourceExamples()
+    {
+        Grid rows = new();
+        rows.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
+        rows.ColumnDefinitions.Add(new());
+        void Example(string name, string description)
+        {
+            var line = rows.RowDefinitions.Count;
+            rows.RowDefinitions.Add(new() { Height = GridLength.Auto });
+            var label = Ui.Text(name, 12);
+            label.FontWeight = FontWeights.SemiBold;
+            label.Margin = new(0, 3, 18, 3);
+            Grid.SetRow(label, line);
+            rows.Children.Add(label);
+            var note = Ui.Text(description, 12);
+            note.Opacity = .84;
+            note.Margin = new(0, 3, 0, 3);
+            Grid.SetRow(note, line);
+            Grid.SetColumn(note, 1);
+            rows.Children.Add(note);
+        }
+        Example("庄方宜", "导电提供者可分得青霆剑的部分伤害。");
+        Example("莱万汀", "灼热附着提供者可分得消耗熔火带来的部分追加伤害和燃烧伤害。");
+        Example("提弗洛斯", "启示和猎矢继承自然附着来源，提供者可分得部分连携、箭阵和强化射击收益。");
+        Example("明河", "殷雷引爆和三潜增伤追溯电磁附着来源。强化导电独有的物理增伤归明河。");
+        Example("诀", "附着提供者可分得普通腐蚀的部分减抗收益。提高上限和延长时间的收益归诀。");
+        Example("弭弗、骏卫", "破防提供者可分得猛击、碎甲及碎甲后续增伤的部分贡献。");
+        Example("洛茜、祀", "连携判定到附着消耗时，附着提供者可分得部分额外伤害。");
+        Example("别礼、伊冯", "别礼的斩击和伊冯的战技只分配消耗附着带来的额外伤害。");
+        StackPanel content = new();
+        var heading = Ui.Text("干员示例");
+        heading.FontWeight = FontWeights.SemiBold;
+        content.Children.Add(heading);
+        content.Children.Add(rows);
+        Border section = new() { Child = content, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 8, 0, 0), Padding = new(0, 9, 0, 0) };
+        section.SetResourceReference(Border.BorderBrushProperty, "PageCardBorder");
+        return section;
+    }
+
     internal void Save()
     {
         try

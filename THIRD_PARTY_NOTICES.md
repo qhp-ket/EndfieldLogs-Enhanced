@@ -44,7 +44,7 @@ C# Desktop 使用 Microsoft Windows SDK .NET 投影 `10.0.19041.57`，来源及�
 [Windows SDK](https://aka.ms/WinSDKProjectURL) 和 [SDK 许可](https://aka.ms/WinSDKLicenseURL)。
 随投影提供的 `WinRT.Runtime` 来自 [C#/WinRT](https://github.com/microsoft/CsWinRT)，采用 MIT 许可。
 
-C# 候选包携带 .NET/WPF 10.0.14 运行时，保留 NuGet 运行时包中的许可与第三方声明。
+C# 候选包携带 .NET/WPF 10.0.14 运行时，保留 NuGet 运行时包中的许可与第三方声明。独立更新器使用同版本 .NET Native AOT，打包时对照 ILCompiler 第三方声明，内容不同时另附。
 Google.Protobuf 3.36.2 使用 BSD-3-Clause；其许可按 NuGet 元数据所记源提交取得。
 Protobuf 与 C#/WinRT 许可副本的来源提交、大小和 SHA-256 见 `_development/portable/dotnet-licenses/manifest.json`。
 原生皮肤的 WebP 图片使用 libwebp 1.6.0，通过固定的 `Imazen.WebP.NativeRuntime.win-x64` 1.6.1 提供；

@@ -4,8 +4,9 @@ using static EndfieldLogs.Core.Resources.ResourceRules;
 namespace EndfieldLogs.Core.Resources;
 
 // Conversions that cross actor IDs (enemy -> operator, operator -> summon).
-internal sealed class SpecialResources
+internal sealed class SpecialResources(ResourceWeights? weights = null)
 {
+    private readonly MifuKaitian? kaitian = (weights ?? ResourceWeights.Default).IncludeMifuKaitian ? new() : null;
     private readonly Qingting swords = new();
     private readonly Typhoeus arrows = new();
     private readonly MoltenFlame flame = new();
@@ -13,7 +14,7 @@ internal sealed class SpecialResources
     private readonly PulsePotential potential = new();
 
     internal static bool Tracked(string key) => key is Qingting.Trigger or Qingting.Target or Qingting.Strike
-        or Qingting.UltStrike or Qingting.Free or Qingting.Extra or SiCombo.Marker or PulsePotential.Key
+        or Qingting.UltStrike or Qingting.Free or Qingting.Extra or SiCombo.Marker or PulsePotential.Key or MifuKaitian.Unlock
         || MoltenFlame.Tracked(key) || Typhoeus.Tracked(key);
 
     internal void Observe(EvidenceObject row, ResourceProvenance book)
@@ -34,6 +35,8 @@ internal sealed class SpecialResources
     internal void After(EvidenceObject row, ResourceProvenance book)
     {
         var key = Text(row, "event_key");
+        if (key is MifuKaitian.Chase or MifuKaitian.Skill or MifuKaitian.Unlock or MifuKaitian.CrushCount or Crush)
+            kaitian?.Observe(key, row, book);
         var id = Text(row, "target_actor_id");
         if (Attachment(key) is "fire" or "cryst" && book.SpellSnapshot is { End: > 0, EndLine: 0 } spell &&
             row.Get("end_is_observation_boundary") is not EvidenceBoolean { Value: true })
@@ -50,6 +53,7 @@ internal sealed class SpecialResources
         Typhoeus.Actor => arrows.Direct(hit, target),
         MoltenFlame.Actor => flame.Direct(hit),
         SiCombo.Actor => si.Direct(hit),
+        MifuKaitian.Actor => kaitian?.Direct(hit),
         _ => null
     };
 

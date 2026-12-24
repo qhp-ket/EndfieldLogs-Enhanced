@@ -23,6 +23,61 @@ internal static class ReleaseUpdateSpecs
         check(new[] { "v01.2.3", "0.2.1-beta", "0.2.1+build", "../../evil", "https://evil.example" }.All(tag => Parse(tag, "0.0.0") is null), "Stable tags reject leading zeros, suffixes and URL injection");
         check(Parse("v999999999999999999999999.1.0", "999999999999999999999998.9.9") is not null, "Version comparison is numerical without integer overflow");
         using (var naive = JsonDocument.Parse("""{"tag_name":"v1.0.0","published_at":"2026-10-28T10:20:30"}""")) check(ReleaseUpdates.Parse(naive.RootElement, "0.0.0") is null, "Timezone-less publication is rejected");
+        string Asset(string name, int bytes) => JsonSerializer.Serialize(new { name, size = bytes, state = "uploaded",
+            digest = "sha256:" + new string('a', 64), browser_download_url = $"https://github.com/{ReleaseUpdates.Repository}/releases/download/v0.3.2/{name}" });
+        UpdateOption[] Select(params string[] assets) => Parse("v0.3.2", "0.3.1", extra: ",\"assets\":[" + string.Join(',', assets) + "]")!.Options;
+        string full = UpdateFiles.AssetName("0.3.2"), delta = UpdateFiles.AssetName("0.3.2", "0.3.1");
+        string Meta(string name) => Asset(name + ".update.json", 530);
+        check(Select(Asset(full, 10000), Meta(full), Asset(delta, 200), Meta(delta), Asset("uploader.zip", 1),
+            Asset("python-windows-x64.zip", 2)).Select(o => o.Delta).SequenceEqual(new[] { true, false }), "Only matching native assets; prefer one direct delta");
+        check(Select(Asset(full, 10000), Meta(full), Asset(delta, 9800), Meta(delta)).Single().Delta == false, "Avoid marginal deltas");
+        check(Select(Asset(full, 10000)).Length == 0 && Select(Asset(full, 10000).Replace("github.com", "example.org"), Meta(full)).Length == 0 &&
+            Select(Asset(full, 10000), Asset(full, 10000), Meta(full)).Length == 0, "Reject missing, duplicate and untrusted assets");
+        check(UpdateDownload.Allowed(new("https://release-assets.githubusercontent.com/test")) &&
+            !UpdateDownload.Allowed(new("https://github.com.evil.example/")) && !UpdateDownload.Allowed(new("http://github.com/")) &&
+            !UpdateDownload.Allowed(new("https://github.com:8443/test")), "Restrict redirects to official HTTPS endpoints");
+        foreach (string unsafeName in new[] { "../escape", "abc/..", "C:/windows", "/root", @"a\b", "foo:stream", "a/LPT1.dat", "NUL", "X./a", ".DEV-GUI/test" })
+        {
+            var rejected = false;
+            try { UpdateFiles.ValidatePath(unsafeName); } catch (InvalidDataException) { rejected = true; }
+            check(rejected, "Reject update member " + unsafeName);
+        }
+        using (HttpClient redirect = new(new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.Found)
+            { Headers = { Location = new Uri("https://example.org/untrusted") } }))))
+        {
+            bool rejected = false;
+            try { UpdateDownload.FetchAsync(new(full, 20, "", new("https://github.com/test")), Stream.Null, _ => { }, default, redirect).GetAwaiter().GetResult(); }
+            catch (InvalidDataException) { rejected = true; }
+            check(rejected, "Stop before following a non-GitHub redirect");
+        }
+        using (HttpClient invalidSize = new(new Handler((_, _) => Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK)
+            { Content = new UnboundedContent(21) }))))
+        {
+            bool rejected = false;
+            try { UpdateDownload.FetchAsync(new(full, 20, "", new("https://github.com/test")), Stream.Null, _ => { }, default, invalidSize).GetAwaiter().GetResult(); }
+            catch (InvalidDataException) { rejected = true; }
+            check(rejected, "Download cannot grow past signed size");
+        }
+        using (HttpClient download = new(new Handler((request, _) => Task.FromResult(request.RequestUri!.Host == "github.com"
+            ? new HttpResponseMessage(HttpStatusCode.Found) { Headers = { Location = new Uri("https://release-assets.githubusercontent.com/demo") } }
+            : new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(new byte[100000]) }))))
+        {
+            ReleaseAsset asset = new(full, 100000, "", new("https://github.com/test"));
+            using MemoryStream result = new();
+            long completed = 0;
+            UpdateDownload.FetchAsync(asset, result, n => completed = n, default, download).GetAwaiter().GetResult();
+            check(completed == asset.Size && result.Length == asset.Size, "CDN redirect and final byte progress");
+            using CancellationTokenSource cancel = new();
+            bool cancelled = false;
+            try { UpdateDownload.FetchAsync(asset, Stream.Null, _ => cancel.Cancel(), cancel.Token, download).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { cancelled = true; }
+            check(cancelled, "Cancellation stops a transfer");
+        }
+        bool space = false, downgrade = false;
+        try { UpdateFiles.Space(Path.GetTempPath(), 1L << 60); } catch (IOException) { space = true; }
+        try { UpdateJob.CheckBase(new("0.3.2", new(), ""), new("0.3.1", null, null, "", new(full, 20, ""))); }
+        catch (InvalidDataException) { downgrade = true; }
+        check(space && downgrade, "Reject insufficient space and lower versions before installation");
         var requested = false;
         using (HttpClient client = new(new Handler((request, _) =>
         {

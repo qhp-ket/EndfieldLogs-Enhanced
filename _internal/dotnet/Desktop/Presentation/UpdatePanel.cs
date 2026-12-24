@@ -1,5 +1,5 @@
 using System.Diagnostics;
-using System.Reflection;
+using Microsoft.Win32;
 using System.Windows;
 using System.Windows.Controls;
 using EndfieldLogs.Runtime.Configuration;
@@ -9,65 +9,87 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal sealed class UpdatePanel : StackPanel, IDisposable
 {
-    private readonly SettingsStore settings;
-    private readonly Action<string> notify;
-    private readonly CancellationTokenSource lifetime = new();
-    private readonly Func<string, string, CancellationToken, Task<ReleaseUpdate?>> query;
+    private readonly UpdateCoordinator coordinator;
     private readonly TextBlock status = Ui.Text("");
-    private readonly Button check, download, ignore;
-    private ReleaseUpdate? release;
-    private bool disposed;
+    private readonly Button check, install, local, cancel, download, ignore;
+    private readonly TextBlock notes = Ui.Text("");
+    private readonly ProgressBar progress = new() { Height = 7, Maximum = 1, Margin = new(4, 6, 4, 6) };
+
     internal string Status => status.Text;
-    internal bool Busy => !check.IsEnabled;
-    internal ReleaseUpdate? Release => release;
-    internal static string Version => typeof(ProductApplication).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
-    internal UpdatePanel(SettingsStore settings, Action<string> notify, Func<string, string, CancellationToken, Task<ReleaseUpdate?>>? query = null)
+    internal bool Busy => coordinator.Phase != UpdatePhase.Idle;
+    internal ReleaseUpdate? Release => coordinator.Release;
+    internal static string Version => UpdateCoordinator.Version;
+    internal Task ScheduleAsync() => coordinator.ScheduleAsync();
+    internal Task CheckAsync(bool manual) => coordinator.CheckAsync(manual);
+    internal void Ignore() => coordinator.Ignore();
+    internal void ResumeWhenIdle() => coordinator.ResumeWhenIdle();
+
+    internal UpdatePanel(SettingsStore settings, Action<string> notify, Func<string, string, CancellationToken, Task<ReleaseUpdate?>>? query = null,
+        Func<UpdateJob, Task>? installing = null, Func<bool>? occupied = null)
     {
-        this.settings = settings; this.notify = notify; this.query = query ?? ((current, ignored, token) => ReleaseUpdates.CheckAsync(current, ignored, token));
-        Children.Add(Ui.Text("Endfield Logs - Enhanced · " + Version)); Children.Add(status);
-        WrapPanel actions = new(); Children.Add(actions);
-        check = Ui.Button("检查更新", () => _ = CheckAsync(true)); download = Ui.Button("前往下载", OpenRelease); ignore = Ui.Button("忽略此版本", Ignore);
-        actions.Children.Add(check); actions.Children.Add(download); actions.Children.Add(ignore); SetRelease(null);
-        status.Text = "尚未检查更新";
-    }
-    internal async Task ScheduleAsync()
-    {
-        try { await Task.Delay(1200, lifetime.Token); if (settings.Current.CheckUpdatesOnStart) await CheckAsync(false); }
-        catch (OperationCanceledException) when (disposed) { }
-    }
-    internal async Task CheckAsync(bool manual)
-    {
-        if (disposed || Busy) return; check.IsEnabled = false; if (manual) status.Text = "正在检查更新…";
-        try
+        coordinator = new(settings, notify, query, installing, occupied);
+        Children.Add(Ui.Text("Endfield Logs - Enhanced · " + Version));
+        Children.Add(status);
+        WrapPanel actions = new();
+        Children.Add(actions);
+        check = Ui.Button("检查更新", () => _ = CheckAsync(true));
+        install = Ui.Button("一键更新", () => _ = coordinator.BeginAsync());
+        local = Ui.Button("从本地安装…", SelectLocal);
+        cancel = Ui.Button("取消下载", coordinator.Cancel);
+        download = Ui.Button("前往下载", () =>
         {
-            var result = await query(Version, settings.Current.IgnoredUpdateVersion, lifetime.Token);
-            if (disposed) return;
-            if (result?.Version == settings.Current.IgnoredUpdateVersion.TrimStart('v')) result = null;
-            SetRelease(result); if (result is not null) notify(status.Text);
-        }
-        catch (OperationCanceledException) when (disposed) { }
-        catch (Exception error)
+            if (Release is null) return;
+            try { Process.Start(new ProcessStartInfo(Release.Url.AbsoluteUri) { UseShellExecute = true }); }
+            catch (Exception error) { notify("打开发行页失败：" + error.Message); }
+        });
+        ignore = Ui.Button("忽略此版本", Ignore);
+        foreach (var button in new[] { check, install, local, cancel, download, ignore }) actions.Children.Add(button);
+        status.TextWrapping = notes.TextWrapping = TextWrapping.Wrap;
+        Children.Add(progress);
+        Children.Add(new ScrollViewer { Content = notes, MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        coordinator.Changed += Render;
+        Render();
+    }
+
+    private void SelectLocal()
+    {
+        OpenFileDialog picker = new() { Title = "选择官方 ZIP，同目录需有对应的 .zip.update.json", Filter = "官方更新包|*.zip" };
+        if (picker.ShowDialog(Window.GetWindow(this)) == true) _ = coordinator.BeginAsync(picker.FileName);
+    }
+
+    private void Render()
+    {
+        var phase = coordinator.Phase;
+        var p = coordinator.Status;
+        status.Text = p.Phase;
+        progress.Visibility = phase == UpdatePhase.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        progress.IsIndeterminate = phase == UpdatePhase.Downloading && p.Total == 0;
+        if (p.Total > 0)
         {
-            if (!disposed && manual) status.Text = "检查失败：" + error.Message.Split('\n')[0][..Math.Min(160, error.Message.Split('\n')[0].Length)];
+            progress.Value = (double)p.Bytes / p.Total;
+            status.Text += $"  {progress.Value:P0} · {p.Bytes / 1048576d:N2} / {p.Total / 1048576d:N2} MiB";
+            return;
         }
-        finally { if (!disposed) check.IsEnabled = true; }
+        progress.Value = 0;
+        notes.Text = Release?.Notes ?? "";
+        download.Visibility = ignore.Visibility = Release == null ? Visibility.Collapsed : Visibility.Visible;
+        check.IsEnabled = ignore.IsEnabled = !Busy;
+        local.IsEnabled = !Busy && coordinator.Available;
+        var waiting = phase is UpdatePhase.Waiting or UpdatePhase.Deferred;
+        install.IsEnabled = waiting || (!Busy && coordinator.CanInstall);
+        install.ToolTip = local.ToolTip = coordinator.Available ? "更新时会关闭程序并自动重启" : "仅支持带签名和独立更新器的便携安装";
+        cancel.Visibility = waiting || phase == UpdatePhase.Downloading ? Visibility.Visible : Visibility.Collapsed;
+        (install.Content, cancel.Content) = phase switch
+        {
+            UpdatePhase.Waiting => ("停止抓包并更新", "稍后安装"),
+            UpdatePhase.Deferred => ("继续安装", "放弃更新"),
+            _ => (coordinator.Retry ? "重试更新" : "一键更新", "取消下载")
+        };
     }
-    private void SetRelease(ReleaseUpdate? value)
+
+    public void Dispose()
     {
-        release = value; download.Visibility = ignore.Visibility = value is null ? Visibility.Collapsed : Visibility.Visible;
-        status.Text = value is null ? "未检测到新版" : $"发现新版 {value.Version} · 发布日期 {value.PublishedAt.LocalDateTime:yyyy-MM-dd}";
+        coordinator.Changed -= Render;
+        coordinator.Dispose();
     }
-    private void OpenRelease()
-    {
-        if (release is null) return;
-        try { Process.Start(new ProcessStartInfo(release.Url.AbsoluteUri) { UseShellExecute = true }); }
-        catch (Exception error) { notify("打开发行页失败：" + error.Message); }
-    }
-    internal void Ignore()
-    {
-        if (release is null || disposed) return;
-        try { settings.Update(current => current with { IgnoredUpdateVersion = release.Version }); SetRelease(null); }
-        catch (Exception error) { notify("保存忽略版本失败：" + error.Message); }
-    }
-    public void Dispose() { if (disposed) return; disposed = true; lifetime.Cancel(); lifetime.Dispose(); }
 }

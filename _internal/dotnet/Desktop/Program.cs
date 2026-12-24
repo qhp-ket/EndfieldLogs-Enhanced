@@ -6,7 +6,8 @@ namespace EndfieldLogs.Desktop;
 internal static class Program
 {
     [STAThread]
-    private static int Main(string[] args)
+    private static int Main(string[] args) => UpdateHost.Run(args, () => Run(args));
+    private static int Run(string[] args)
     {
         if (args is ["--check-product-startup", var startupOutput]) return ProductApplication.Run(startupCheckOutput: startupOutput);
         if (args is ["--check-navigation", var navigationOutput]) return ProductProbe.RunNavigationChecks(navigationOutput);

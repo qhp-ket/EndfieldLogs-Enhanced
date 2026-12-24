@@ -55,7 +55,7 @@ def main():
     for name, content in blobs.items():
         path = PurePosixPath(name)
         runtime_bundle = name == '_internal/data/runtime-data.zip'
-        if path.suffix.lower() in {'.pem', '.key', '.pfx', '.p12', '.exe', '.dll', '.pyd', '.zip', '.ndjson', '.pcap', '.pcapng'} and not runtime_bundle:
+        if path.suffix.lower() in {'.pem', '.pk8', '.p8', '.dpapi', '.key', '.pfx', '.p12', '.exe', '.dll', '.pyd', '.zip', '.ndjson', '.pcap', '.pcapng'} and not runtime_bundle:
             issues.append((name, 'private/binary file type'))
         if runtime_bundle:
             manifest = json.loads(blobs['_internal/data/resource-manifest.json'])

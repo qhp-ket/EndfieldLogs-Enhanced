@@ -8,7 +8,13 @@
 dotnet restore _internal/dotnet/EndfieldLogs.slnx --locked-mode
 dotnet build _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj -t:Rebuild -c Release -r win-x64 -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true
 dotnet publish _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true -o _development/verification/dotnet/candidate-publish
-python -B _development/tools/build_dotnet_portable.py --publish-directory _development/verification/dotnet/candidate-publish --target _releases/Endfield-Logs-Enhanced-0.3.1-csharp-windows-x64
+dotnet publish _internal/dotnet/Updater -r win-x64 -c Release --no-restore -o _development/verification/dotnet/updater
+dotnet build _internal/dotnet/UpdateSigner -c Release --no-restore
+[xml]$props = Get-Content -Raw _internal/dotnet/Directory.Build.props
+$version = $props.Project.PropertyGroup.Version
+$target = "_releases/Endfield-Logs-Enhanced-$version-csharp-windows-x64"
+$helper = "_development/verification/dotnet/updater/EndfieldLogs.Updater.exe"
+python -B _development/tools/build_dotnet_portable.py --publish-directory _development/verification/dotnet/candidate-publish --updater $helper --target $target
 ```
 
 `PortableAppHost=true` 调用 SDK 的 `CreateAppHost` 任务，把入口程序集设为 `_internal/app/EndfieldLogs-Enhanced.dll`，框架搜索限制为相对应用目录的 `../dotnet`。SDK 固定具体框架补丁版本，禁止版本滚动。打包器从同版本 NuGet runtime pack 收集私有运行库，依据 SDK `RuntimeList.xml` 仅选择桌面框架的 WPF profile，并同步投影其 deps 资产索引，不附带 WinForms 专用组件。包内完整提供本体所需运行库；普通开发构建仍使用原有布局，没有额外常驻启动进程。
@@ -21,6 +27,7 @@ python -B _development/tools/build_dotnet_portable.py --publish-directory _devel
 
 | 目录 | 内容 |
 | --- | --- |
+| `_internal/updater/` | 独立 Native AOT 更新器，不依赖便携运行库 |
 | `_internal/app/` | 本体及第三方托管程序集、应用 deps／runtimeconfig |
 | `_internal/dotnet/host/fxr/<版本>/` | .NET 启动组件 hostfxr |
 | `_internal/dotnet/shared/Microsoft.NETCore.App/<版本>/` | .NET 基础框架、原生运行库及诊断辅助程序 |
@@ -41,3 +48,48 @@ python -B _development/tools/build_dotnet_portable.py --publish-directory _devel
 提交前审查 diff、忽略规则和实际暂存内容，排除密钥、真实日志、个人配置、缓存、原始上游数据与测试产物。本体保留已批准的统一 RSA 运行资源，但该资源不入 Git。
 
 官网 uploader 单独交付，从校验过的官方 ZIP 原样提取，不由本体构建或修改。
+
+## 一键更新与发布签名
+
+### 常用命令
+
+从 C# 仓库根目录运行 `python -B _development/tools/release.py`。以下命令只操作本机，不上传、不修改版本号或 Git 标签。构建机需要 .NET 10 SDK、Windows 桌面运行时、Visual Studio C++ 桌面开发工具及 Windows SDK。
+
+| 子命令 | 操作 |
+|---|---|
+| `init` | 首次配置。若已有默认密钥则读取公钥，不覆盖私钥。已有公钥但本机无密钥时应先恢复 |
+| `status` | 检查本机当前密钥与源码信任列表，打印公钥 SHA-256 指纹 |
+| `backup E:\Offline\release.p8` | 在交互式窗口输入两次备份密码，生成加密备份。路径为示例 |
+| `restore E:\Offline\release.p8` | 重新输入密码，验证公钥已受信任，再以当前 Windows 账号保护并保存。不会覆盖旧文件 |
+| `rotate next-key` | 生成另一个名称的密钥并追加新公钥，保留旧密钥和当前选择 |
+| `activate next-key` | 确认新密钥受信任并切换本机签名密钥。应在过渡版发布后执行 |
+| `package` | 为已提交的版本构建主程序与更新器，生成并签名发行包，校验结果 |
+| `package --unsigned --output D:\Temp\candidate` | 不使用发布密钥，允许本地有未提交修改。仅作开发验证 |
+| `verify 完整包路径` | 检查完整 ZIP、清单、同目录的 .zip.update.json 和两处签名，无需私钥 |
+
+### 密钥管理
+
+1. 只在发布机器初始化一次。签名工具使用 ECDSA P-256 + SHA-256，生成时在工具进程内用 Windows DPAPI 的 CurrentUser 保护私钥。默认文件在 `%LOCALAPPDATA%\EndfieldLogs-Enhanced\Signing\release-key.dpapi`。本地 active.txt 只记录选用的密钥名称。不配置密码环境变量，不使用抓包密钥。
+2. 初始化只向 `Runtime/Updates/Shared/Verification/PublisherKeys.cs` 写入公开的 SPKI 公钥。核对指纹，提交公钥后用干净源码构建。普通构建、CI 与未签名验包无需正式私钥。签名时工具在内存中解密，导入后清空私钥字节。DPAPI 无法阻止同一 Windows 身份下的其他程序解密或发起签名，须保护好发布账号和构建环境。
+3. 请本人在交互式 PowerShell 运行 backup，输入独立的强密码，至少 12 个字符。密码不回显，不走命令行、环境变量或管道。备份为加密 PKCS#8，存放在离线介质并分开保管密码。复制 .dpapi 文件不能保证换机后可用。在重装系统或迁移前备份，换机后从包含原公钥的源码执行 restore 和 status。备份和恢复可用 `--name next-key` 指定密钥。密钥重名时拒绝覆盖。
+4. 正常换钥先 rotate，备份新密钥。用旧密钥签发同时信任新旧公钥的过渡版。预留用户升级时间再 activate，确认后续版本可用后再考虑移除旧公钥。客户端只检查最新正式版，跳过过渡版的用户可能需手动安装。如旧密钥已泄露，应停止使用，通过独立可信渠道重新分发。密钥丢失且无备份时也需手动建立新信任。
+
+### 正式包与差量
+
+发布前建议在 C# 分支手动运行带 `full_upgrade` 的 CI，检查独立的 Windows 升级与恢复任务。操作方法见[测试说明](../tests/README.md)。该任务使用临时密钥和模拟版本，正式候选包仍须执行前述清单与启动验证。
+
+```powershell
+python -B _development/tools/release.py status
+python -B _development/tools/release.py package
+python -B _development/tools/release.py verify $fullZip
+```
+
+- `package` 从项目读取版本，拒绝未提交改动或覆盖同名产物。在本地 `_releases/` 顶层按版本号选择低于目标版本、具有签名元数据的最新完整包，验证签名与 ZIP 后生成单跳差量。无可用前版时仅生成完整包。不会自动访问 GitHub 查找旧包，历史原包和对应签名元数据需要保留。指定 `--previous 路径` 可明确选择前版，`--full-only` 可仅生成完整包。首个签名版需要旧用户手动安装一次。
+- 低层接口 `build_dotnet_portable.py --signing-key 密钥文件路径` 接收受保护的 .dpapi 文件路径。内部通过 `UpdateSigner sign manifest|package <json> <key.dpapi>` 完成签名并验签。工具只提供公钥输出和加密备份。已签名完整包可以用 `portable_update.py` 单独生成差量，正式差量需要同时提供 `--previous` 和 `--signing-key`。
+- 客户端与 Python 工具共用 `Runtime/Updates/Shared/Contracts/ReleaseFormat.json`。该文件编入应用、更新器和签名器，签名器只编入格式与验签公共代码。仅发布工具编译签名生成与 DPAPI 代码。界面只负责显示与接收操作，UpdateCoordinator 协调下载、取消、等待空闲和重试。
+- 每个 ZIP 一起上传对应的 `.zip.sha256` 与 `.zip.update.json`。上传到同一正式 Release，标签为 `v<版本>`。核对 ZIP 文件名、GitHub 返回的 digest、大小和本地 `.report.json`。发布报告留在本地，包含文件级差异。签名器在签名后用已固定的公钥验证。
+- 完整包清单保留原有结构，增加首字段 `release_signature`。签名覆盖加上产品、格式和用途前缀的原 JSON 字节，不能改换行或重新格式化。包外元数据另签，绑定平台、布局、版本、起始版本、ZIP 名称、大小、哈希和清单摘要。完整包的 `from` 与 `base_manifest` 均为空。签名放在 ZIP 外避免循环哈希。
+- 差量 ZIP 文件名包含 `<旧版>-to-<新版>`，以 `-csharp-windows-x64-update.zip` 结尾。只含 `UPDATE.json`、完整目标清单和新增或变化的文件。删除表须与新旧签名清单的集合差相等。用 `python -B _development/tools/portable_update.py $newOfficialZip --previous $previousOfficialZip` 可单独对比，并在临时目录应用、校验差量。未签名差量仅供验证。
+- 客户端仅选从当前版本直达目标版本、比完整包小超过 10% 的差量。更新从实际 EXE 定位，不接受配置目录作为替换目标。下载、签名验证、解压和交接在后台执行。没有可信签名时保留浏览器入口。已修改的发行文件和新增重名文件阻止覆盖。
+- 事务目录 `.endfield-update/<编号>` 内有更新器副本、新旧签名清单、包元数据、暂存文件和备份。替换前先落盘 `active`，以同卷移动记录进度。新版初始化握手成功后移除标记提交。中断恢复根据签名清单与备份逐项撤销，可重复执行。恢复步骤见[用户说明](../portable/README.csharp.zh-CN.md)。
+- 在 Windows 用 `python -B _development/tools/test_portable_upgrade.py $freshTestDirectory --template $previousOfficialZip` 进行离线端到端测试。使用同一运行库版本的 C# 便携包作为模板。测试只在新目录的源码副本中配置临时公钥、提高测试版本、注入中断和禁用交互。生成物不可发布。结果记录在 `test.json`，用时含测试启动及关闭等待，磁盘数据为事务目录文件大小采样。

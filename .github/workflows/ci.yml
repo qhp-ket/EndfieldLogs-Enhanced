@@ -5,6 +5,11 @@ on:
     branches: [migration/csharp-wpf]
   pull_request:
   workflow_dispatch:
+    inputs:
+      full_upgrade:
+        description: "运行完整的 Windows 跨进程升级与恢复验收"
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -14,7 +19,7 @@ env:
   DOTNET_CLI_TELEMETRY_OPTOUT: '1'
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
+  group: ci-${{ github.workflow }}-${{ github.ref }}-${{ github.event_name }}
   cancel-in-progress: true
 
 jobs:
@@ -42,10 +47,20 @@ jobs:
           python -B _development/tools/check_documentation.py
       - name: Verify portable tools
         run: python -B -m unittest discover -s _development/tests/resources -p "test_*.py"
+      - name: Verify signed update transactions on synthetic installations
+        working-directory: _internal/dotnet
+        run: dotnet run --project ../../_development/tests/updates -c Release
       - name: Restore reviewed resources
         run: python -B _development/tools/prepare_resources.py --offline
       - name: C# contracts and fixed differential suites
         run: '& _internal/dotnet/Verify.ps1'
+      - name: Build standalone native updater
+        run: |
+          dotnet restore _internal/dotnet/Updater --locked-mode
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet publish _internal/dotnet/Updater -r win-x64 -c Release --no-restore
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          dotnet build _internal/dotnet/UpdateSigner -c Release -p:RestoreLockedMode=true
       - name: Navigation without desktop windows
         run: dotnet _internal/dotnet/Desktop/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs-Enhanced.dll --check-navigation _development/verification/dotnet/navigation.json
       - name: Product pages without desktop windows
@@ -57,4 +72,44 @@ jobs:
           name: verification-${{ github.run_id }}
           path: _development/verification/dotnet/
           if-no-files-found: ignore
+          retention-days: 14
+
+  upgrade:
+    name: Windows portable upgrade and recovery
+    if: github.event_name == 'workflow_dispatch' && inputs.full_upgrade
+    runs-on: windows-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Set up .NET
+        uses: actions/setup-dotnet@26b0ec14cb23fa6904739307f278c14f94c95bf1 # v5
+        with:
+          global-json-file: _internal/dotnet/global.json
+      - name: Set up Python tools
+        uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.14.2'
+      - name: Download and verify the pinned C# runtime template
+        shell: pwsh
+        run: |
+          $url = 'https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/download/v0.3.1/Endfield-Logs-Enhanced-0.3.1-csharp-windows-x64.zip'
+          $expected = '1c7690148df628605cc026e2af9d1e539c3429313376612dd847ff8870c80dc9'
+          $archive = Join-Path $env:RUNNER_TEMP 'template.zip'
+          curl.exe --fail --location --proto '=https' --proto-redir '=https' --retry 3 --retry-all-errors --max-time 300 --silent --show-error --output $archive $url
+          if ($LASTEXITCODE) { exit $LASTEXITCODE }
+          if ((Get-FileHash -LiteralPath $archive -Algorithm SHA256).Hash -ne $expected) { throw 'Unexpected portable template digest' }
+      - name: Exercise WPF, Native AOT updater and interrupted recovery
+        shell: pwsh
+        run: |
+          python -B _development/tools/test_portable_upgrade.py "$env:RUNNER_TEMP/upgrade" --template "$env:RUNNER_TEMP/template.zip"
+      - name: Upload scenario results only
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: upgrade-results-${{ github.run_id }}
+          path: ${{ runner.temp }}/upgrade/test.json
+          if-no-files-found: warn
           retention-days: 14

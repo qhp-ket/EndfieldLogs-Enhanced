@@ -20,6 +20,15 @@ internal sealed class ResourceSignals
         var id = SkillWire.IdentityToken((detail ?? data).Get("entity_id"));
         switch (item.Type)
         {
+            case "skill_cast" when key is MifuKaitian.Chase or MifuKaitian.Skill && Text(data, "phase") is "start" or "end":
+                events.Add(BuffEvidence.Object(("event_key", new EvidenceText(key)), ("line_no", new EvidenceInteger(line)),
+                    ("target_actor_id", data.Get("owner_id")), ("phase", data.Get("phase")), ("skill_inst_id", data.Get("skill_inst_id"))));
+                return;
+            case "blackboard_dynamic" when key == MifuKaitian.CrushCount &&
+                data.Get("action_id") is EvidenceInteger { Value.IsZero: true } or EvidenceReal { Value: 0 }:
+                id = Text(data, "owner_id");
+                if (id is "" or "0" or "unknown") return;
+                break;
             case "ability_spawn" when key == Qingting.Spawn && Number(data, "action_id") is 8 or 9 or 12 or 13:
                 if (id is "unknown" or "0" || !swords.Add(id)) return;
                 break;

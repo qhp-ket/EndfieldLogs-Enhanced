@@ -18,7 +18,7 @@ internal static class ProductApplication
         // A portable installation always owns its configuration beside the executable.
         return AppContext.BaseDirectory;
     }
-    internal static int Run(string? requestedRoot = null, string? startupCheckOutput = null)
+    internal static int Run(string? requestedRoot = null, string? startupCheckOutput = null, UpdateBoot? update = null)
     {
         try
         {
@@ -29,7 +29,7 @@ internal static class ProductApplication
             SettingsStore settings = new(codec.Load(), codec);
             check?.ValidateSettings(settings.Current);
             Application app = new() { ShutdownMode = ShutdownMode.OnMainWindowClose };
-            MainWindow window = new(settings, new ResourceFiles(Path.Combine(root, "_internal")));
+            MainWindow window = new(settings, new ResourceFiles(Path.Combine(root, "_internal")), update: update);
             check?.Attach(window, settings, codec);
             var exit = app.Run(window);
             return check?.Complete(window, root) ?? exit;
@@ -39,7 +39,7 @@ internal static class ProductApplication
             using var failureLog = new RuntimeLog(Path.Combine(ResolveRoot(requestedRoot), ".dev-gui", "logs", "runtime.log"));
             failureLog.Write("程序启动失败", error);
             if (startupCheckOutput is not null) ProductStartupCheck.WriteFailure(startupCheckOutput, error);
-            else MessageBox.Show(error.Message, "启动失败", MessageBoxButton.OK, MessageBoxImage.Error);
+            else if (update == null) MessageBox.Show(error.Message, "启动失败", MessageBoxButton.OK, MessageBoxImage.Error);
             return 1;
         }
     }

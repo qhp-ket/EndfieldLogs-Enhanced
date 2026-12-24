@@ -120,6 +120,24 @@ public sealed class InputRecordingController(string executable, IReadOnlyList<st
         }
         finally { lifecycle.Release(); }
     }
+    public async Task StopForUpdateAsync()
+    {
+        await lifecycle.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            if (process is not { } owned) return;
+            if (pipe != null && !owned.HasExited)
+            {
+                using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(3));
+                await pipe.SendAsync(TraceData.Make(("command", "stop")), timeout.Token).ConfigureAwait(false);
+            }
+            await owned.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(12)).ConfigureAwait(false);
+            if (owned.ExitCode != 0) throw new IOException("输入记录进程未正常结束");
+            await CleanupAsync().ConfigureAwait(false);
+        }
+        finally { lifecycle.Release(); }
+    }
+
     public async Task StopAsync()
     {
         await lifecycle.WaitAsync().ConfigureAwait(false);

@@ -21,6 +21,8 @@ ROOT = Path(__file__).resolve().parents[2]
 CAPTURE_KEY_SHA256 = 'b83257fadefe901f708386da11ffcde0eb0dee6450a6b56fc1b85e197cab1b56'
 APP = 'EndfieldLogs-Enhanced'
 MANIFEST = 'BUILD-MANIFEST.json'
+FORMAT = json.loads((ROOT / '_internal/dotnet/Runtime/Updates/Shared/Contracts/ReleaseFormat.json').read_bytes())
+IDENTITY = FORMAT['identity']
 APPLICATION = PurePosixPath('_internal/app')
 DOTNET = PurePosixPath('_internal/dotnet')
 WEBP = PurePosixPath('_internal/native/webp')
@@ -146,7 +148,7 @@ def copy_resources(stage):
 def copy_source(stage):
     revision = subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip()
     names = subprocess.check_output(['git', 'ls-files', '--cached', '--others', '--exclude-standard', '-z'], cwd=ROOT).decode('utf8').split('\0')
-    projects = {'Core', 'Protocol', 'Native', 'Capture', 'Runtime', 'Desktop'}
+    projects = {'Core', 'Protocol', 'Native', 'Capture', 'Runtime', 'Desktop', 'Updater'}
     selected = []
     for name in sorted(set(filter(None, names))):
         path = PurePosixPath(name)
@@ -171,7 +173,9 @@ def copy_source(stage):
             '```powershell\ndotnet publish _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj '
             '-c Release -r win-x64 --self-contained false -p:PublishSingleFile=false '
             '-p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true '
-            f'-p:SourceRevisionId={revision}\n```\n\n'
+            f'-p:SourceRevisionId={revision}\n'
+            f'dotnet publish _internal/dotnet/Updater -c Release -r win-x64 -p:SourceRevisionId={revision}\n```\n\n'
+            '独立更新器使用 Native AOT，构建需要 Visual Studio 的 C++ 桌面开发工具和 Windows SDK。\n\n'
             '从已构建目录重新发布时，先用相同参数执行 `dotnet build -t:Rebuild`，'
             '确保调试符号等构建选项生效。`SourceRevisionId` 固定对应源码提交的版本元数据；'
             '无 Git 目录也可按上述命令重建。\n\n'
@@ -275,7 +279,7 @@ def copy_runtime(stage, members, frameworks):
     path.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf8')
 
 
-def stage_package(publish, target, packages, vc_runtime=None):
+def stage_package(publish, target, packages, vc_runtime=None, updater=None, signing_key=None):
     if target.exists():
         raise ValueError('Use a fresh candidate directory; an existing artifact is never overwritten')
     config = json.loads((publish / (APP + '.runtimeconfig.json')).read_text(encoding='utf8'))['runtimeOptions']
@@ -319,16 +323,29 @@ def stage_package(publish, target, packages, vc_runtime=None):
     copy_resources(target)
     copy_vc_runtime(target, vc_runtime)
     copy_source(target)
+    if updater:
+        copy_file(updater, target / '_internal/updater/EndfieldLogs.Updater.exe')
+        core = next(row for row in frameworks if row['name'] == 'Microsoft.NETCore.App')
+        notices = 'THIRD-PARTY-NOTICES.TXT'
+        aot = packages / 'runtime.win-x64.microsoft.dotnet.ilcompiler' / core['version'] / notices
+        if digest(aot) != digest(packages / 'microsoft.netcore.app.runtime.win-x64' / core['version'] / notices):
+            copy_file(aot, target / 'licenses/NativeAOT-THIRD-PARTY-NOTICES.txt')
+    if signing_key and not updater:
+        raise ValueError('Signed packages require the Native AOT updater')
     copy_licenses(target, packages, frameworks)
     copy_file(ROOT / '_development/portable/README.csharp.zh-CN.md', target / 'README.zh-CN.md')
-    manifest = dict(schema_version=1, component='csharp-wpf-candidate', version=version, runtime='win-x64-private-dotnet', layout='private-frameworks-v1', frameworks=frameworks,
+    manifest = dict(IDENTITY, version=version, frameworks=frameworks,
                     framework_profiles={'Microsoft.WindowsDesktop.App': 'WPF'},
                     source_commit=subprocess.check_output(['git', 'rev-parse', 'HEAD'], cwd=ROOT, text=True).strip(),
                     source_dirty=bool(subprocess.check_output(['git', 'status', '--porcelain', '--untracked-files=normal'], cwd=ROOT)),
                     files=inventory(target))
     (target / MANIFEST).write_text(json.dumps(manifest, ensure_ascii=False, indent=2) + '\n', encoding='utf8')
-    verify_tree(target)
-    return manifest
+    if signing_key:
+        if manifest['source_dirty']:
+            raise ValueError('Refuse to sign a package from a dirty worktree')
+        from portable_update import sign
+        sign(target / MANIFEST, 'manifest', signing_key)
+    return verify_tree(target)
 
 
 def package_zip(stage):
@@ -388,10 +405,16 @@ def main():
     parser.add_argument('--target', type=Path, required=True)
     parser.add_argument('--packages', type=Path, default=ROOT / '.nuget/packages')
     parser.add_argument('--vc-runtime', type=Path, help='Reviewed app-local vcruntime140.dll; defaults to local resource or VS redist')
+    parser.add_argument('--updater', required=True, type=Path)
+    parser.add_argument('--signing-key', type=Path)
+    parser.add_argument('--previous', type=Path)
     args = parser.parse_args()
     stage = args.target.resolve()
-    manifest = stage_package(args.publish_directory.resolve(), stage, args.packages.resolve(), args.vc_runtime)
+    manifest = stage_package(args.publish_directory.resolve(), stage, args.packages.resolve(), args.vc_runtime, args.updater, args.signing_key)
     archive = package_zip(stage)
+    if args.signing_key or args.previous:
+        from portable_update import publish
+        publish(archive, args.previous, args.signing_key)
     print(json.dumps(dict(files=len(manifest['files']), extracted_bytes=sum(row['bytes'] for row in manifest['files']), zip_bytes=archive.stat().st_size,
                           zip_sha256=digest(archive), source_dirty=manifest['source_dirty']), indent=2))
 

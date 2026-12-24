@@ -7,7 +7,7 @@ namespace EndfieldLogs.Core.Resources;
 internal sealed record Origin(string[] Owners, double Fraction = 1, double Until = double.PositiveInfinity,
     double Cap = double.PositiveInfinity, double BaseUntil = 0, double BaseFraction = 0)
 {
-    // Weights represent generated resources only. Conversion never includes the eventual 50% split.
+    // Weights represent generated resources only. Conversion never includes the eventual payout.
     internal IReadOnlyDictionary<string, double>? Weights { get; init; }
     internal IEnumerable<KeyValuePair<string,double>> Shares()
     {
@@ -96,6 +96,8 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
     private (double Time, string Actor, Stack Stack)? frozen;
 
     internal Origin? Effect(int line) => effects.GetValueOrDefault(line);
+    internal Origin? ExpiringGuard(double time, int count) =>
+        physical is { End: > 0 } stack && stack.End == time ? stack.Consume(count) : null;
 
     internal void Observe(EvidenceObject row)
     {
