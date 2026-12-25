@@ -2,13 +2,15 @@
 
 Windows x64，使用 `_internal/dotnet/global.json` 指定的 .NET SDK 10.0.403。NuGet 版本及内容哈希由各项目的 `packages.lock.json` 固定。
 
-在仓库根目录执行：
+从仓库根目录准备资源，再进入 `_internal/dotnet` 执行构建命令，以便 .NET CLI 读取该目录的 `global.json`。
 
 ```powershell
-dotnet restore _internal/dotnet/EndfieldLogs.slnx --locked-mode
 python -B _development/tools/prepare_resources.py --offline
 python -B _development/tools/prepare_native.py
-dotnet run --project _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj -c Release --no-restore
+Push-Location _internal/dotnet
+dotnet restore EndfieldLogs.slnx --locked-mode
+dotnet run --project Desktop/EndfieldLogs.Desktop.csproj -c Release --no-restore
+Pop-Location
 ```
 
 运行资源从已校验的源码恢复包离线提取。抓包另需系统 Npcap、用户游戏目录及批准的运行资源，见 [运行资源](runtime-resources.md)。SDL3 按清单从官方发行包准备；可用 `--archive PATH --offline` 复用本地下载。

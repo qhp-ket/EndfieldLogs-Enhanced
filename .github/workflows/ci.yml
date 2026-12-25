@@ -55,12 +55,14 @@ jobs:
       - name: C# contracts and fixed differential suites
         run: '& _internal/dotnet/Verify.ps1'
       - name: Build standalone native updater
+        working-directory: _internal/dotnet
         run: |
-          dotnet restore _internal/dotnet/Updater --locked-mode
+          dotnet --version
+          dotnet restore Updater --locked-mode
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet publish _internal/dotnet/Updater -r win-x64 -c Release --no-restore
+          dotnet publish Updater -r win-x64 -c Release --no-restore
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
-          dotnet build _internal/dotnet/UpdateSigner -c Release -p:RestoreLockedMode=true
+          dotnet build UpdateSigner -c Release -p:RestoreLockedMode=true
       - name: Navigation without desktop windows
         run: dotnet _internal/dotnet/Desktop/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs-Enhanced.dll --check-navigation _development/verification/dotnet/navigation.json
       - name: Product pages without desktop windows

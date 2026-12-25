@@ -5,11 +5,13 @@
 在仓库根目录执行（发布输出和候选目录均使用新目录）：
 
 ```powershell
-dotnet restore _internal/dotnet/EndfieldLogs.slnx --locked-mode
-dotnet build _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj -t:Rebuild -c Release -r win-x64 -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true
-dotnet publish _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true -o _development/verification/dotnet/candidate-publish
-dotnet publish _internal/dotnet/Updater -r win-x64 -c Release --no-restore -o _development/verification/dotnet/updater
-dotnet build _internal/dotnet/UpdateSigner -c Release --no-restore
+Push-Location _internal/dotnet
+dotnet restore EndfieldLogs.slnx --locked-mode
+dotnet build Desktop/EndfieldLogs.Desktop.csproj -t:Rebuild -c Release -r win-x64 -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true
+dotnet publish Desktop/EndfieldLogs.Desktop.csproj -c Release -r win-x64 --self-contained false -p:PublishSingleFile=false -p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true -o ../../_development/verification/dotnet/candidate-publish
+dotnet publish Updater -r win-x64 -c Release --no-restore -o ../../_development/verification/dotnet/updater
+dotnet build UpdateSigner -c Release --no-restore
+Pop-Location
 [xml]$props = Get-Content -Raw _internal/dotnet/Directory.Build.props
 $version = $props.Project.PropertyGroup.Version
 $target = "_releases/Endfield-Logs-Enhanced-$version-csharp-windows-x64"

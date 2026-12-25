@@ -27,7 +27,9 @@
 
 ```powershell
 python -B _development/tools/build_axis_rules.py ../references/akedata-axis
-dotnet run --project _internal/dotnet/Specs -c Release -- --groups history-analysis,damage-ledger
+Push-Location _internal/dotnet
+dotnet run --project Specs -c Release -- --groups history-analysis,damage-ledger
+Pop-Location
 ```
 
 审查 `Runtime/Resources/axis_rules.json` 数值变化。新增映射须同时检查导出文件能被上游解析、技能分组和槽位正确。使用相同敌人、技能等级、装备、随机种子、模拟区间在独立参考工程运行，逐击比较帧、伤害和分配，分别核对团队总量和各角色份额。Specs 内置双人基准，覆盖弹道、导电、击飞和交叠终结技。复杂队伍仍需独立差分。原始数据、个人工程、参考仓库和验证结果不入库。

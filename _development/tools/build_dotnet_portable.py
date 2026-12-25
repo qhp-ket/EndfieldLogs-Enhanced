@@ -170,11 +170,11 @@ def copy_source(stage):
             bundle.write(source, path.as_posix())
         bundle.writestr('README.zh-CN.md',
             '# C#／WPF 对应源码\n\n使用 .NET SDK 10.0.403，在本目录运行：\n\n'
-            '```powershell\ndotnet publish _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj '
+            '```powershell\nPush-Location _internal/dotnet\ndotnet publish Desktop/EndfieldLogs.Desktop.csproj '
             '-c Release -r win-x64 --self-contained false -p:PublishSingleFile=false '
             '-p:PublishTrimmed=false -p:DebugType=None -p:DebugSymbols=false -p:PortableAppHost=true '
             f'-p:SourceRevisionId={revision}\n'
-            f'dotnet publish _internal/dotnet/Updater -c Release -r win-x64 -p:SourceRevisionId={revision}\n```\n\n'
+            f'dotnet publish Updater -c Release -r win-x64 -p:SourceRevisionId={revision}\nPop-Location\n```\n\n'
             '独立更新器使用 Native AOT，构建需要 Visual Studio 的 C++ 桌面开发工具和 Windows SDK。\n\n'
             '从已构建目录重新发布时，先用相同参数执行 `dotnet build -t:Rebuild`，'
             '确保调试符号等构建选项生效。`SourceRevisionId` 固定对应源码提交的版本元数据；'
