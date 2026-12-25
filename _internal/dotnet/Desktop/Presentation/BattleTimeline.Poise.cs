@@ -50,6 +50,7 @@ internal sealed partial class BattleTimeline
         var sample = axis.Track.Samples.LastOrDefault(sample => sample.Time <= stamp);
         var prefix = $"{stamp / 1000:N3} 秒 · {axis.Track.Name}";
         if (sample is null) return prefix + " · 失衡值未知（此前没有观测）";
+        if (IsTheory) return $"{prefix}\n模拟失衡值 {sample.Value:N3} · {sample.Time / 1000:N3} 秒";
         var evidence = Math.Abs(sample.Time - stamp) < .001 ? "实测" : $"最近观测 {sample.Time / 1000:N3} 秒；不推算期间变化";
         return $"{prefix}\n失衡观测值 {sample.Value:N3} · {evidence}" + (sample.Ambiguous ? "\n同刻多目标命中，目标未绑定" : "");
     }

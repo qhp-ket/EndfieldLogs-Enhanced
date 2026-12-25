@@ -64,6 +64,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
     internal event Action<string>? LaneSettingsRequested;
     internal IReadOnlyList<TimelineMark> Marks => marks;
     internal IReadOnlyList<TimelineSkillOption> SkillOptions(string owner) => TimelineSkills.Options(marks.Select(mark => mark.Skill).OfType<TimelineSkill>(), owner);
+    private bool IsTheory => snapshot.Get("axis_sp") is EvidenceArray;
     internal IReadOnlyList<TimelineSkillLane> RoleLanes(string owner) => TimelineSkills.Resolve(SkillOptions(owner), owner, laneConfigs.Get(owner));
     internal IReadOnlyList<(string Owner, string Lane)> VisibleRows => Lanes();
     internal IReadOnlyList<(Rect Bounds, string Owner)> SettingsAreas => settingsAreas;
@@ -142,7 +143,8 @@ internal sealed partial class BattleTimeline : FrameworkElement
     {
         List<TimelineMark> result = [];
         foreach (var skill in TimelineSkills.Build(report)) result.Add(new(skill.Owner, skill.Cast is null ? "命中" : "施放", skill.Name, skill.Start, skill.End,
-            skill.Cast is null ? skill.Events : [skill.Cast, .. skill.Events], skill, FrameReference: SkillFrameReference.For(skill, frameRules)));
+            skill.Cast is null ? skill.Events : [skill.Cast, .. skill.Events], skill,
+            FrameReference: report.Get("axis_sp") is EvidenceArray ? null : SkillFrameReference.For(skill, frameRules)));
         var events = EvidenceView.Rows(report.Get("timeline_events")).Where(row => owners.Contains(EvidenceView.Text(row.Get("source_character_key"))) || owners.Contains(EvidenceView.Text(row.Get("target_character_key")))).ToArray();
         foreach (var episode in BuffDisplay.Build(events.Where(row => EvidenceView.Text(row.Get("lane_type")) == "buff")))
         {

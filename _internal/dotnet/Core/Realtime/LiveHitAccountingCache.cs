@@ -11,7 +11,7 @@ namespace EndfieldLogs.Core.Realtime;
 internal sealed class LiveHitAccountingCache
 {
     private sealed record Entry(EvidenceObject Source, EvidenceObject Contributions, int BlockerCount,
-        bool IntegerTimes, BigInteger Latest, int FirstLatest, int FirstUnresolved);
+        bool IntegerTimes, BigInteger Latest, int FirstLatest, int FirstUnresolved, double? PreviousDirect);
     private readonly List<Entry> rows = [];
     private struct BasisCheckpoint
     {
@@ -19,6 +19,8 @@ internal sealed class LiveHitAccountingCache
         internal PythonNumericSum.Accumulator Total;
     }
     private readonly List<BasisCheckpoint> basis = [];
+    private readonly Dictionary<string, double> direct = new(StringComparer.Ordinal);
+    internal IReadOnlyDictionary<string, double> Direct => direct;
     internal int UnchangedPrefix { get; private set; }
     internal long PreparedHits { get; private set; }
     internal long BasisPreparedHits { get; private set; }
@@ -27,13 +29,19 @@ internal sealed class LiveHitAccountingCache
     // Diagnostic/full-evidence callers can still request rows; summaries retain only counts.
     internal IEnumerable<EvidenceObject> Blockers => rows.SelectMany(row => AllocationPreflight.HitBlockers(row.Source));
 
-    internal void Clear() { rows.Clear(); basis.Clear(); UnchangedPrefix = 0; }
+    internal void Clear() { rows.Clear(); basis.Clear(); direct.Clear(); UnchangedPrefix = 0; }
 
     internal void Update(IReadOnlyList<ReportHitInput> hits)
     {
         var first = 0;
         while (first < Math.Min(rows.Count, hits.Count) && ReferenceEquals(rows[first].Source, hits[first].Evidence)) first++;
         UnchangedPrefix = first;
+        for (int i = rows.Count - 1; i >= first; --i)
+        {
+            if (rows[i].Source.Get("character_key") is not EvidenceText owner) continue;
+            if (rows[i].PreviousDirect is { } previous) direct[owner.Value] = previous;
+            else direct.Remove(owner.Value);
+        }
         rows.RemoveRange(first, rows.Count - first);
         if (basis.Count > first) basis.RemoveRange(first, basis.Count - first);
         for (var index = first; index < hits.Count; index++)
@@ -55,7 +63,14 @@ internal sealed class LiveHitAccountingCache
             var contributions = hit.Get("rdps_contributions") as EvidenceObject
                 ?? (EvidenceObject)FrozenEvidence.Capture(new EvidenceObject(new Dictionary<string, EvidenceValue>()));
             var blockers = (previous?.BlockerCount ?? 0) + AllocationPreflight.HitBlockerCount(hit);
-            rows.Add(new(hit, contributions, blockers, integer, latest, firstLatest, unresolved));
+            double? previousDirect = null;
+            if (hit.Get("character_key") is EvidenceText owner)
+            {
+                if (direct.TryGetValue(owner.Value, out var saved)) previousDirect = saved;
+                if (contributions.Fields.TryGetValue(owner.Value, out var amount))
+                    direct[owner.Value] = saved + EffectIdentity.Float(amount);
+            }
+            rows.Add(new(hit, contributions, blockers, integer, latest, firstLatest, unresolved, previousDirect));
             PreparedHits++;
         }
     }

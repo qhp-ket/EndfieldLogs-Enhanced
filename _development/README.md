@@ -4,6 +4,7 @@
 
 - [开发环境](docs/development-environment.md)：SDK、资源及启动命令。
 - [架构与验证范围](docs/csharp-migration.md)：各模块职责、差分基准及尚未完成的实机验收。
+- [Endaxis 工程与本地模拟](docs/endaxis.md)涵盖工程映射、规则来源和模拟范围。
 - [运行资源](docs/runtime-resources.md)、[原生皮肤](docs/overlay-templates.md)。
 - [JSONL 协议](docs/trace-jsonl.md)、[简报质量契约](docs/snapshot-quality-contract.md)。
 - [打包](docs/portable-packaging.md)、[许可](docs/licensing.md)、[测试](tests/README.md)。
@@ -14,4 +15,4 @@
 
 本地签名、换钥和打包的统一入口是 `python -B _development/tools/release.py --help`。普通测试只使用临时密钥。
 
-0.3.1 仅构建 C#／WPF 便携本体，具体文件名、私有运行时及解压搬目录检查见 [打包](docs/portable-packaging.md)。历史选择和兼容导出的上下文、跨午夜日期与默认命名约定见 [JSONL 协议](docs/trace-jsonl.md)；相关回归使用 `trace-event-history`、`history-analysis`、`trace-export` 组，桌面默认入口另做构建检查。
+0.3.2 仅构建 C#／WPF 便携本体，完整包、签名元数据和解压搬目录检查见[打包说明](docs/portable-packaging.md)。历史选择和兼容导出的上下文、跨午夜日期与默认命名约定见 [JSONL 协议](docs/trace-jsonl.md)。相关回归使用 `trace-event-history`、`history-analysis`、`trace-export` 组，桌面默认入口另做构建检查。

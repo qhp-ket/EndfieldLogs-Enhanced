@@ -7,7 +7,7 @@ using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.History;
 using EndfieldLogs.Runtime.Realtime;
 
-internal static class HistorySpecs
+internal static partial class HistorySpecs
 {
     private const string Hit = "[00:00:01.100] HP_V2 #1 src=chr_0001_test atk=chr_0001_test tgt=eny_0001_test skill=chr_0001_test_normal_skill hit=100";
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(15);
@@ -138,6 +138,8 @@ internal static class HistorySpecs
 
     public static void Analysis(Action<bool, string> check)
     {
+        EndaxisSpecs.Verify(check);
+        PersistentReports(check);
         var folder = Directory.CreateTempSubdirectory("endfield-history-analysis-");
         try
         {

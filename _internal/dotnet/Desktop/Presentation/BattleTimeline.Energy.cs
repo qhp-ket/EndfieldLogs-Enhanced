@@ -32,7 +32,7 @@ internal sealed partial class BattleTimeline
         var left = viewportX + Labels + 6;
         if (Energy.Samples.Count > 0)
         {
-            Text(dc, "● 实测  ┄ 推算", new(left, top + 2), Ink, 10);
+            Text(dc, IsTheory ? "● 模拟技力" : "● 实测  ┄ 推算", new(left, top + 2), Ink, 10);
             left += 92 * fontScale;
         }
         if (hasHeavyExecution)
@@ -56,7 +56,7 @@ internal sealed partial class BattleTimeline
             .OrderBy(change => Math.Abs(change.Time - stamp))
             .Select(change => $"{BattleDetails.Time(change.Time, frames)}  {names.GetValueOrDefault(change.Actor, change.Actor)}  "
                 + $"{EnergyDisplay.Label(change.Kind)} {Math.Abs(change.Delta) / 100:0.##} 格"
-                + (change.Kind == "spent" ? "（技能表）" : "")
+                + (IsTheory ? "（模拟）" : change.Kind == "spent" ? "（技能表）" : "")
                 + (change.Before == null ? "（余额未知）" : $" · {change.Before:0.##} → {change.After:0.##} 点")
                 + $"  {change.Skill}");
         return string.Join("\n", matches);

@@ -25,12 +25,11 @@ internal sealed record HistoryRow(HistoryRecord Record)
 }
 
 /// <summary>Index rows stay lightweight; only explicit loading asks Runtime for a complete report.</summary>
-internal sealed class HistoryPage : DockPanel
+internal sealed partial class HistoryPage : DockPanel
 {
     private readonly HistoryController history;
     private readonly Action<Task> track;
     private readonly Action<string> notify;
-    private readonly Action returnLive;
     private readonly HistoryList table = new();
     private readonly TextBlock state = Ui.Text("");
     private readonly TextBlock sourceState = Ui.Text("悬浮窗：实时日志");
@@ -38,49 +37,52 @@ internal sealed class HistoryPage : DockPanel
     private readonly Button loadButton, analysisButton, renameButton, importButton, removeButton, exportButton;
     private readonly Func<string>? logDirectory;
     private HistoryRecord? selectedRecord;
+    internal HistoryRecord? EndaxisSelection { get; private set; }
+    internal event Action<HistoryRecord?>? EndaxisSelectionChanged;
+    internal bool AxisOverlay { get; set; }
+    internal event Action? EndaxisRequested;
     internal HistoryList RecordsTable => table;
     private bool refreshing;
     internal event Action<string, string>? SourceRenamed;
     public HistoryPage(HistoryController history, Action<Task> track, Action<string> notify, Action returnLive, BattleSummaryView? summary = null, Func<string>? logDirectory = null)
     {
-        this.history = history; this.track = track; this.notify = notify; this.returnLive = returnLive;
+        this.history = history; this.track = track; this.notify = notify;
         this.summary = summary ?? new(); this.logDirectory = logDirectory;
-        StackPanel body = new() { Margin = new(0, 14, 8, 20) }; body.Children.Add(this.summary);
-        Grid split = new() { Margin = new(0, 20, 0, 0) };
-        split.ColumnDefinitions.Add(new() { Width = new(260), MinWidth = 210 }); split.ColumnDefinitions.Add(new() { Width = new(12) }); split.ColumnDefinitions.Add(new() { Width = new(1, GridUnitType.Star) });
-        split.RowDefinitions.Add(new() { Height = GridLength.Auto }); split.RowDefinitions.Add(new() { Height = GridLength.Auto });
-        StackPanel actions = new();
-        Button Command(string text, Action action, bool primary = false)
+        Button Command(string text, Action action, string hint, bool primary = false)
         {
-            var button = Ui.Button(text, () => { try { action(); } catch (Exception error) { notify(error.Message); } }, primary);
-            button.HorizontalAlignment = HorizontalAlignment.Stretch; button.Margin = new(0, 0, 0, 10); actions.Children.Add(button); return button;
+            var button = Ui.Button(text, () =>
+            {
+                try { action(); }
+                catch (Exception error) { notify(error.Message); }
+            }, primary);
+            button.ToolTip = hint;
+            return button;
         }
-        loadButton = Command("加载选中记录", () => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key))), true);
-        analysisButton = Command("战斗时间轴 / 技能构成…", () => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: true)));
-        analysisButton.ToolTip = "按需分析最后选中的一场记录；保留多选和当前记录状态。";
-        renameButton = Command("重命名文件…", Rename); Command("打开所在文件夹", OpenFolder);
-        importButton = Command("导入 trace 日志…", Import);
-        var importHint = Ui.Text("引用原文件，不复制；完整统计在点击加载后计算"); importHint.Margin = new(0, 0, 0, 12); actions.Children.Add(importHint);
-        exportButton = Command("导出官网兼容日志…", Export);
-        exportButton.ToolTip = "仅导出当前选中的一场战斗及其完整证据；多选时使用最后选中项。另存为官网上传器可读取的 .log。";
-        removeButton = Command("从列表移除选中记录", () => { history.Remove(history.SelectedRecords.Select(row => row.Key)); RefreshRows(); if (history.DisplayedKey is null) returnLive(); });
-        var removeHint = Ui.Text("Ctrl / Shift 多选；加载后仅展示最后选中项。移除不会删除原始日志文件，重新导入 trace 可恢复。"); removeHint.Margin = new(0, 0, 0, 12); actions.Children.Add(removeHint);
-        Command("返回实时日志", returnLive); actions.Children.Add(sourceState);
-        PageCard operations = new("记录操作", actions); split.Children.Add(operations);
-        GridSplitter divider = new() { Width = 6, HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Stretch, Background = System.Windows.Media.Brushes.Transparent, ResizeBehavior = GridResizeBehavior.PreviousAndNext };
-        Grid.SetColumn(divider, 1); split.Children.Add(divider);
-        DockPanel listing = new(); DockPanel toolbar = new() { Margin = new(0, 0, 0, 14) };
-        state.HorizontalAlignment = HorizontalAlignment.Right; state.VerticalAlignment = VerticalAlignment.Center; SetDock(state, Dock.Right); toolbar.Children.Add(state);
-        WrapPanel listActions = new(); listActions.Children.Add(Ui.Button("刷新记录", () => track(history.RefreshAsync()), true));
-        listActions.Children.Add(Ui.Button("全选", table.SelectAll));
-        ComboBox display = new() { ItemsSource = new[] { "简略信息", "详细表格" }, SelectedIndex = 0, MinWidth = 106, MinHeight = 32, Margin = new(0, 0, 8, 6), VerticalAlignment = VerticalAlignment.Center, ToolTip = "详细表格保留列宽调整、数值排序和列选择复制" };
-        display.SelectionChanged += (_, _) => table.SetRecordLayout(display.SelectedIndex == 0); listActions.Children.Add(display);
-        toolbar.Children.Add(listActions); SetDock(toolbar, Dock.Top); listing.Children.Add(toolbar);
+        void Load(bool details) => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: details));
+        analysisButton = Command("战斗时间轴", () => Load(true), "查看时间轴、技能构成和敌方数据。也可双击一条战斗记录。", true);
+        loadButton = Command("加载选中记录", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
+        var live = Command("返回实时日志", returnLive, "将悬浮窗切回实时数据，保留列表选择。");
+        var refresh = Command("刷新记录", () => track(history.RefreshAsync()), "重新扫描战斗日志目录");
+        var all = Command("全选", table.SelectAll, "全选记录，也可用 Ctrl 或 Shift 多选。");
+        renameButton = Command("重命名文件…", Rename, "重命名源文件及配套输入记录 (F2)");
+        var folder = Command("打开所在文件夹", OpenFolder, "在文件资源管理器中定位日志文件");
+        removeButton = Command("从列表移除选中记录", () =>
+        {
+            history.Remove(history.SelectedRecords.Select(row => row.Key));
+            RefreshRows();
+            if (history.DisplayedKey is null && !AxisOverlay) returnLive();
+        }, "从列表移除所选记录，保留原始文件。可重新导入 trace 恢复。");
+        importButton = Command("导入 trace…", Import, "引用原文件，加载时计算完整统计。支持多选。");
+        exportButton = Command("导出官网日志…", Export, "导出最后选中一场的完整证据，供官网上传器读取。");
+        var axis = Command("导入/导出Endaxis工程...", () => EndaxisRequested?.Invoke(),
+            "导出选中的战斗或打开已有工程，计算伤害并查看时间轴。");
+        BuildLayout(live, refresh, all, folder, axis);
+        BindRecordCommands(folder);
         HistoryColumn.Add(table, "时间", nameof(HistoryRow.Started), row => row.Started, width: 165);
-        HistoryColumn.Add(table, "战斗", nameof(HistoryRow.Name), row => row.Name, width: 260);
-        HistoryColumn.Add(table, "角色", nameof(HistoryRow.Players), row => row.Players, width: 240);
+        HistoryColumn.Add(table, "战斗", nameof(HistoryRow.Name), row => row.Name, width: 210);
+        HistoryColumn.Add(table, "角色", nameof(HistoryRow.Players), row => row.Players, width: 212);
         HistoryColumn.Add(table, "DMG", nameof(HistoryRow.Damage), row => row.Damage, true, "N0");
-        HistoryColumn.Add(table, "DPS", nameof(HistoryRow.Dps), row => row.Dps, true, "N1");
+        HistoryColumn.Add(table, "DPS", nameof(HistoryRow.Dps), row => row.Dps, true, "N1", 98);
         HistoryColumn.Add(table, "秒", nameof(HistoryRow.Duration), row => row.Duration, true, "N1", 70);
         table.SetRecordLayout(true);
         table.SelectionMode = SelectionMode.Extended;
@@ -94,18 +96,7 @@ internal sealed class HistoryPage : DockPanel
         {
             if (args.ChangedButton == MouseButton.Left && args.OriginalSource is DependencyObject source
                 && ItemsControl.ContainerFromElement(table, source) is ListViewItem { Content: HistoryRow })
-                track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: true));
-        };
-        table.MinHeight = 360; table.Height = 400; listing.Children.Add(table);
-        PageCard records = new("记录列表", listing); Grid.SetColumn(records, 2); split.Children.Add(records); body.Children.Add(split);
-        Children.Add(new ScrollViewer { Content = body, VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        SizeChanged += (_, _) =>
-        {
-            var narrow = ActualWidth < 690; split.ColumnDefinitions[0].MinWidth = narrow ? 0 : 210;
-            if (narrow) split.ColumnDefinitions[0].Width = new(1, GridUnitType.Star);
-            else if (split.ColumnDefinitions[0].Width.IsStar) split.ColumnDefinitions[0].Width = new(260);
-            split.ColumnDefinitions[1].Width = new(narrow ? 0 : 12); split.ColumnDefinitions[2].Width = narrow ? new(0) : new(1, GridUnitType.Star);
-            Grid.SetColumn(records, narrow ? 0 : 2); Grid.SetRow(records, narrow ? 1 : 0); records.Margin = new(0, narrow ? 16 : 0, 0, 0); divider.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+                Load(true);
         };
         UpdateState();
     }
@@ -127,10 +118,25 @@ internal sealed class HistoryPage : DockPanel
         var selected = history.SelectedRecords; var last = selected.LastOrDefault();
         state.Text = $"共 {history.Records.Count} 条 · 已选 {selected.Count} 条" + (history.Busy ? " · 正在索引或分析…" : "");
         loadButton.IsEnabled = analysisButton.IsEnabled = removeButton.IsEnabled = exportButton.IsEnabled = last is not null && !history.Busy;
+        var exportable = history.Busy ? null : last;
+        if (!ReferenceEquals(EndaxisSelection, exportable))
+        {
+            EndaxisSelection = exportable;
+            EndaxisSelectionChanged?.Invoke(exportable);
+        }
         renameButton.IsEnabled = last is not null && !history.Busy && selected.Select(row => row.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
         importButton.IsEnabled = !history.ImportPending;
-        sourceState.Text = history.DisplayedKey is null ? "悬浮窗：实时日志" : "悬浮窗：历史 · " + (history.Record?.Label ?? "已加载");
-        if (!ReferenceEquals(selectedRecord, last)) { selectedRecord = last; summary.SetRecord(last); }
+        sourceState.Text = AxisOverlay ? "悬浮窗 · Endaxis 理论模拟" : history.DisplayedKey is null ? "悬浮窗 · 实时日志" :
+            "悬浮窗 · 历史战斗" + (history.Record is { } record
+                ? DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAtMs).ToLocalTime().ToString("  MM-dd HH:mm:ss") : "");
+        sourceState.ToolTip = AxisOverlay || history.DisplayedKey is null ? null : history.Record?.Label;
+        if (!ReferenceEquals(selectedRecord, last))
+        {
+            selectedRecord = last;
+            summary.SetRecord(last);
+            fileName.Text = Path.GetFileName(last?.FilePath) ?? "";
+            fileName.ToolTip = last?.FilePath;
+        }
     }
     private void OpenFolder()
     {
@@ -151,7 +157,11 @@ internal sealed class HistoryPage : DockPanel
     private void Rename()
     {
         if (history.SelectedRecords.LastOrDefault() is not { } row) return;
-        var label = Ui.Ask(Window.GetWindow(this), "重命名日志", "同一文件中的战斗及配套输入记录会一起更名", "");
+        var stem = Path.GetFileNameWithoutExtension(row.FilePath);
+        var separator = stem.IndexOf(" -- ", StringComparison.Ordinal);
+        var current = separator < 0 ? "" : stem[(separator + 4)..];
+        var label = Ui.Ask(Window.GetWindow(this), "重命名日志",
+            $"为 {Path.GetFileName(row.FilePath)} 设置文件名后缀。\n同一文件中的所有战斗及配套输入记录会一起更名。", current);
         if (label is null) return;
         var destination = history.Rename(row.FilePath, label); SourceRenamed?.Invoke(row.FilePath, destination); RefreshRows(); notify("日志及配套引用已更新。");
     }

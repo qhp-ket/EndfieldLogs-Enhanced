@@ -7,6 +7,7 @@
     <EmbeddedResource Include="Updates/Shared/Contracts/ReleaseFormat.json" LogicalName="EndfieldLogs.ReleaseFormat.json" />
     <EmbeddedResource Include="Overlays/Skins/*.json" LogicalName="EndfieldLogs.Skins.%(Filename)%(Extension)" />
     <EmbeddedResource Include="Resources/skill_names_zh.json" LogicalName="EndfieldLogs.SkillNames.json" />
+    <EmbeddedResource Include="Resources/axis_rules.json" LogicalName="EndfieldLogs.AxisRules.json" />
     <InternalsVisibleTo Include="EndfieldLogs.Specs" />
   </ItemGroup>
 </Project>

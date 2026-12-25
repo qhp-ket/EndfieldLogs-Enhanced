@@ -32,7 +32,7 @@ internal static class LiveEngineCases
                 if (step.Get("reset") is EvidenceBoolean { Value: true }) engine.Reset();
                 var snapshot = engine.Snapshot(((EvidenceArray)step.Get("lines")).Items.Cast<EvidenceText>().Select(row => row.Value).ToArray(),
                     (step.Get("timer") as EvidenceText)?.Value, step.Get("summary") is EvidenceBoolean { Value: true });
-                actual.Add(FieldCases.Canonical(snapshot));
+                actual.Add(FieldCases.Canonical(OrdinarySnapshotContract.Comparable(snapshot)));
             }
             output.Add(new JsonObject { ["name"] = test["name"]!.GetValue<string>(), ["actual"] = actual,
                 ["passed"] = JsonNode.DeepEquals(actual, test["expected"]) });

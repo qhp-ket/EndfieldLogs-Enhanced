@@ -34,6 +34,11 @@ internal static class LiveEngineSpecs
             var summary = engine.Snapshot([late], summary: true)!;
             check(Damage(summary, 20) && summary.Get("quality_summary") is EvidenceObject && summary.Get("timeline_events") is EvidenceNull,
                 "The same canonical live entry publishes compact summaries for native overlays");
+            static EvidenceObject Split(EvidenceObject snapshot) =>
+                (EvidenceObject)((EvidenceObject)((EvidenceArray)snapshot.Get("participants")).Items[0]).Get("rdmg_sources");
+            check(Split(summary).Get("attacker") is EvidenceReal { Value: 20 } &&
+                Split(summary).Get("support") is EvidenceReal { Value: 0 } && Split(summary).Get("resource") is EvidenceNull &&
+                EvidenceJson.PythonEquals(Split(replaced), Split(summary)), "Rewind preserves source balances in full and live summaries");
             var other = LiveBattleEngine.Load(files, new(2026, 10, 29), TimeZoneInfo.Utc);
             check(Damage(other.Snapshot([second])!, 50) && Damage(engine.Snapshot([late])!, 20),
                 "Separate live sessions keep ingestion, totals and published views independent");

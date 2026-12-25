@@ -57,11 +57,12 @@ internal sealed partial class MainWindow : Window
         capture = captureFactory?.Invoke(settings) ?? new(resources, settings);
         independent = independentFactory?.Invoke(settings, capture.SetStreams, QueueNotice) ?? ServiceComposition.Independent(settings, capture.SetStreams, QueueNotice);
         overlays = new(settings, QueueNotice);
-        overlays.RequirementsChanged += _ => UpdateRequirements();
+        overlays.RequirementsChanged += _ => { UpdateRequirements(); SyncAxisOverlay(); };
         resourceWeights = ActiveResourceWeights();
         var analyzer = CreateHistoryAnalyzer();
         history = new(settings, new(Path.Combine(settings.Context.ApplicationRoot, ".dev-gui", "history-index"), resources: resources), analyzer, capture.IsWriting);
         historyPage = new(history, Track, Notify, ReturnLive, summary, () => settings.Current.Service.LogDirectory);
+        historyPage.EndaxisRequested += OpenEndaxis;
         historyPage.SourceRenamed += (oldPath, newPath) =>
         {
             foreach (var window in analysisWindows.ToArray()) Track(window.RelocateInputAsync(oldPath, newPath));
@@ -107,7 +108,7 @@ internal sealed partial class MainWindow : Window
     { diagnostic.AppendText(runtimeLog.Write(text, error) + "\n"); if (diagnostic.Text.Length > 64 * 1024) diagnostic.Text = diagnostic.Text[^48_000..]; diagnostic.ScrollToEnd(); }
     private void QueueNotice(string text) => messages.Enqueue(text);
     private void Guard(Action action) { try { action(); } catch (Exception error) { notice.Text = error.Message; Log("操作失败", error); } }
-    private bool ServicesBusy => capture.Running || rotatingRecording || independent.InputBusy;
+    private bool ServicesBusy => capture.Running || rotatingRecording || independent.InputBusy || axisWindow?.Busy == true;
     private async Task InstallAsync(EndfieldLogs.Runtime.Updates.UpdateJob job)
     {
         if (closing || rotatingRecording) throw new InvalidOperationException("请等记录状态切换完成后重试");
@@ -163,7 +164,7 @@ internal sealed partial class MainWindow : Window
     }
     private void UpdateRequirements() => independent.SetRequirements(overlays.Requirements.Concat(["analysis_summary"]).Concat(remoteCombo ? ["combo_snapshot"] : Array.Empty<string>()));
     internal void ReturnLive()
-    { history.ReturnLive(); summary.SetSnapshot(liveSnapshot); overlays.ReturnLive(); historyPage.UpdateState(); }
+    { historyPage.AxisOverlay = false; history.ReturnLive(); summary.SetSnapshot(liveSnapshot); overlays.ReturnLive(); historyPage.UpdateState(); SyncAxisOverlay(); }
     private ResourceWeights? ActiveResourceWeights() =>
         settings.Current.Service.ResourceAttribution ? settings.Current.Service.ResourceWeights : null;
 
@@ -185,6 +186,7 @@ internal sealed partial class MainWindow : Window
         ApplyResourceSettings();
         Ui.ApplyAppearance(this, settings.Current.ThemeMode, settings.Current.FontPercent);
         foreach (var window in analysisWindows) window.ApplyAppearance();
+        if (axisWindow != null) Ui.ApplyAppearance(axisWindow, settings.Current.ThemeMode, settings.Current.FontPercent);
         shell?.Configure(settings.Current.ToggleGuiHotkey, settings.Current.ToggleOverlaysHotkey, settings.Current.ToggleRecordingHotkey);
         independent.RefreshGameExecutable();
         independent.ApplyInputPreference();
@@ -232,11 +234,10 @@ internal sealed partial class MainWindow : Window
             {
                 historyPage.RefreshRows(); foreach (var errorText in update.Errors) Notify(errorText);
                 if (update.Kind == "analysis" && history.ReadSummarySnapshot() is { } snapshot)
-                { summary.SetSnapshot(snapshot, historical: true); overlays.ShowHistory(snapshot, history.Record?.Label ?? "已加载"); }
+                { historyPage.AxisOverlay = false; SyncAxisOverlay(); summary.SetSnapshot(snapshot, historical: true); overlays.ShowHistory(snapshot, history.Record?.Label ?? "已加载"); }
                 if (update.OpenDetails && history.ReadOnlySnapshot() is { } report)
                 {
-                    BattleAnalysisWindow window = new(report, settings, history.Record, Notify, resources) { Owner = this }; analysisWindows.Add(window);
-                    window.Closed += (_, _) => analysisWindows.Remove(window); window.Show();
+                    ShowAnalysis(report, history.Record);
                 }
             }
             historyPage.UpdateState();
@@ -250,6 +251,7 @@ internal sealed partial class MainWindow : Window
         args.Cancel = true; if (closing) return; closing = true; timer.Stop(); IsEnabled = false;
         shell?.Dispose(); updates.Dispose();
         visionSettings?.Close();
+        axisWindow?.Close();
         foreach (var window in analysisWindows.ToArray()) window.Close();
         try
         {

@@ -43,6 +43,9 @@ internal sealed partial class BattleAnalysisWindow
         detailTabs.SelectedIndex = 0;
         Ui.Column(contributions, "贡献者", nameof(ContributionShare.Name), width: 200); Ui.Column(contributions, "rDMG", nameof(ContributionShare.Value), true, "N4");
         Ui.Column(contributions, "占已分配 rDMG（%）", nameof(ContributionShare.Percent), true, "N2", 180);
+        Ui.Column(contributions, "伤害者区", nameof(ContributionShare.Attacker), true, "N4");
+        Ui.Column(contributions, "拐区", nameof(ContributionShare.Support), true, "N4");
+        Ui.Column(contributions, "资源区", nameof(ContributionShare.Resource), true, "N4");
         Ui.Column(hits, "时间／s", nameof(HitRow.Time), true, "N3"); Ui.Column(hits, "技能", nameof(HitRow.Skill), width: 210);
         Ui.Column(hits, "目标／实例", nameof(HitRow.Target), width: 170); Ui.Column(hits, "DMG", nameof(HitRow.Damage), true, "N2"); Ui.Column(hits, "rD 基数", nameof(HitRow.Basis), true, "N4");
         Ui.Column(hits, "rDMG 分配", nameof(HitRow.Split), width: 250); Ui.Column(hits, "元素", nameof(HitRow.Element));
@@ -109,6 +112,8 @@ internal sealed partial class BattleAnalysisWindow
         {
             var summary = BattleEvidence.Summary(rows);
             allocationSummary.Text = $"DMG {summary.Damage:N2} · rD 基数 {BattleDetails.Number(summary.Basis)} · 已分配 {summary.Allocated:N2}\n有分配证据 {summary.Covered}/{summary.Hits} 击；占比以已分配 rDMG 为分母。";
+            contributions.Columns[^1].Visibility = summary.Contributions.Any(c => c.Resource.HasValue)
+                ? Visibility.Visible : Visibility.Collapsed;
             contributions.ItemsSource = summary.Contributions;
             detailDirty[page] = false; return;
         }
@@ -116,7 +121,7 @@ internal sealed partial class BattleAnalysisWindow
         hits.ItemsSource = rows.Where(row => EvidenceView.Text(row.Get("event_type")) == "damage").Select(row =>
         {
             var stamp = BattleEvidence.Number(row.Get("ts_ms_from_start"));
-            var split = string.Join("；", EvidenceView.Rows(row.Get("rdps_contributions")).Select(item => TimelineSkills.CharacterName(EvidenceView.Text(item.Get("character_key")), EvidenceView.Text(item.Get("character_name"))) + " " + BattleDetails.Number(BattleEvidence.Number(item.Get("value")))));
+            var split = string.Join("；", EvidenceView.Rows(row.Get("rdps_contributions")).Select(BattleDetails.ShareText));
             return new HitRow(stamp / 1000 * (useFrames ? 30 : 1), EvidenceView.Text(row.Get("event_name")), EnemyObservations.Label(row), BattleEvidence.Number(row.Get("value")), BattleEvidence.Number(row.Get("rdps_basis_value")), split.Length > 0 ? split : "未知",
                 EnemyObservations.Elements.FirstOrDefault(element => element.Key == EvidenceView.Text(row.Get("damage_element"))).Name ?? "未知属性", EnemyObservations.HitResistance(row),
                 row.Get("poise_damage") is EvidenceObject poise ? BattleEvidence.Number(poise.Get("current_value")) : null, row);

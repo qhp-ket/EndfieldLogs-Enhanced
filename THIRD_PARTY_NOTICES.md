@@ -34,6 +34,10 @@
 
 源码依赖及 GPLv3 的选择见 `_development/docs/licensing.md`。
 
+## Endaxis 工程兼容
+
+工程格式与模拟行为参考 [Endaxis](https://github.com/Lieyuan621/Endaxis/tree/1a7eabec47c926dcbc81cb3614998d06d1ef200d)。本体独立实现 C# 读写和计算，不分发 Endaxis 源码、模拟内核、运行时或美术资源。技能与角色数值从 AKEData 提取，标识用于工程互操作。
+
 ## 输入与视觉功能
 
 SDL3 来自 [libsdl-org/SDL](https://github.com/libsdl-org/SDL)，采用 zlib 许可；

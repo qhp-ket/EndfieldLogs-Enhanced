@@ -28,7 +28,7 @@ internal static class LivePublicationCases
             {
                 if (frame is null) return null;
                 if (!streams.TryGetValue(frame.StreamId, out var id)) streams[frame.StreamId] = id = "stream-" + streams.Count;
-                return FieldCases.Canonical((frame with { StreamId = id }).ToEvidence());
+                return FieldCases.Canonical((frame with { StreamId = id, Snapshot = OrdinarySnapshotContract.Comparable(frame.Snapshot) }).ToEvidence());
             }
             JsonArray actual = [];
             foreach (var operation in config["operations"]!.AsArray())

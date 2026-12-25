@@ -67,6 +67,8 @@ public static partial class BuffDisplay
                 var identities = active.Select(window => window.Identity).Distinct(StringComparer.Ordinal).ToArray();
                 var known = identities.All(uid => !uid.StartsWith("unknown:", StringComparison.Ordinal));
                 BigInteger? layers = stacking && known ? identities.Length : replace || identities.Length == 1 ? BigInteger.One : null;
+                if (active.Length == 1 && active[0].Evidence.Get("axis_layers") is EvidenceInteger observed)
+                    layers = observed.Value;
                 var limits = active.Select(window => window.Evidence.Get("stack_limit")).Where(SettingsData.Truth).Select(value => SettingsData.Integer(value, allowBoolean: true)).OfType<BigInteger>().ToArray();
                 if (layers is { } count && limits.Length > 0) layers = BigInteger.Min(count, limits.Min());
                 var expiryValues = active.Select(window => (window.Evidence.Get("buff_lifetime") as EvidenceObject)?.Get("expiry_ms_from_start") ?? EvidenceNull.Value).ToArray();

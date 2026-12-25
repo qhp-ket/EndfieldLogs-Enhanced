@@ -1,5 +1,6 @@
 using System.Numerics;
 using System.Text.RegularExpressions;
+using EndfieldLogs.Core.Allocation;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Effects;
@@ -127,8 +128,9 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
         IReadOnlyList<EvidenceObject> participants, IReadOnlyList<string> roster, IReadOnlyList<EvidenceObject> windows, IReadOnlyList<EvidenceObject> records)
         => BuildCore(source, sources, lifecycle, participants, roster, windows, records, ownsHits: true);
 
-    private ReportTimelineProjection BuildCore(IReadOnlyList<ReportHitInput> source, ReportSourceInput sources, ReportLifecycleResult lifecycle,
-        IReadOnlyList<EvidenceObject> participants, IReadOnlyList<string> roster, IReadOnlyList<EvidenceObject> windows, IReadOnlyList<EvidenceObject> records, bool ownsHits)
+    internal ReportTimelineProjection BuildCore(IReadOnlyList<ReportHitInput> source, ReportSourceInput sources, ReportLifecycleResult lifecycle,
+        IReadOnlyList<EvidenceObject> participants, IReadOnlyList<string> roster, IReadOnlyList<EvidenceObject> windows, IReadOnlyList<EvidenceObject> records, bool ownsHits,
+        ContributionSources? breakdown = null)
     {
         if (lifecycle.Window is not { } window) return new([], [], [], [], []);
         // Private calculation values are read only during projection. Its final export
@@ -140,9 +142,9 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
             .ToDictionary(group => group.Key, group => group.Select(row => row.Cast).OrderBy(cast => Int(cast.Get("ts_ms"))).ToArray());
         List<EvidenceObject> events = [];
         EvidenceValue Offset(BigInteger? time, bool clamp = false) => time is { } value ? new EvidenceInteger(lifecycle.OffsetMs(value, clamp)) : EvidenceNull.Value;
-        foreach (var input in hits)
+        for (int hitIndex = 0; hitIndex < hits.Count; hitIndex++)
         {
-            var hit = input.Evidence;
+            var hit = hits[hitIndex].Evidence;
             var time = Int(hit.Get("ts_ms"));
             var candidates = castIndex.GetValueOrDefault((Text(hit.Get("character_key")), EventKey(hit).ToLowerInvariant())) ?? [];
             // The newest cast within [-50, 12000]ms wins, independent of its recorded end.
@@ -165,8 +167,15 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
                 ("packet_raw_value", Copy(hit.Get("packet_raw_value"))), ("packet_final_value", Copy(hit.Get("packet_final_value"))),
                 ("overkill_damage", Copy(hit.Get("overkill_damage"))), ("rdps_basis_value", Copy(hit.Get("rdps_basis_value"))), ("rdps_basis_source", Copy(hit.Get("rdps_basis_source"))),
                 ("rdps_contributions", new EvidenceArray(contributions?.Fields.OrderBy(pair => pair.Key, PythonDisplay.CodePointComparer).Select(pair =>
-                    (EvidenceValue)BuffEvidence.Object(("character_key", new EvidenceText(pair.Key)), ("character_name", new EvidenceText(CharacterName(pair.Key))),
-                        ("value", new EvidenceReal(PythonDecimalRounding.Round(pair.Value is EvidenceReal number ? number.Value : (double)Int(pair.Value), 4))))).ToArray() ?? [])),
+                {
+                    var amount = pair.Value is EvidenceReal number ? number.Value : (double)Int(pair.Value);
+                    var credit = BuffEvidence.Object(("character_key", new EvidenceText(pair.Key)),
+                        ("character_name", new EvidenceText(CharacterName(pair.Key))),
+                        ("value", new EvidenceReal(PythonDecimalRounding.Round(amount, 4))));
+                    if (breakdown != null)
+                        Fields(credit)["rdmg_sources"] = breakdown.Hit(hitIndex, Text(hit.Get("character_key")), pair.Key, amount).Export();
+                    return (EvidenceValue)credit;
+                }).ToArray() ?? [])),
                 ("packet_modifier_uids", Copy(CatalogValues.Or(hit.Get("packet_modifier_uids"), EmptySides()))),
                 ("packet_attr_details", Copy(CatalogValues.Or(hit.Get("packet_attr_details"), EmptySides()))), ("packet_attr_conflict", new EvidenceBoolean(CatalogValues.Truth(hit.Get("packet_attr_conflict")))),
                 ("target_actor_id", Copy(hit.Get("target_actor_id"))), ("target_entity", new EvidenceObject(targetFields.Where(hit.Fields.ContainsKey).ToDictionary(key => key, key => Copy(hit.Get(key)), StringComparer.Ordinal))),

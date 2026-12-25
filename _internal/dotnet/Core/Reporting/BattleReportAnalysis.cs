@@ -1,5 +1,6 @@
 using System.Numerics;
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
@@ -43,7 +44,7 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         => AnalyzeCore(input, traceText, includeDebug, cancellationToken, cache, summary, ownsInput: false);
 
     private BattleReportAnalysisResult AnalyzeCore(BattleReportInput input, string traceText, bool includeDebug,
-        CancellationToken cancellationToken, LiveAllocationCache? cache, bool summary, bool ownsInput)
+        CancellationToken cancellationToken, LiveAllocationCache? cache, bool summary, bool ownsInput, bool snapshot = false)
     {
         cancellationToken.ThrowIfCancellationRequested();
         var source = input.Calculation;
@@ -65,9 +66,14 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         var projected = computed is null ? new ReportParticipantProjection([], [])
             : participants.Project(counters, computed.Baseline.Loadouts, computed.Totals, selected.DurationMs);
         cancellationToken.ThrowIfCancellationRequested();
-        var display = computed is null || summary ? null : ownsInput
-            ? timeline?.BuildOwned(computed.Hits, prepared.Sources, selected, projected.Participants, counters.Roster, computed.Windows, computed.Records)
-            : timeline?.Build(computed.Hits, prepared.Sources, selected, projected.Participants, counters.Roster, computed.Windows, computed.Records);
+        // 分区仅附加在客户端快照，原始报告与官网兼容输出保持原格式。
+        var breakdown = snapshot ? computed?.Sources : null;
+        if (breakdown != null)
+            foreach (var player in projected.Participants)
+                if (player.Get("character_key") is EvidenceText key && player.Get("total_rd") is EvidenceReal total)
+                    ((Dictionary<string, EvidenceValue>)player.Fields)["rdmg_sources"] = breakdown.Total(key.Value, total.Value).Export();
+        var display = computed is null || summary ? null : timeline?.BuildCore(computed.Hits, prepared.Sources,
+            selected, projected.Participants, counters.Roster, computed.Windows, computed.Records, ownsInput, breakdown);
         if (computed is not null && display?.Windows is { } displayedWindows) computed = computed with { Windows = displayedWindows };
         if (computed is not null && includeDebug) computed = calculation.WithDebug(computed);
         return new(selected, prepared.Sources, computed, projected, display, input.Metadata);
@@ -95,7 +101,7 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         cancellationToken.ThrowIfCancellationRequested();
         var input = BattleReportInput.Capture(stream, referenceDate);
         if (lastHitHintMs is not null) input = input with { Timing = ReportTimingInput.Capture(stream, lastHitHintMs: lastHitHintMs) };
-        var result = AnalyzeCore(input, traceText, false, cancellationToken, cache: null, summary: false, ownsInput: true);
+        var result = AnalyzeCore(input, traceText, false, cancellationToken, cache: null, summary: false, ownsInput: true, snapshot: true);
         var report = export.BuildOwned(result, traceText, fileName);
         cancellationToken.ThrowIfCancellationRequested();
         if (report is null) return null;
@@ -115,7 +121,7 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         bool summary, CancellationToken cancellationToken, LiveAllocationCache? cache, bool ownsInput)
     {
         if (export is null) throw new InvalidOperationException("The report exporter must be configured");
-        var result = AnalyzeCore(input, traceText, false, cancellationToken, cache, summary, ownsInput);
+        var result = AnalyzeCore(input, traceText, false, cancellationToken, cache, summary, ownsInput, snapshot: true);
         if (summary)
         {
             var compact = export.BuildSummary(result, cache?.Maxima ?? Realtime.LiveReportProjection.MaximaFromHits(result.Calculation?.Hits ?? []));

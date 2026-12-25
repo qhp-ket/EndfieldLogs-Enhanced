@@ -8,6 +8,7 @@ public sealed record HistoryAnalysisItem(string Key, EvidenceObject? Snapshot, s
 {
     internal EvidenceObject? Details { get; init; }
     internal bool Reused { get; init; }
+    internal bool FromDisk { get; init; }
 }
 public sealed record HistoryNotification(string Kind, IReadOnlyList<string> Errors, bool OpenDetails = false);
 
@@ -20,6 +21,7 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
     private HistoryProfile? profile;
     private readonly HistorySummaryCache summaries = new();
     internal int SummaryCacheHits { get; private set; }
+    internal int DiskCacheHits { get; private set; }
     public HistoryController(SettingsStore settings, HistoryIndex index, HistoryAnalyzer analyzer, Func<string, bool>? isWriting = null)
         : this(settings, index, analyzer.AnalyzeAsync, isWriting) { profile = analyzer.Profile; }
 
@@ -61,6 +63,16 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
         if (!order.SequenceEqual(selection) && pending.Count > 0) { InvalidateAnalysis(); Record = Records.FirstOrDefault(row => row.Key == DisplayedKey); }
         selection = order;
     }
+    private IEnumerable<HistoryRecord> RestoreStatistics(IReadOnlyList<HistoryRecord> rows, HistoryProfile? policy, CancellationToken token)
+    {
+        foreach (var row in rows)
+        {
+            token.ThrowIfCancellationRequested();
+            // Listing a battle must not count as using it for eviction, or retain its evidence in memory.
+            yield return policy is not null && index.Reports.Read(row, policy, details: false, touch: false) is { } summary
+                ? HistoryAnalyzer.ApplySummary(row, summary) : row;
+        }
+    }
     public Task RefreshAsync()
     {
         Owner(); if (closed) return Task.CompletedTask;
@@ -70,7 +82,7 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
         RefreshList(); Task listing = Task.CompletedTask;
         if (!RecordsPending)
         {
-            RecordsPending = true; var request = ++listingGeneration; var token = lifetime.Token;
+            RecordsPending = true; var request = ++listingGeneration; var token = lifetime.Token; var policy = profile;
             listing = Task.Run(() =>
             {
                 List<HistoryRecord> records = []; List<string> errors = [];
@@ -85,7 +97,7 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
                             try
                             {
                                 var rows = index.Records(path, cancellationToken: token);
-                                records.AddRange(rows);
+                                records.AddRange(RestoreStatistics(rows, policy, token));
                                 if (rows.FirstOrDefault()?.SessionSource is { } chain)
                                     foreach (var volume in chain.Volumes) indexedFiles.Add(volume.FilePath);
                             }
@@ -104,14 +116,14 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
     {
         Owner(); var files = paths.Select(Path.GetFullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
         if (closed || ImportPending || files.Length == 0) return Task.CompletedTask;
-        ImportPending = true; var request = ++importGeneration; var token = lifetime.Token;
+        ImportPending = true; var request = ++importGeneration; var token = lifetime.Token; var policy = profile;
         return Task.Run(() =>
         {
             List<HistoryRecord> records = []; List<string> errors = [];
             foreach (var file in files)
             {
                 token.ThrowIfCancellationRequested();
-                try { records.AddRange(index.Records(file, trace: true, token)); }
+                try { records.AddRange(RestoreStatistics(index.Records(file, trace: true, token), policy, token)); }
                 catch (Exception error) when (error is not OperationCanceledException) { errors.Add(Path.GetFileName(file) + ": " + error.Message); }
             }
             completions.Enqueue(new("import", request, records, errors, RestoreRemoved: restoreRemoved));
@@ -129,7 +141,7 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
         var token = analysisCancel.Token; var request = generation; Record = requests[^1]; pending.UnionWith(requests.Select(row => row.Key));
         var run = analyze;
         var policy = profile;
-        // Workers only read private snapshots. Cache updates wait for the generation check in Drain.
+        // Disk entries are keyed by immutable inputs. Only Drain can publish into the active view or memory cache.
         var full = policy is not null && MatchesDisplay(requests[^1]) ? detailSnapshot : null;
         var reusable = requests.Select((row, i) =>
         {
@@ -156,18 +168,30 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
                         var summary = reusable[position];
                         var last = position == requests.Length - 1;
                         var details = last ? full : null;
+                        var needsDetails = last && openDetails;
+                        var saved = summary is null && policy is not null ? index.Reports.Read(record, policy, needsDetails) : null;
+                        EvidenceObject? computed = null;
+                        if (saved is not null)
+                        {
+                            summary = needsDetails ? HistorySummaryCache.Project(saved) : saved;
+                            if (needsDetails) details = saved;
+                        }
                         if (summary is null)
                         {
-                            var report = await run(record, token).ConfigureAwait(false);
-                            summary = HistorySummaryCache.Project(report);
+                            computed = await run(record, token).ConfigureAwait(false);
+                            summary = HistorySummaryCache.Project(computed);
                             if (last)
                             {
-                                details = policy is null ? (EvidenceObject)EvidenceJson.Clone(report) : report;
+                                details = policy is null ? (EvidenceObject)EvidenceJson.Clone(computed) : computed;
                                 if (openDetails) details = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(details);
                             }
                         }
+                        token.ThrowIfCancellationRequested();
                         if (signature != Signature(record.FilePath) || !HistoryCatalog.SourcesUnchanged(record)) throw new InvalidDataException("日志在分析时发生变化，请刷新记录后重试");
-                        results.Add(new(record.Key, summary, null, signature) { Details = details, Reused = reusable[position] is not null });
+                        if (computed is not null && policy is not null)
+                            index.Reports.Store(record, policy, summary, computed, token);
+                        results.Add(new(record.Key, summary, null, signature)
+                        { Details = details, Reused = reusable[position] is not null, FromDisk = saved is not null });
                     }
                     catch (Exception error) when (error is not OperationCanceledException) { results.Add(new(record.Key, null, error.Message)); }
                 }
@@ -195,6 +219,7 @@ public sealed class HistoryController(SettingsStore settings, HistoryIndex index
                     var item = results[i];
                     if (item.Snapshot is not { } summary) continue;
                     if (item.Reused) SummaryCacheHits++;
+                    if (item.FromDisk) DiskCacheHits++;
                     var source = value.Records[i];
                     if (profile is not null) summaries.Store(source, profile, summary);
                     if (i != results.Count - 1 || Record is null) continue;

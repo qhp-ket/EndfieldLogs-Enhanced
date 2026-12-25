@@ -12,7 +12,10 @@ namespace EndfieldLogs.Core.Reporting;
 public sealed record ReportCalculationResult(StaticBaselineResult Baseline, IReadOnlyList<ReportHitInput> Hits,
     IReadOnlyList<EvidenceObject> Records, IReadOnlyList<EvidenceObject> Windows, IReadOnlyDictionary<string, double> Totals,
     EvidenceObject DamageBasis, EvidenceObject Preflight, IReadOnlyList<EvidenceObject> DebugHits,
-    IReadOnlyList<EvidenceObject>? BuffEvents = null);
+    IReadOnlyList<EvidenceObject>? BuffEvents = null)
+{
+    internal ContributionSources? Sources { get; init; }
+}
 
 public sealed record TimedReportCalculationResult(ReportLifecycleResult Lifecycle, ReportCalculationResult? Calculation);
 
@@ -65,7 +68,9 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         var allocated = ownsHits ? ledger.ComputeOwned(hits, assembled.Windows, records, traceText, cache, input.Ink, summary)
             : ledger.Compute(hits, assembled.Windows, records, traceText, cache, input.Ink);
         cancellationToken.ThrowIfCancellationRequested();
-        if (resourceAttribution) allocated = Resources.ResourceAllocation.Apply(allocated, records, input.Signals, weights);
+        var sources = new ContributionSources(allocated.Hits, resourceAttribution, summary,
+            ownsHits && summary ? cache?.HitAccounting.Direct : null);
+        if (resourceAttribution) allocated = Resources.ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources);
         var explained = summary || critical is null ? new ReportCriticalResult(allocated.Hits, allocated.Windows)
             : ownsHits ? critical.AttachOwned(allocated.Hits, records, allocated.Windows) : critical.Attach(allocated.Hits, records, allocated.Windows);
         var readiness = ownsHits && summary ? preflight.BuildSummaryOwned(records, explained.Windows, startMs, endMs,
@@ -98,7 +103,7 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         cancellationToken.ThrowIfCancellationRequested();
         var grouped = summary ? explained.Hits : ownsHits ? ReportTimeline.AssignGroupsOwned(explained.Hits) : ReportTimeline.AssignGroups(explained.Hits);
         var result = new ReportCalculationResult(prepared, grouped, readiness.Records, explained.Windows, allocated.Totals, basis,
-            readiness.Summary, [], described?.Events ?? []);
+            readiness.Summary, [], described?.Events ?? []) { Sources = sources };
         return includeDebug ? WithDebug(result) : result;
     }
 

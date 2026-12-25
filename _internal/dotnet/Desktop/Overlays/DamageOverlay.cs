@@ -1,6 +1,8 @@
 using System.Windows;
 using System.Windows.Media;
+using EndfieldLogs.Core.Allocation;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Runtime.History;
 using EndfieldLogs.Desktop.Presentation;
 
 namespace EndfieldLogs.Desktop.Overlays;
@@ -8,7 +10,7 @@ namespace EndfieldLogs.Desktop.Overlays;
 internal sealed class DamageOverlay : IOverlayModule
 {
     private sealed record Column(string Key, string Label, string Field);
-    private sealed record Row(EvidenceObject Player, string Name, string Crit, string[] Cells, string[] Tips, EnergyStrip? Energy);
+    private sealed record Row(EvidenceObject Player, string Name, string Crit, string[] Cells, string[] Tips, EnergyStrip? Energy, RDamageSources? Sources);
     private sealed record LayoutData(OverlayPalette Palette, EvidenceObject Battle, Row[] Rows, Column[] Columns,
         double[] Widths, double NameWidth, double RowHeight, double Avatar, double Header, double Heading, double Footer, string Metric, string Status,
         string[] HeaderValues, double[] HeaderLabelHeights, double Maximum,
@@ -51,9 +53,12 @@ internal sealed class DamageOverlay : IOverlayModule
                 var number = OverlayDrawing.Number(player.Get(c.Field));
                 return c.Key.EndsWith("_rate", StringComparison.Ordinal) ? number is { } n && total > 0 ? (n / total.Value * 100).ToString("N1") + "%" : "—" : OverlayDrawing.Format(player.Get(c.Field), compact: true);
             }).ToArray();
+            var sources = BattleEvidence.Sources(player);
+            var tip = ContributionBar.Tip(sources);
             var crit = OverlayDrawing.Number(player.Get("crit_rate"));
             return new Row(player, name, "CRIT " + (crit is null ? "—" : (crit * 100)?.ToString("N1") + "%"), values,
-                shown.Select(c => c.Label + "：" + OverlayDrawing.Format(player.Get(c.Field), 2)).ToArray(), EnergyStrip.Create(player, metric));
+                shown.Select(c => c.Label + "：" + OverlayDrawing.Format(player.Get(c.Field), 2) +
+                    (c.Field == "total_rd" ? tip : "")).ToArray(), EnergyStrip.Create(player, metric), sources);
         }).ToArray();
         var energy = rows.Select(row => row.Energy).OfType<EnergyStrip>().ToArray();
         var energyHeight = energy.Length == 0 ? 0 : OverlayDrawing.Measure("净技力", palette, dpi, 11).Height + 3;
@@ -63,7 +68,9 @@ internal sealed class DamageOverlay : IOverlayModule
         var nameWidth = Math.Min(420, Math.Max(130, rows.Select(row => OverlayDrawing.Measure(row.Name, palette, dpi, industrial ? 15 : 13, industrial).Width + avatar + 22).DefaultIfEmpty(130).Max()));
         var widths = shown.Select((column, i) => Math.Max(80, Math.Max(OverlayDrawing.Measure(column.Label, palette, dpi).Width + 20,
             rows.Select(row => OverlayDrawing.Measure(row.Cells[i], palette, dpi, industrial ? 19 : 13, industrial, mono: industrial).Width + 20).DefaultIfEmpty(0).Max()))).ToArray();
-        var headerValues = new[] { OverlayDrawing.Format(battle.Get("total_damage")), OverlayDrawing.Format(battle.Get("total_dps"), 1), OverlayDrawing.Clock(battle.Get("duration_ms")) };
+        var duration = OverlayDrawing.Number(battle.Get("axis_seconds")) is { } seconds
+            ? new EvidenceReal(seconds * 1000) : battle.Get("duration_ms");
+        var headerValues = new[] { OverlayDrawing.Format(battle.Get("total_damage")), OverlayDrawing.Format(battle.Get("total_dps"), 1), OverlayDrawing.Clock(duration) };
         var headerCell = Math.Max(headerValues.Select(value => OverlayDrawing.Measure(value, palette, dpi, industrial ? 30 : 20, true).Width).Max(), normal.Width + 32) + 16;
         var naturalWidth = Math.Max(Math.Max(320, energyWidth + 150), Math.Max(nameWidth + widths.Sum() + 24, headerCell * 3 + 48));
         var header = Math.Max(industrial ? 60 : 68, normal.Height + OverlayDrawing.Measure("100", palette, dpi, industrial ? 30 : 20, true).Height + 20);
@@ -77,15 +84,20 @@ internal sealed class DamageOverlay : IOverlayModule
         if (!Connected) status += " / 连接断开";
         status = (recording ? "记录中" : "未记录") + " · " + status;
         var qualityTip = string.Join("\n", new[] { "rdps", "timing" }.Select(key => key + "：" + EvidenceView.Exact(quality.Get(key))));
+        if (battle.Get("axis_seconds") is not EvidenceNull)
+        {
+            status = (recording ? "记录中" : "未记录") + " · 理论模拟 · Endaxis 本地估算";
+            qualityTip = "模拟数据，不应用实验性资源分配";
+        }
         List<OverlayHit> hits = [new(new(0, height - footer, naturalWidth, footer), qualityTip), new(new(0, 0, naturalWidth, header),
-            $"总伤害 {OverlayDrawing.Format(battle.Get("total_damage"), 2)}\nDPS {OverlayDrawing.Format(battle.Get("total_dps"), 2)}\n时长 {OverlayDrawing.Clock(battle.Get("duration_ms"))}")];
+            $"总伤害 {OverlayDrawing.Format(battle.Get("total_damage"), 2)}\nDPS {OverlayDrawing.Format(battle.Get("total_dps"), 2)}\n时长 {OverlayDrawing.Clock(duration)}")];
         for (var index = 0; index < rows.Length; index++)
         {
             var y = header + heading + index * rowHeight;
             var mainHeight = rowHeight - energyHeight;
             var hitHeight = energyHeight > 0 ? mainHeight - 3 : mainHeight;
             if (rows[index].Energy is { } strip) hits.Add(new(new(8, y + mainHeight - 3, naturalWidth - 16, energyHeight), strip.Tip));
-            hits.Add(new(new(12, y, nameWidth, hitHeight), rows[index].Name + "\n" + rows[index].Crit));
+            hits.Add(new(new(12, y, nameWidth, hitHeight), rows[index].Name + "\n" + rows[index].Crit + ContributionBar.Tip(rows[index].Sources)));
             var x = nameWidth + 12; for (var column = 0; column < widths.Length; column++) { hits.Add(new(new(x, y, widths[column], hitHeight), rows[index].Tips[column])); x += widths[column]; }
         }
         var labelHeights = (industrial ? industrialHeaderLabels : headerLabels).Select(label => OverlayDrawing.Measure(label, palette, dpi).Height + 8).ToArray();
@@ -115,7 +127,10 @@ internal sealed class DamageOverlay : IOverlayModule
             var row = data.Rows[i]; var y = data.Header + data.Heading + i * data.RowHeight;
             if (industrial) context.DrawRectangle(OverlayDrawing.Brush("#d2ffffff"), OverlayDrawing.Pen(OverlayDrawing.Brush("#bba4ad"), .7), new(8, y, area.Width - 16, data.RowHeight - 3));
             var ratio = data.Maximum > 0 ? Math.Clamp((OverlayDrawing.Number(row.Player.Get(data.Metric)) ?? 0) / data.Maximum, 0, 1) : 0;
-            context.DrawRectangle(OverlayDrawing.Alpha(palette["accent"], data.Metric == "total_damage" ? .14 : .22), null, new(8, y, (area.Width - 16) * ratio, data.RowHeight - 3));
+            Rect bar = new(8, y, (area.Width - 16) * ratio, data.RowHeight - 3);
+            if (data.Metric == "total_rd" && row.Sources is { } sources)
+                ContributionBar.Draw(context, bar, sources);
+            else context.DrawRectangle(OverlayDrawing.Alpha(palette["accent"], data.Metric == "total_damage" ? .14 : .22), null, bar);
             var mainHeight = data.RowHeight - data.EnergyHeight;
             row.Energy?.Draw(context, new(12, y + mainHeight - 3, area.Width - 32, data.EnergyHeight),
                 data.MaxSpent, data.EnergyWidth, palette, dpi);

@@ -61,6 +61,14 @@ internal static class SettingsCases
             var formatContract = true;
             var recordingHotkeyContract = true;
             var battleFontContract = true;
+            var resourceShareContract = true;
+            if (!skins && test["expected"]?["payload"]?["service"] is JsonObject expectedOptions &&
+                !expectedOptions.ContainsKey("resource_attacker_percent"))
+            {
+                resourceShareContract = actual["payload"]!["service"]!["resource_attacker_percent"]?.GetValue<int>() == 50;
+                comparable = actual.DeepClone();
+                comparable["payload"]!["service"]!.AsObject().Remove("resource_attacker_percent");
+            }
             if (!skins && test["expected"]?["payload"]?["service"] is JsonObject expectedService
                 && !expectedService.ContainsKey("trace_format"))
             {
@@ -71,7 +79,7 @@ internal static class SettingsCases
                     && serviceConfig.Get("trace_format") is EvidenceText { Value: "legacy" or "jsonl" } format
                     ? format.Value : "jsonl";
                 formatContract = actual["payload"]!["service"]!["trace_format"]?.GetValue<string>() == selected;
-                comparable = actual.DeepClone();
+                if (ReferenceEquals(comparable, actual)) comparable = actual.DeepClone();
                 comparable["payload"]!["service"]!.AsObject().Remove("trace_format");
             }
             if (!skins && test["expected"]?["payload"] is JsonObject expectedPayload
@@ -92,7 +100,8 @@ internal static class SettingsCases
                 comparable["payload"]!.AsObject().Remove("battle_font_percent");
             }
             outcomes.Add(new JsonObject { ["name"] = test["name"]!.GetValue<string>(),
-                ["passed"] = formatContract && recordingHotkeyContract && battleFontContract && JsonNode.DeepEquals(comparable, test["expected"]),
+                ["resource_share_contract"] = resourceShareContract,
+                ["passed"] = resourceShareContract && formatContract && recordingHotkeyContract && battleFontContract && JsonNode.DeepEquals(comparable, test["expected"]),
                 ["battle_font_contract"] = battleFontContract,
                 ["trace_format_contract"] = formatContract, ["recording_hotkey_contract"] = recordingHotkeyContract,
                 ["actual"] = actual });

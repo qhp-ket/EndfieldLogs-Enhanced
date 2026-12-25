@@ -9,7 +9,7 @@
     <PathMap>$(MSBuildThisFileDirectory)=/_/</PathMap>
     <RestorePackagesWithLockFile>true</RestorePackagesWithLockFile>
     <AnalysisLevel>latest</AnalysisLevel>
-    <Version>0.3.1</Version>
+    <Version>0.3.2</Version>
     <Product>Endfield Logs - Enhanced</Product>
     <Authors>Endfield Logs - Enhanced contributors</Authors>
   </PropertyGroup>

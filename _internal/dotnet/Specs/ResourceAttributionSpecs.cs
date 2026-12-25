@@ -23,7 +23,12 @@ internal static partial class ResourceAttributionSpecs
         var records = Enumerable.Range(1, 4).Select(i => Buff(Guard, chen, i, i == 1 ? "1" : "")).ToList();
         records.Add(Buff(Crush, actor, 6, "77", 110, """{"count":4}"""));
         var ordinary = Ordinary(Hit(Crush));
-        var result = ResourceAllocation.Apply(ordinary, records);
+        var origins = new ContributionSources(ordinary.Hits, true);
+        var result = ResourceAllocation.Apply(ordinary, records, sources: origins);
+        check(origins.Total(actor, result.Totals[actor]) == new RDamageSources(50000, 0, 0)
+            && origins.Total("chr_support", 28000) == new RDamageSources(0, 28000, 0)
+            && origins.Total(chen, 50000) == new RDamageSources(0, 0, 50000),
+            "Crush separates the hitter, independent support and consumed guard credit");
         check(result.Totals[chen] == 50000 && result.Totals[actor] == 50000 && result.Totals["chr_support"] == 28000,
             "Four guard stacks split only the residual crush; an ordinary external credit is unchanged");
         foreach (var percent in new[] {0, 1, 37, 75, 99, 100})
@@ -42,7 +47,10 @@ internal static partial class ResourceAttributionSpecs
             "Unknown layer retains its fraction with the attacker");
         check(ResourceAllocation.Apply(Ordinary(Hit("buff_physical_do_crushed_extra")), records).Totals.Count == 2,
             "A similar skill name never enters the whitelist");
-        var own = ResourceAllocation.Apply(ordinary, [Buff(Guard, actor, 1, "1"), records[^1]]);
+        var ownSources = new ContributionSources(ordinary.Hits, true);
+        var own = ResourceAllocation.Apply(ordinary, [Buff(Guard, actor, 1, "1"), records[^1]], sources: ownSources);
+        check(ownSources.Total(actor, 100000) == new RDamageSources(87500, 0, 12500),
+            "Self-supplied guard retains its role without transferring credit or filling unknown stacks");
         check(ReferenceEquals(own, ordinary), "Self-provided and unknown stacks cause no transfer");
         var tracker = new ResourceProvenance();
         foreach (var row in records) tracker.Observe(row);
@@ -86,8 +94,14 @@ internal static partial class ResourceAttributionSpecs
             && status.Totals[Minghe] == 25500, "External conduct pays from its own credit only, preserving other buffs and arts");
         // The hitter also supplied the pulse. Its incoming conduct share cannot be paid out again.
         allyFields["skill_key"] = new EvidenceText(Crush);
+        var mixed = new ContributionSources(ally.Hits, true);
         var combined = ResourceAllocation.Apply(ally, [Buff(pulse, actor, 1, "2"), .. records,
-            Buff(Conduct, Minghe, 5, "34", 18100, """{"count":2,"duration":18}""")]);
+            Buff(Conduct, Minghe, 5, "34", 18100, """{"count":2,"duration":18}""")], sources: mixed);
+        check(mixed.Total(actor, 52500) == new RDamageSources(50000, 0, 2500)
+            && mixed.Hit(0, actor, actor, 52500) == mixed.Total(actor, 52500)
+            && mixed.Total("chr_arts", 9000) == new RDamageSources(0, 9000, 0)
+            && mixed.Total(Minghe, 25500) == mixed.Hit(0, actor, Minghe, 25500),
+            "Incoming resource shares stay distinct from the same hit's own damage and buff shares");
         check(combined.Totals[actor] == 52500 && combined.Totals[chen] == 50000 && combined.Totals[Minghe] == 25500
             && combined.Totals["chr_arts"] == 9000, "Independent status and direct pools each split exactly once");
         allyFields["skill_key"] = new EvidenceText("ally");

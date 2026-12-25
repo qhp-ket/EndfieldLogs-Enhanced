@@ -32,17 +32,39 @@ internal sealed class BattleSummaryView : Grid
         var tiles = new[] { ("总伤害", total), ("DPS", dps), ("战斗时长", duration), ("MVP", mvp) };
         for (var index = 0; index < tiles.Length; index++)
         {
-            StackPanel content = new(); content.Children.Add(Ui.Text(tiles[index].Item1)); tiles[index].Item2.FontWeight = FontWeights.SemiBold; content.Children.Add(tiles[index].Item2);
-            Border tile = new() { Child = content, Padding = new(14, 12, 14, 12), CornerRadius = new(8), MinHeight = 95,
-                BorderThickness = new(1), BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(20, 128, 128, 128)), Margin = new(index % 2 == 0 ? 0 : 6, index < 2 ? 0 : 6, index % 2 == 0 ? 6 : 0, index < 2 ? 6 : 0) };
-            Grid.SetRow(tile, index / 2); Grid.SetColumn(tile, index % 2); metrics.Children.Add(tile);
+            var (label, value) = tiles[index];
+            var caption = Ui.Text(label);
+            caption.Opacity = .78;
+            caption.Margin = new(0, 0, 0, 3);
+            value.FontWeight = FontWeights.SemiBold;
+            value.Margin = new(0);
+            value.TextWrapping = TextWrapping.NoWrap;
+            var number = new Viewbox { StretchDirection = StretchDirection.DownOnly,
+                HorizontalAlignment = HorizontalAlignment.Left, Child = value };
+            var tile = new Border
+            {
+                Padding = new(8, 7, 8, 7),
+                BorderThickness = new(0, 0, index % 2 == 0 ? 1 : 0, index < 2 ? 1 : 0),
+                Child = new StackPanel { VerticalAlignment = VerticalAlignment.Center, Children = { caption, number } }
+            };
+            tile.SetResourceReference(Border.BorderBrushProperty, "PageCardBorder");
+            SetRow(tile, index / 2); SetColumn(tile, index % 2); metrics.Children.Add(tile);
         }
-        metricsCard = new("核心数据", metrics) { Margin = new(0, 0, 8, 0) }; Children.Add(metricsCard);
-        DockPanel ranking = new(); DockPanel.SetDock(quality, Dock.Bottom); ranking.Children.Add(quality); table.MinHeight = 210; table.MaxHeight = 260;
-        Ui.Column(table, "排名", nameof(HistoryRankingRow.Rank), true, width: 48); Ui.Column(table, "角色", nameof(HistoryRankingRow.Name), width: 125);
-        Ui.Column(table, "总伤害", nameof(HistoryRankingRow.Damage), true, "N2", 95); Ui.Column(table, "占比", nameof(HistoryRankingRow.Share), true, "P2", 75);
-        Ui.Column(table, "暴击率", nameof(HistoryRankingRow.CritRate), true, "P2", 75); Ui.Column(table, "最大伤害", nameof(HistoryRankingRow.MaxDamage), true, "N2", 95);
-        ranking.Children.Add(table); rankingCard = new("伤害统计", ranking) { Margin = new(8, 0, 0, 0) }; SetColumn(rankingCard, 1); Children.Add(rankingCard);
+        metricsCard = new("核心数据", metrics, compact: true) { Margin = new(0, 0, 8, 0) };
+        Children.Add(metricsCard);
+        DockPanel ranking = new();
+        quality.Margin = new(6, 2, 6, 2);
+        DockPanel.SetDock(quality, Dock.Bottom);
+        ranking.Children.Add(quality);
+        table.MinHeight = 148; table.MaxHeight = 245;
+        Ui.Column(table, "排名", nameof(HistoryRankingRow.Rank), true, width: 46);
+        Ui.Column(table, "角色", nameof(HistoryRankingRow.Name), width: 87);
+        Ui.Column(table, "总伤害", nameof(HistoryRankingRow.Damage), true, "N2", 111);
+        Ui.Column(table, "占比", nameof(HistoryRankingRow.Share), true, "P2", 74);
+        Ui.Column(table, "暴击率", nameof(HistoryRankingRow.CritRate), true, "P2", 74);
+        Ui.Column(table, "最大伤害", nameof(HistoryRankingRow.MaxDamage), true, "N2", 106);
+        Ui.FitColumns(table, nameColumn: 1, scaleWithFont: true);
+        ranking.Children.Add(table); rankingCard = new("伤害统计", ranking, compact: true) { Margin = new(8, 0, 0, 0) }; SetColumn(rankingCard, 1); Children.Add(rankingCard);
         SizeChanged += (_, _) =>
         {
             var narrow = ActualWidth < 690; ColumnDefinitions[0].Width = narrow ? new(1, GridUnitType.Star) : new(4, GridUnitType.Star);

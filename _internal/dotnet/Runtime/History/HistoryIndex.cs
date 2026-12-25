@@ -11,6 +11,7 @@ namespace EndfieldLogs.Runtime.History;
 /// <summary>Disposable per-source summary cache. Full analysis snapshots never enter index files.</summary>
 public sealed class HistoryIndex(string directory, HistoryCatalog? catalog = null, ResourceFiles? resources = null)
 {
+    internal HistoryReportCache Reports { get; } = new(Path.Combine(directory, "reports"));
     private const int CacheVersion = 3;
     private readonly Lazy<DungeonCatalog> dungeons = new(() => new(resources ?? new ResourceFiles(AppContext.BaseDirectory)));
     private readonly Lazy<CharacterResourceCatalog> characters = new(() => new(resources ?? new ResourceFiles(AppContext.BaseDirectory)));

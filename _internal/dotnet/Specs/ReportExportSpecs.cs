@@ -108,16 +108,21 @@ internal static class ReportExportSpecs
             var standard = analysis.BuildReport(input, string.Join('\n', lines), "synthetic.log")!;
             var expectedHistory = (EvidenceObject)LiveSnapshotPublisher.TransportCopy(LiveReportProjection.Overlay(standard));
             var history = analysis.BuildHistorySnapshot(stream, new(2026, 10, 29), string.Join('\n', lines), "synthetic.log")!;
+            var originalSignature = EvidenceJsonSignature.Sorted(expectedHistory);
+            static EvidenceObject First(EvidenceObject row, string key) => (EvidenceObject)((EvidenceArray)row.Get(key)).Items[0];
+            foreach (var row in new[] { First(expectedHistory, "participants"), First(First(expectedHistory, "timeline_events"), "rdps_contributions") })
+                ((Dictionary<string, EvidenceValue>)row.Fields)["rdmg_sources"] =
+                    new EvidenceObject(new Dictionary<string, EvidenceValue> { ["attacker"] = new EvidenceReal(100), ["support"] = new EvidenceReal(0) });
             var expectedSignature = EvidenceJsonSignature.Sorted(expectedHistory);
             check(EvidenceJsonSignature.Sorted(history) == expectedSignature,
-                "Private history calculation preserves every field and numeric category of the public report, overlay and transport chain");
+                "History adds ordinary sources to the public projection while preserving every other field and numeric category");
             var timelineEvent = (EvidenceObject)((EvidenceArray)history.Get("timeline_events")).Items[0];
             ((Dictionary<string, EvidenceValue>)timelineEvent.Fields)["skill_key"] = new EvidenceText("consumer mutation");
             ((Dictionary<string, EvidenceValue>)((EvidenceObject)history.Get("battle")).Fields)["duration_ms"] = new EvidenceInteger(-1);
             var historyAgain = analysis.BuildHistorySnapshot(stream, new(2026, 10, 29), string.Join('\n', lines), "synthetic.log")!;
             check(EvidenceJsonSignature.Sorted(historyAgain) == expectedSignature
                 && EvidenceJsonSignature.Sorted(LiveSnapshotPublisher.TransportCopy(LiveReportProjection.Overlay(
-                    analysis.BuildReport(input, string.Join('\n', lines), "synthetic.log")!))) == expectedSignature,
+                    analysis.BuildReport(input, string.Join('\n', lines), "synthetic.log")!))) == originalSignature,
                 "Mutating a history snapshot cannot alter captured input, ingestion state or a later public report");
             stream.Accept(4, "[00:00:01.700] HP_V2 #2 src=chr_0001_test atk=chr_0001_test tgt=eny_0001_test skill=chr_0001_test_normal_skill hit=50");
             check(EvidenceJsonSignature.Sorted(historyAgain) == expectedSignature,

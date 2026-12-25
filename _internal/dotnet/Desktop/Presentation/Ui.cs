@@ -108,6 +108,21 @@ internal static class Ui
         style.Setters.Add(new Setter(FrameworkElement.ToolTipProperty, new Binding(path) { StringFormat = format, TargetNullValue = "未知" }));
         grid.Columns.Add(new DataGridTextColumn { Header = title, Binding = binding, Width = width, ElementStyle = style });
     }
+    internal static void FitColumns(DataGrid table, int nameColumn = 0, bool scaleWithFont = false)
+    {
+        Style numeric = new(typeof(System.Windows.Controls.Primitives.DataGridColumnHeader), table.ColumnHeaderStyle);
+        numeric.Setters.Add(new Setter(Control.HorizontalContentAlignmentProperty, HorizontalAlignment.Right));
+        foreach (var column in table.Columns)
+        {
+            if (column != table.Columns[nameColumn]) column.HeaderStyle = numeric;
+            var width = column.Width.Value;
+            if (scaleWithFont)
+                BindingOperations.SetBinding(column, DataGridColumn.MinWidthProperty, new Binding(nameof(Control.FontSize))
+                { Source = table, Converter = new FontSizeRatio(width / 13) });
+            else column.MinWidth = width;
+            column.Width = new(width / 100, DataGridLengthUnitType.Star);
+        }
+    }
     public static string? Ask(Window owner, string title, string label, string initial)
     {
         Window dialog = new() { Title = title, Owner = owner, Width = 460, SizeToContent = SizeToContent.Height, ResizeMode = ResizeMode.NoResize, WindowStartupLocation = WindowStartupLocation.CenterOwner };

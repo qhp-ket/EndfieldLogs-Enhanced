@@ -15,11 +15,11 @@ internal static partial class ProductProbe
         static EvidenceObject Parse(string json) => (EvidenceObject)EvidenceJson.Parse(json);
         var message = Parse("""
             {"type":"analysis_summary","snapshot":{"battle":{"duration_ms":10000,"total_damage":240000,"total_dps":24000},
-             "participants":[{"character_key":"chr_0031_mifu","character_name":"弭弗","total_damage":120000,"total_rd":90000,"crit_rate":0.33,
+             "participants":[{"character_key":"chr_0031_mifu","character_name":"弭弗","total_damage":120000,"total_rd":90000,"rdmg_sources":{"attacker":62000,"support":18000,"resource":10000},"crit_rate":0.33,
                 "energy":{"spent":200,"refunded":50,"recovered":30,"heavy_execution":78}},
-               {"character_key":"chr_0029_pograni","character_name":"骏卫","total_damage":70000,"total_rd":85000,"crit_rate":0.16,
+               {"character_key":"chr_0029_pograni","character_name":"骏卫","total_damage":70000,"total_rd":85000,"rdmg_sources":{"attacker":28000,"support":57000,"resource":0},"crit_rate":0.16,
                 "energy":{"spent":100,"refunded":0,"recovered":150}},
-               {"character_key":"chr_0005_chen","character_name":"陈千语","total_damage":50000,"total_rd":65000,"crit_rate":0.28,
+               {"character_key":"chr_0005_chen","character_name":"陈千语","total_damage":50000,"total_rd":65000,"rdmg_sources":{"attacker":25000,"support":10000,"resource":30000},"crit_rate":0.28,
                 "energy":{"spent":100,"refunded":0,"recovered":100}}],
              "atb_events":[{"ts_ms_from_start":0,"value":200,"recovery_speed":8},{"ts_ms_from_start":3000,"line_no":8,"value":174,"recovery_speed":8},
                 {"ts_ms_from_start":3000,"line_no":9,"value":209,"recovery_speed":8}],
@@ -42,14 +42,27 @@ internal static partial class ProductProbe
             PngBitmapEncoder png = new(); png.Frames.Add(BitmapFrame.Create(bitmap));
             using var file = File.Create(Path.ChangeExtension(output, name + ".png")); png.Save(file);
         }
-        foreach (var mode in new[] { "rdps", "dps" })
+        var ordinary = (EvidenceObject)EvidenceJson.Clone(message);
+        foreach (var player in EvidenceView.Rows(((EvidenceObject)ordinary.Get("snapshot")).Get("participants")))
         {
-            var settings = Parse($$"""{"show_character_avatars":"off","theme":"dark","bar_mode":"{{mode}}"}""");
+            var fields = (Dictionary<string, EvidenceValue>)((EvidenceObject)player.Get("rdmg_sources")).Fields;
+            fields["attacker"] = new EvidenceReal(OverlayDrawing.Number(player.Get("total_rd"))!.Value -
+                OverlayDrawing.Number(fields["support"])!.Value);
+            fields.Remove("resource");
+        }
+        foreach (var mode in new[] { "rdps", "dps", "ordinary" })
+        {
+            var metric = mode == "dps" ? "dps" : "rdps";
+            var settings = Parse($$"""{"show_character_avatars":"off","theme":"dark","bar_mode":"{{metric}}"}""");
             DamageOverlay overlay = new(); overlay.Configure(settings, Parse("{}")); overlay.Receive(message);
+            if (mode == "ordinary") check("resource_off_refreshes_bar", overlay.Receive(ordinary));
             var layout = overlay.Measure(1);
             var tips = layout.Hits.Where(hit => hit.Text.Contains("净消耗")).ToArray();
-            check("energy_strip_" + mode, tips.Length == 3 && !tips[0].Text.Contains("重击") && !tips[0].Text.Contains("处决") && tips[0].Text.Contains(mode == "rdps" ? "rDMG" : "DMG")
-                && tips[0].Text.Contains((mode == "rdps" ? 75000 : 100000).ToString("N2")) && tips[2].Text.Contains("—"));
+            check("energy_strip_" + mode, tips.Length == 3 && !tips[0].Text.Contains("重击") && !tips[0].Text.Contains("处决") && tips[0].Text.Contains(metric == "rdps" ? "rDMG" : "DMG")
+                && tips[0].Text.Contains((metric == "rdps" ? 75000 : 100000).ToString("N2")) && tips[2].Text.Contains("—"));
+            check("contribution_tip_" + mode, layout.Hits.Any(h => h.Text.Contains("伤害者区") && h.Text.Contains("拐区") &&
+                (mode == "ordinary" ? !h.Text.Contains("资源区") :
+                    h.Text.Contains("资源区") && h.Text.Contains(10000d.ToString("N2")))) && tips[0].Text.Contains("黄绿色为返还"));
             DrawingVisual drawing = new();
             using (var dc = drawing.RenderOpen())
             {
@@ -57,6 +70,14 @@ internal static partial class ProductProbe
                 dc.DrawRectangle(new OverlayPalette(settings, Parse("{}"))["background"], null, area);
                 overlay.Draw(new WpfOverlayDrawContext(dc), area, layout, 1, avatars, 1);
             }
+            var bars = drawing.Drawing.Children.OfType<GeometryDrawing>().Where(d =>
+                d.Geometry is RectangleGeometry && d.Brush is SolidColorBrush b && b.Color.A is 0x55 or 0x62).ToArray();
+            check("contribution_colors_" + mode, mode == "dps" ? bars.Length == 0 :
+                mode == "ordinary" ? bars.Length == 6 && bars.All(b => b.Brush != OverlayDrawing.Brush("#5548CF86")) :
+                bars.Length == 8 && bars[0].Brush == OverlayDrawing.Brush("#55FA6468") &&
+                bars[1].Brush == OverlayDrawing.Brush("#62FFAB41") && bars[2].Brush == OverlayDrawing.Brush("#5548CF86") &&
+                Math.Abs(bars[0].Bounds.Width / bars[1].Bounds.Width - 62d / 18) < 1e-6
+                && Math.Abs(bars[2].Bounds.Right - (layout.Size.Width - 8)) < 1e-6);
             Save(drawing, layout.Size, "energy-" + mode);
         }
 

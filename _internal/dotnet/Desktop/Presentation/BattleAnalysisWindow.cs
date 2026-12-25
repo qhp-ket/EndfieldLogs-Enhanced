@@ -83,6 +83,13 @@ internal sealed partial class BattleAnalysisWindow : Window
         SkillsPage = new(snapshot); tables.Attach("skills", SkillsPage.Table);
         pages.Items.Add(new TabItem { Header = "技能构成", Content = SkillsPage });
         EnemyPage = new(snapshot, timeline.Enemies); pages.Items.Add(new TabItem { Header = "敌方数据", Content = EnemyPage });
+        if (snapshot.Get("axis_resources") is EvidenceArray)
+        {
+            Title = "Endaxis · 本地模拟";
+            SummaryHeader.Text = "理论模拟 · " + SummaryHeader.Text + $" · DPS 计时 {EvidenceView.Format(battle.Get("axis_seconds"), "N2")} 秒";
+            SummaryHeader.ToolTip = "本地估算，使用普通贡献算法。时间轴以模拟起点为零，DPS 计至末次伤害。";
+            inputPanel.Visibility = Visibility.Collapsed;
+        }
         InitializeDetails();
         tables.Attach("contributions", contributions); tables.Attach("hits", hits); tables.Attach("enemy_stats", EnemyPage.Stats); tables.Attach("enemy_poise", EnemyPage.Poise);
         timeline.MarksSelected += ShowMarks;

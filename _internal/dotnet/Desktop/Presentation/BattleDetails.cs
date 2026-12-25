@@ -6,6 +6,18 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal static class BattleDetails
 {
+    internal static string ShareText(EvidenceObject item)
+    {
+        var name = TimelineSkills.CharacterName(EvidenceView.Text(item.Get("character_key")), EvidenceView.Text(item.Get("character_name")));
+        var total = name + " " + Number(BattleEvidence.Number(item.Get("value")));
+        if (BattleEvidence.Sources(item) is not { } sources) return total;
+        List<string> parts = [];
+        if (sources.Attacker > 0) parts.Add("伤害者区 " + Number(sources.Attacker));
+        if (sources.Support > 0) parts.Add("拐区 " + Number(sources.Support));
+        if (sources.Resource is > 0) parts.Add("资源区 " + Number(sources.Resource));
+        return parts.Count == 0 ? total : $"{total}（{string.Join("、", parts)}）";
+    }
+
     internal static string Time(double stamp, bool frames, bool suffix = true) => (frames ? stamp / 1000 * 30 : stamp / 1000).ToString(frames ? "F1" : "F3", CultureInfo.CurrentCulture) + (suffix ? frames ? "F" : "s" : "");
     internal static string Number(double? value) => value is { } number ? number.ToString("N2", CultureInfo.CurrentCulture) : "未知";
     internal static string Description(TimelineMark mark, bool frames, bool compact = false)
@@ -17,7 +29,14 @@ internal static class BattleDetails
         if (targets.Length > 0) lines.Add("目标：" + string.Join("、", targets));
         if (mark.Skill is { } skill)
         {
-            if (!compact) lines.Add(skill.Cast is { } cast ? BattleEvidence.Number(cast.Get("end_ms_from_start")) is not null ? "时间依据：SKILL_CAST_START → SKILL_CAST_END（协议施放生命周期）" : "时间依据：仅有 SKILL_CAST_START；结束未知，显示起点标记"
+            if (!compact && (first.Get("axis_cast_id") is EvidenceText || first.Get("axis_calculation") is EvidenceObject))
+                lines.Add($"Endaxis 工程帧 {EvidenceView.Exact(first.Get("frame"))} · " +
+                    (skill.Cast is null ? "独立命中" : EvidenceView.Text(first.Get("ended_by")) switch
+                    {
+                        "SkillInterrupted" => "被后续动作打断", "SkillEnded" => "动作结束",
+                        "SimulationEnd" => "到达模拟终点", _ => "结束时间未知"
+                    }));
+            else if (!compact) lines.Add(skill.Cast is { } cast ? BattleEvidence.Number(cast.Get("end_ms_from_start")) is not null ? "时间依据：SKILL_CAST_START → SKILL_CAST_END（协议施放生命周期）" : "时间依据：仅有 SKILL_CAST_START；结束未知，显示起点标记"
                 : mark.Evidence.Any(row => row.Get("actual_start_ms_from_start") is not EvidenceNull) ? "时间依据：核心匹配的施放起止" : "时间依据：首末命中分组");
             if (summary.Hits == 0) lines.Add("施放记录（无伤害补录）");
             if (!compact && mark.FrameReference is { } rule)

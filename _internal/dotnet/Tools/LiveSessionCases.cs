@@ -40,7 +40,7 @@ internal static class LiveSessionCases
                 var result = session.SnapshotAsync(operation["observer_ms"]?.GetValue<long>(),
                     operation["refresh"]?.GetValue<bool>() ?? true).GetAwaiter().GetResult();
                 var state = session.State;
-                actual.Add(new JsonObject { ["snapshot"] = FieldCases.Canonical(result), ["generation"] = state.Generation,
+                actual.Add(new JsonObject { ["snapshot"] = FieldCases.Canonical(OrdinarySnapshotContract.Comparable(result)), ["generation"] = state.Generation,
                     ["revision"] = state.Revision, ["source_revision"] = state.SourceRevision, ["line_count"] = state.LineCount,
                     ["hit_count"] = state.HitCount, ["dirty"] = state.Dirty, ["active"] = state.OfficialTimerActive,
                     ["closed"] = state.ClosedByTimerEnd, ["officially_closed"] = state.ClosedByOfficialTimerEnd });

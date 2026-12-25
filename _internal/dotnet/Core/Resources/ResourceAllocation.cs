@@ -44,7 +44,7 @@ internal static class ResourceAllocation
     // Project after the ordinary cache. Late consumption evidence can revise a previously
     // cached hit without changing its baseline or paying twice on the next live snapshot.
     internal static DamageShareResult Apply(DamageShareResult ordinary, IReadOnlyList<EvidenceObject> records, IReadOnlyList<EvidenceObject>? signals = null,
-        ResourceWeights? weights = null)
+        ResourceWeights? weights = null, ContributionSources? sources = null)
     {
         var providerShare = (weights ?? ResourceWeights.Default).ProviderShare;
         if (providerShare == 0) return ordinary;
@@ -95,17 +95,20 @@ internal static class ResourceAllocation
             var available = Number(shares, actor);
             var changes = new Dictionary<string, double>(StringComparer.Ordinal);
             var audit = new List<EvidenceValue>();
+            List<(string Payer, string Owner, double Amount)>? splits = null;
             void Split(string payer, Origin source, double amount, int line)
             {
                 if (!double.IsFinite(amount) || amount <= 0) return;
                 foreach (var (owner, weight) in source.Shares())
                 {
-                    if (owner == payer || !owner.StartsWith("chr_", StringComparison.Ordinal)) continue;
+                    if (!owner.StartsWith("chr_", StringComparison.Ordinal)) continue;
                     var credit = amount * source.Fraction * providerShare * weight;
                     // At 0% the last provider can exhaust the payer's share to within one rounding error.
                     var remaining = Number(shares, payer) + changes.GetValueOrDefault(payer);
                     if (credit > remaining && credit - remaining <= amount * 1e-12) credit = remaining;
-                    if (credit <= 0) continue;
+                    if (credit <= 0 || !double.IsFinite(credit)) continue;
+                    if (sources != null) (splits ??= []).Add((payer, owner, credit));
+                    if (owner == payer) continue;
                     changes[owner] = changes.GetValueOrDefault(owner) + credit;
                     changes[payer] = changes.GetValueOrDefault(payer) - credit;
                     audit.Add(BuffEvidence.Object(("from", new EvidenceText(payer)), ("to", new EvidenceText(owner)),
@@ -140,7 +143,10 @@ internal static class ResourceAllocation
             }
             // Incoming status transfers never fund a direct split, even when paid to the attacker.
             if (direct != null) Split(actor, direct, available, 0);
-            if (changes.Count == 0 || changes.Any(p => !double.IsFinite(p.Value) || Number(shares, p.Key) + p.Value < 0)) continue;
+            if (changes.Any(p => !double.IsFinite(p.Value) || Number(shares, p.Key) + p.Value < 0)) continue;
+            if (splits != null)
+                foreach (var split in splits) sources!.Record(index, actor, split.Payer, split.Owner, split.Amount);
+            if (changes.Count == 0) continue;
             totals ??= new(ordinary.Totals, StringComparer.Ordinal);
             var adjusted = new Dictionary<string, EvidenceValue>(shares.Fields);
             foreach (var (owner, credit) in changes)

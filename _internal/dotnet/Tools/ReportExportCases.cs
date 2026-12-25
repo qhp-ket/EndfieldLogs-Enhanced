@@ -56,7 +56,7 @@ internal static class ReportExportCases
                                 ? analysis.BuildReport(captured, text, fileName)! : report;
                             var owned = analysis.BuildHistorySnapshot(stream, DateOnly.ParseExact(((EvidenceText)config.Get("date")).Value,
                                 "yyyy-MM-dd", CultureInfo.InvariantCulture), text, fileName);
-                            historyParity = owned is not null && EvidenceJsonSignature.Sorted(owned)
+                            historyParity = owned is not null && EvidenceJsonSignature.Sorted(OrdinarySnapshotContract.Comparable(owned)!)
                                 == EvidenceJsonSignature.Sorted(SnapshotQuality.JsonEvidence(LiveReportProjection.Overlay(standard)));
                         }
                     }

@@ -80,6 +80,7 @@ internal sealed partial class BattleTimeline
         if (!energyArea.Contains(point)) return PoiseTooltip(point);
         var stamp = Math.Clamp((point.X - Labels) / Math.Max(1, ActualWidth - Labels - 10), 0, 1) * Duration;
         var result = EnergyObservations.At(Energy, stamp);
+        if (IsTheory && result.Value != null) result.Evidence = "Endaxis 模拟";
         if (EnergyChangeTooltip(stamp) is { Length: > 0 } changes)
             return result.Value is { } points ? $"{changes}\n共享技力 {points:0.##} 点 · {result.Evidence}" : changes;
         return $"全队共享技力 · {stamp / 1000:N3} 秒\n{(result.Value is { } value ? value.ToString("N3") : "未知")} · {result.Evidence}\n" + string.Join("\n", Energy.Notes);

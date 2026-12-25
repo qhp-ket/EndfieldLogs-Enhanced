@@ -22,6 +22,8 @@ public static class EnergyObservations
         .OrderBy(row => Number(row.Get("time_ms"))).ThenBy(row => Number(row.Get("line_no")) ?? 0).ToArray();
     public static IReadOnlyList<ControlSegment> Control(EvidenceObject snapshot)
     {
+        // 旧版模拟快照也可能含自动切人，不能当成实战主控观测。
+        if (snapshot.Get("axis_sp") is EvidenceArray) return [];
         var observations = Observations(snapshot).Where(row => SettingsData.Truth(row.Get("character_key"))).ToArray();
         if (observations.Length == 0) return [];
         var end = Math.Max(Number((snapshot.Get("battle") as EvidenceObject)?.Get("duration_ms") ?? EvidenceNull.Value) ?? 0, Number(observations[^1].Get("time_ms"))!.Value);
@@ -40,6 +42,20 @@ public static class EnergyObservations
     }
     public static EnergySeries Build(EvidenceObject snapshot, EvidenceObject? rules = null)
     {
+        if (snapshot.Get("axis_sp") is EvidenceArray)
+        {
+            var points = Rows(snapshot.Get("axis_sp")).ToArray();
+            var cap = Number(snapshot.Get("axis_capacity"));
+            var spans = points.Zip(points.Skip(1), (a, b) =>
+            {
+                var start = Number(a.Get("time_ms"))!.Value;
+                var end = Number(b.Get("time_ms"))!.Value;
+                var value = Number(a.Get("value"))!.Value;
+                var next = Text(b.Get("source")) == "autoRecovery" ? Number(b.Get("value"))!.Value : value;
+                return new EnergySegment(start, end, value, next, end > start ? (next - value) * 1000 / (end - start) : 0, cap ?? 0);
+            }).Where(span => span.End > span.Start).ToArray();
+            return new(points, spans, cap, points.Length > 0 ? Number(points[0].Get("value")) : null, ["Endaxis 模拟共享技力"]);
+        }
         var samples = Observations(snapshot).Where(row => Number(row.Get("value")) is not null).Select(row =>
         { var values = row.Fields.ToDictionary(); values["value"] = new EvidenceReal(Number(row.Get("value"))!.Value); return new EvidenceObject(values); }).ToArray();
         if (samples.Length == 0) return new([], [], null, null, ["没有技力锚点，无法推算初始值"]);

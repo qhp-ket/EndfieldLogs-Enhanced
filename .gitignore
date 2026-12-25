@@ -61,6 +61,7 @@
 !/_development/tools/
 /_development/docs/*
 !/_development/docs/csharp-migration.md
+!/_development/docs/endaxis.md
 !/_development/docs/development-environment.md
 !/_development/docs/overlay-templates.md
 !/_development/docs/portable-packaging.md
@@ -69,6 +70,7 @@
 !/_development/docs/snapshot-quality-contract.md
 !/_development/docs/trace-jsonl.md
 /_development/tools/*
+!/_development/tools/build_axis_rules.py
 !/_development/tools/verify_benchmark_identity.py
 !/_development/tools/dotnet_reference/
 /_development/tools/dotnet_reference/*

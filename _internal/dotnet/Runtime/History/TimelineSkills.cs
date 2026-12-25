@@ -69,13 +69,24 @@ public static partial class TimelineSkills
     private static string? Category(string raw, string category, bool recovers = false) => category == "普攻" ? raw.Contains("_power_attack", StringComparison.Ordinal) || recovers ? "重击" : null : category;
     public static IReadOnlyList<TimelineSkill> Build(EvidenceObject report)
     {
+        Dictionary<(string Owner, string Id), int>? instances = null;
         var owners = Rows(report.Get("participants")).Select(row => Text(row.Get("character_key"))).ToHashSet(StringComparer.Ordinal);
         List<TimelineSkill> blocks = []; Dictionary<(string Owner, double Start), List<int>> casts = [];
         foreach (var cast in Rows(report.Get("casts")))
         {
             var owner = Text(cast.Get("character_key")); if (!owners.Contains(owner) || Text(cast.Get("skill_source")).Equals("summon", StringComparison.OrdinalIgnoreCase)) continue;
-            var raw = Text(cast.Get("skill_key")); var label = Label(raw, Text(cast.Get("skill_name"), raw)); var category = Category(raw, label.Category, SettingsData.Truth(cast.Get("recovers_energy"))); if (category is null) continue;
+            var raw = Text(cast.Get("skill_key")); var label = Label(raw, Text(cast.Get("skill_name"), raw)); var id = Text(cast.Get("axis_cast_id"));
+            var category = id.Length == 0 ? Category(raw, label.Category, SettingsData.Truth(cast.Get("recovers_energy")))
+                : Text(cast.Get("category"), label.Category);
+            if (category is null) continue;
             var start = Number(cast.Get("ts_ms_from_start")) ?? 0; var end = Math.Max(start, Number(cast.Get("end_ms_from_start")) ?? start);
+            if (id.Length > 0)
+            {
+                // 有显式释放 ID 时，延迟命中也属于原动作，不按相邻时间猜测。
+                (instances ??= [])[(owner, id)] = blocks.Count;
+                blocks.Add(new(owner, start, end, label.Name, category, raw, cast, []));
+                continue;
+            }
             var observation = SettingsData.Make(("event_type", "cast"), ("lane_type", "skill"), ("event_key", raw), ("event_name", label.Name), ("source_character_key", owner), ("ts_ms_from_start", start));
             if (!casts.TryGetValue((owner, start), out var indexes)) casts[(owner, start)] = indexes = [];
             indexes.Add(blocks.Count); blocks.Add(new(owner, start, end, label.Name, category, raw, cast, [observation]));
@@ -84,6 +95,12 @@ public static partial class TimelineSkills
         foreach (var row in Rows(report.Get("timeline_events")))
         {
             var index = eventIndex++; var owner = Text(row.Get("source_character_key"));
+            if (instances != null && Text(row.Get("event_type")) == "damage" && instances.TryGetValue((owner, Text(row.Get("axis_cast_id"))), out int instance))
+            {
+                var castBlock = blocks[instance];
+                blocks[instance] = castBlock with { Events = [.. castBlock.Events, row] };
+                continue;
+            }
             if (Text(row.Get("lane_type")) != "skill" || !owners.Contains(owner)) continue;
             var raw = Text(row.Get("event_key")); var label = Label(raw, Text(row.Get("event_name"), raw));
             var start = Number(row.Get("ts_ms_from_start")) ?? 0; var duration = Math.Max(0, Number(row.Get("duration_ms")) ?? 0);

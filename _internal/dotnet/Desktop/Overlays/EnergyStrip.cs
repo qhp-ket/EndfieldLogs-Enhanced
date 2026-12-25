@@ -15,7 +15,7 @@ internal sealed record EnergyStrip(EnergyTotals Totals, string Label, string Tip
         var value = ratio is { } n ? OverlayDrawing.Format(new EvidenceReal(n), compact: true) : "—";
         var label = $"净 {totals.Net:0.##} 格   {name}/格 {value}";
         var tip = $"{totals.Details}\n{name} / 净技力消耗  {ratio?.ToString("N2") ?? "—"}"
-            + "\n红色为净消耗，黄色为返还，绿色为恢复。"
+            + "\n黄色为净消耗，黄绿色为返还，绿色为恢复。"
             + (totals.Net < 0 ? "\n回能超过消耗，条内按回能比例显示。" : "");
         return new(totals, label, tip);
     }

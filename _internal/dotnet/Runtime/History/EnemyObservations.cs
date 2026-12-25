@@ -45,6 +45,16 @@ public static class EnemyObservations
     }
     public static EnemyObservationResult Build(EvidenceObject snapshot)
     {
+        if (snapshot.Get("axis_poise") is EvidenceArray)
+        {
+            var simulated = Rows(snapshot.Get("axis_poise")).GroupBy(row => Text(row.Get("actor"))).Select(group =>
+            {
+                var points = group.Select(row => new PoiseObservation(Number(row.Get("time"))!.Value,
+                    Number(row.Get("value"))!.Value, row.Get("change"), false)).ToArray();
+                return new EnemyObservationTrack(new("enemy", group.Key), "敌人 #" + group.Key, points, points.Max(p => p.Value));
+            });
+            return new(simulated.ToArray(), []);
+        }
         Dictionary<EnemyIdentity, (string Name, List<PoiseObservation> Samples)> tracks = []; List<EvidenceObject> snapshots = []; HashSet<string> seen = [];
         Dictionary<string, (double Time, double Value, EvidenceValue Change, List<EnemyIdentity> Targets)> candidates = new(StringComparer.Ordinal);
         foreach (var row in Rows(snapshot.Get("timeline_events")).Where(row => Text(row.Get("event_type")) == "damage"))
