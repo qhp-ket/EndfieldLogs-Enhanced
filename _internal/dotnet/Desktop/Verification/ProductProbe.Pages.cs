@@ -266,7 +266,7 @@ internal static partial class ProductProbe
                 page.UpdateLayout();
                 Save(page, theme + "-history-tools", 520, 720);
                 Check(theme + "_history_narrow_toolbar", scroll.ExtentWidth <= scroll.ViewportWidth + 1 &&
-                    new[] { "导入 trace…", "导出官网日志…", "导入/导出Endaxis工程...", "重命名文件…", "从列表移除选中记录" }
+                    new[] { "导入 trace…", "导出 ZMDLogs 日志…", "导入/导出Endaxis工程...", "重命名文件…", "从列表移除选中记录" }
                         .Select(label => FindButton(page, label)).All(b => b.ActualWidth > 0 && b.TranslatePoint(default, page).X + b.ActualWidth <= 521));
                 scroll.ScrollToTop();
                 page.UpdateLayout();

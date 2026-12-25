@@ -160,7 +160,8 @@ internal sealed class FixtureHandler : HttpMessageHandler
 
 def build(out, code, template, key):
     old = ET.parse(code / 'Directory.Build.props').findtext('.//Version')
-    new = old.rsplit('.', 1)[0] + '.' + str(int(old.rsplit('.', 1)[1]) + 1)
+    (major, minor, patch), stable = updates.version_order(old)
+    new = f'{major}.{minor}.{patch + int(stable)}'
     archives = []
     for v in (old, new):
         dest = out / ('Endfield-Logs-Enhanced-' + v + '-csharp-windows-x64')

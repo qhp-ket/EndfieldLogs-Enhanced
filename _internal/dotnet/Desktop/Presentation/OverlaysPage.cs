@@ -25,7 +25,7 @@ internal sealed class OverlaysPage : DockPanel
         Resources.MergedDictionaries.Add(new() { Source = new Uri("/EndfieldLogs-Enhanced;component/Presentation/CompactControls.xaml", UriKind.Relative) });
         WrapPanel tools = new();
         tools.Children.Add(Ui.Button("添加伤害统计", () => Add("damage"))); tools.Children.Add(Ui.Button("添加连携 CD", () => Add("combo_skill")));
-        tools.Children.Add(Ui.Button("添加 UID 遮挡", () => Add("uid_mask"))); tools.Children.Add(Ui.Button("导入原生皮肤", Import));
+        tools.Children.Add(Ui.Button("添加 UID 遮挡", () => Add("uid_mask"))); tools.Children.Add(Ui.Button("导入自定义皮肤…", Import));
         StackPanel body = new() { Margin = new(0, 14, 8, 20) }; body.Children.Add(tools);
         WrapPanel bulk = new();
         bulk.Children.Add(Ui.Button("启用全部", () => SetEnabled(true))); bulk.Children.Add(Ui.Button("停用全部", () => SetEnabled(false)));
@@ -84,7 +84,7 @@ internal sealed class OverlaysPage : DockPanel
     });
     private void Import() => Guard(() =>
     {
-        OpenFileDialog dialog = new() { Title = "导入原生皮肤", Filter = "原生皮肤 (*.json)|*.json", CheckFileExists = true };
+        OpenFileDialog dialog = new() { Title = "导入自定义皮肤…", Filter = "自定义皮肤 (*.json)|*.json", CheckFileExists = true };
         if (dialog.ShowDialog(Window.GetWindow(this)) != true) return;
         var skin = NativeSkins.Read(dialog.FileName);
         var entry = new OverlaySettings { SourceType = "file", SourceValue = Path.GetFullPath(dialog.FileName), Name = skin.Name };
@@ -140,7 +140,7 @@ internal sealed class OverlaysPage : DockPanel
     {
         fields.Children.Clear(); fields.RowDefinitions.Clear();
         var entry = settings.Current.Overlays.FirstOrDefault(row => row.Id == Selected);
-        if (entry is null) { Row("", Ui.Text("添加浮窗，或导入原生皮肤。")); return; }
+        if (entry is null) { Row("", Ui.Text("添加浮窗，或导入自定义皮肤。")); return; }
         WrapPanel state = new();
         state.Children.Add(Toggle("启用", entry.Enabled, value => Change(entry.Id, current => current with { Enabled = value }, true)));
         var visible = Toggle("显示浮窗", !entry.Hidden, value => Change(entry.Id, current => current with { Hidden = !value }));

@@ -49,6 +49,16 @@ class UpdateTools(unittest.TestCase):
         with self.assertRaises(ValueError):
             updates.publish(old, new)
 
+    def test_alpha_to_stable(self):
+        preview = self.package('1.2.3-alpha', 'preview')
+        stable = self.package('1.2.3', 'stable')
+        self.assertIn('1.2.3-alpha-to-1.2.3', updates.publish(stable, preview)['delta'])
+        with self.assertRaises(ValueError):
+            updates.publish(preview, stable)
+        for value in ('1.2.3.0', 'v1.2.3', '01.2.3', '1.2.3-alpha-alpha', '1.2.3-alpha/..'):
+            with self.assertRaises(ValueError):
+                updates.version(dict(updates.IDENTITY, version=value))
+
     def test_foreign_layout_rejected(self):
         with self.assertRaises(ValueError):
             updates.version(dict(updates.IDENTITY, version='3.0.1') | {'runtime': 'python'})

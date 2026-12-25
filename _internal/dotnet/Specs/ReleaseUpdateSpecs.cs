@@ -78,6 +78,23 @@ internal static class ReleaseUpdateSpecs
         try { UpdateJob.CheckBase(new("0.3.2", new(), ""), new("0.3.1", null, null, "", new(full, 20, ""))); }
         catch (InvalidDataException) { downgrade = true; }
         check(space && downgrade, "Reject insufficient space and lower versions before installation");
+        check(Parse("v0.3.2", "0.3.2-alpha")?.Version == "0.3.2" &&
+            Parse("v0.3.2-alpha", "0.3.1") is null && Parse("v0.3.1", "0.3.2-alpha") is null,
+            "An alpha installation discovers the corresponding stable release only");
+        bool CanUpgrade(string from, string to)
+        {
+            try
+            {
+                UpdateJob.CheckBase(new(from, new(), ""), new(to, null, null, "", new(full, 20, "")));
+                return true;
+            }
+            catch (InvalidDataException) { return false; }
+        }
+        check(CanUpgrade("0.3.1", "0.3.2-alpha") && CanUpgrade("0.3.2-alpha", "0.3.2")
+            && !CanUpgrade("0.3.2", "0.3.2-alpha") && !CanUpgrade("0.3.2-alpha", "0.3.2-alpha"),
+            "Signed package version ordering includes the alpha to stable transition");
+        check(new[] { "0.3.2.0", "v0.3.2", "00.3.2", "0.3.2-alpha-alpha", "0.3.2-alpha/.." }
+            .All(value => !CanUpgrade("0.3.1", value)), "Reject noncanonical package versions");
         var requested = false;
         using (HttpClient client = new(new Handler((request, _) =>
         {

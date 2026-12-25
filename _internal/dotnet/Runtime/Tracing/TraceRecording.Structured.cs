@@ -21,7 +21,7 @@ public sealed partial class TraceRecording
             hashes[name] = Convert.ToHexStringLower(SHA256.HashData(stream));
         }
         return new(Guid.NewGuid().ToString("N"), 1, null, "csharp",
-            typeof(TraceRecording).Assembly.GetName().Version?.ToString(3) ?? "unknown", zone.Id,
+            ProductBuild.Version, zone.Id,
             (int)stamp.Offset.TotalMinutes, hashes);
     }
 

@@ -22,10 +22,20 @@ def sign(path, kind, key):
     subprocess.run(['dotnet', SIGNER, 'verify', kind, path], check=True)
 
 
+def version_order(value):
+    number = value.removesuffix('-alpha')
+    if not re.fullmatch(r'(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}', number):
+        raise ValueError('Unsupported release version')
+    parts = tuple(map(int, number.split('.')))
+    if max(parts) > 2**31 - 1:
+        raise ValueError('Unsupported release version')
+    return parts, number == value
+
+
 def version(manifest):
     value = manifest['version']
-    if not re.fullmatch(r'(0|[1-9][0-9]*)(\.(0|[1-9][0-9]*)){2}', value) or any(
-            manifest.get(k) != v for k, v in IDENTITY.items()):
+    version_order(value)
+    if any(manifest.get(k) != v for k, v in IDENTITY.items()):
         raise ValueError('Unsupported release identity')
     return value
 
@@ -102,7 +112,7 @@ def publish(target, previous=None, key=None):
             subprocess.run(['dotnet', SIGNER, 'verify', 'manifest', manifest], check=True)
     if previous:
         old = version(verify_zip(previous))
-        if tuple(map(int, old.split('.'))) >= tuple(map(int, new.split('.'))):
+        if version_order(old) >= version_order(new):
             raise ValueError('Expected a strictly newer target')
         comparison = compare_packages(previous, target)
         before = zip_inventory(previous)

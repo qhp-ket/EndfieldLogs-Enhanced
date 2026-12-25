@@ -33,7 +33,7 @@ dotnet _internal/dotnet/Desktop/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLo
 推送到 `migration/csharp-wpf`、提交 PR 或手动运行 CI 都会执行常规测试，包括仓库审计、C# 契约与固定差分、无窗口页面、打包工具、Native AOT 编译和更新事务。CI 只使用临时密钥，不进行正式签名或发布。
 
 - **常规测试**　[更新事务测试](updates/Program.cs) 使用进程内临时公钥，直接编译正式的下载、验签和文件事务源码。在小型合成安装目录验证完整包、单跳差量、用户文件重名、压缩包和暂存文件篡改、错误删除表、替换失败、未确认启动后的回滚和回滚中断恢复。分别检查文件清单、用户数据内容及临时文件清理。无需下载发行包。
-- **发布前验收**　在 GitHub Actions 的 CI 页面选择 Run workflow，指定 C# 分支，勾选 `full_upgrade`。也可在仓库根目录运行 `gh workflow run ci.yml --ref migration/csharp-wpf -f full_upgrade=true`。附加任务在独立的 Windows 运行器中执行 [跨进程测试](../tools/test_portable_upgrade.py) 的全部场景。工作流先校验 GitHub 0.3.1 C# 完整包的 SHA-256，以其中的运行库和资源为模板，在当前源码隔离副本中构建两个临时签名版本。通过模拟 HTTP、真实 WPF 进程与 Native AOT 更新器验证进度、取消、回退、重启和故障恢复。测试产物仅上传 `test.json` 摘要。模板版本与哈希一起固定在 [ci.yml](../../.github/workflows/ci.yml)，升级打包布局、私有运行库或资源格式时需复核。
+- **发布前验收**　在 GitHub Actions 的 CI 页面选择 Run workflow，指定 C# 分支，勾选 `full_upgrade`。也可在仓库根目录运行 `gh workflow run ci.yml --ref migration/csharp-wpf -f full_upgrade=true`。附加任务在独立的 Windows 运行器中执行 [跨进程测试](../tools/test_portable_upgrade.py) 的全部场景。工作流先校验 GitHub 0.3.1 C# 完整包的 SHA-256，以其中的运行库和资源为模板，在当前源码隔离副本中构建两个临时签名版本。预发布源码验证从 alpha 升到同号正式版，正式版源码验证补丁版本递增。通过模拟 HTTP、真实 WPF 进程与 Native AOT 更新器验证进度、取消、回退、重启和故障恢复。测试产物仅上传 `test.json` 摘要。模板版本与哈希一起固定在 [ci.yml](../../.github/workflows/ci.yml)，升级打包布局、私有运行库或资源格式时需复核。
 
 本地复现轻量测试时，在 `_internal/dotnet` 目录执行以下命令。
 

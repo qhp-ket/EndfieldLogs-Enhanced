@@ -73,7 +73,9 @@ internal sealed partial class HistoryPage : DockPanel
             if (history.DisplayedKey is null && !AxisOverlay) returnLive();
         }, "从列表移除所选记录，保留原始文件。可重新导入 trace 恢复。");
         importButton = Command("导入 trace…", Import, "引用原文件，加载时计算完整统计。支持多选。");
-        exportButton = Command("导出官网日志…", Export, "导出最后选中一场的完整证据，供官网上传器读取。");
+        exportButton = Command("导出 ZMDLogs 日志…", Export,
+            "将最后选中的一场战斗保存为 .log 文件，供 ZMDLogs 上传器上传至 zmdlogs.com。");
+        ToolTipService.SetShowOnDisabled(exportButton, true);
         var axis = Command("导入/导出Endaxis工程...", () => EndaxisRequested?.Invoke(),
             "导出选中的战斗或打开已有工程，计算伤害并查看时间轴。");
         BuildLayout(live, refresh, all, folder, axis);
@@ -168,13 +170,13 @@ internal sealed partial class HistoryPage : DockPanel
     private void Export()
     {
         if (history.SelectedRecords.LastOrDefault() is not { } row) return;
-        SaveFileDialog dialog = new() { Title = "导出所选战斗 · 官网兼容日志", Filter = "战斗日志|*.log", FileName = TraceExportService.DefaultBattleFileName(row), AddExtension = true, DefaultExt = ".log" };
+        SaveFileDialog dialog = new() { Title = "导出 ZMDLogs 日志", Filter = "ZMDLogs 战斗日志 (*.log)|*.log", FileName = TraceExportService.DefaultBattleFileName(row), AddExtension = true, DefaultExt = ".log" };
         if (dialog.ShowDialog(Window.GetWindow(this)) == true)
             track(ExportAsync(row, dialog.FileName));
     }
     private async Task ExportAsync(HistoryRecord record, string destination)
     {
         await Task.Run(() => TraceExportService.ExportBattle(record, destination, new SkillResourceCatalog(new ResourceFiles(Path.Combine(ProductApplication.ResolveRoot(), "_internal")))));
-        notify("已导出当前战斗的官网兼容日志，完整证据及来源日期保留。");
+        notify("已保存单场战斗日志。可用 ZMDLogs 上传器将 .log 文件上传至 zmdlogs.com。");
     }
 }

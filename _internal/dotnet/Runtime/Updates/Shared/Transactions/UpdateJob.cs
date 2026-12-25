@@ -44,7 +44,7 @@ public sealed class UpdateJob
 
     public static void CheckBase(Distribution current, PackageInfo package)
     {
-        Require(Stable(current.Version) < Stable(package.Version), "只允许升级至更高版本");
+        Require(VersionOrder(current.Version).CompareTo(VersionOrder(package.Version)) < 0, "只允许升级至更高版本");
         if (package.From != null && (package.From != current.Version || package.BaseHash != current.Digest))
             throw new DeltaMismatch("当前安装与差量所需版本不符");
     }

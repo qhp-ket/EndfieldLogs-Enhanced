@@ -1,5 +1,5 @@
 using System.IO;
-using System.Reflection;
+using EndfieldLogs.Runtime;
 using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.Updates;
 
@@ -24,7 +24,7 @@ internal sealed class UpdateCoordinator : IDisposable
         string.Equals(path, settings.Context.ApplicationRoot, StringComparison.OrdinalIgnoreCase) &&
         File.Exists(Path.Combine(path, UpdateFiles.Helper)) && File.Exists(Path.Combine(path, UpdateFiles.Manifest)) ? path : null;
 
-    internal static string Version => typeof(ProductApplication).Assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion.Split('+')[0] ?? "0.0.0";
+    internal static string Version => ProductBuild.Version;
     internal event Action? Changed;
     internal UpdatePhase Phase { get; private set; }
     internal ReleaseUpdate? Release { get; private set; }

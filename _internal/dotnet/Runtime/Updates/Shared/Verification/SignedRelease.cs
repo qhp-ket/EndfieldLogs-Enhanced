@@ -41,10 +41,10 @@ public sealed record PackageInfo(string Version, string? From, string? BaseHash,
         using var doc = Publisher.Verify("package", data);
         var json = doc.RootElement;
         Publisher.Identity(json);
-        var version = json.Field("version"); var target = Stable(version);
+        var version = json.Field("version"); var target = VersionOrder(version);
         var from = json.GetProperty("from").GetString();
         var previous = json.GetProperty("base_manifest").GetString();
-        Require(from == null ? previous == null : Stable(from) < target && previous?.Length == 64, "差量起始版本不正确");
+        Require(from == null ? previous == null : VersionOrder(from).CompareTo(target) < 0 && previous?.Length == 64, "差量起始版本不正确");
         var name = AssetName(version, from);
         var size = json.GetProperty("bytes").GetInt64();
         Require(json.Field("name") == name && size is > 0 and <= MaxZip, "更新资产名称或大小不正确");
@@ -58,7 +58,7 @@ public sealed record Distribution(string Version, Dictionary<string, FileStamp> 
     {
         using var doc = Publisher.Verify("manifest", raw);
         var json = doc.RootElement; Publisher.Identity(json);
-        var version = json.Field("version"); Stable(version);
+        var version = json.Field("version"); VersionOrder(version);
         Dictionary<string, FileStamp> files = new(StringComparer.OrdinalIgnoreCase);
         long total = 0;
         foreach (var row in json.GetProperty("files").EnumerateArray())

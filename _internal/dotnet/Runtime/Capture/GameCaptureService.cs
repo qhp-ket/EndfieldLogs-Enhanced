@@ -102,7 +102,7 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         Dictionary<string, object?> Hello() => new()
         {
             ["type"] = "hello", ["schema_version"] = 2,
-            ["service_version"] = typeof(GameCaptureService).Assembly.GetName().Version?.ToString(3),
+            ["service_version"] = ProductBuild.Version,
             ["state"] = Status?.Flow.State ?? ServiceState.WaitingGame, ["session_id"] = Status?.Flow.SessionId, ["metrics"] = metrics,
             ["recording"] = artifacts.Recording,
         };

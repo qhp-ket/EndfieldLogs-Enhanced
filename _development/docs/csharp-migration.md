@@ -1,6 +1,6 @@
 # C#／WPF 本体
 
-Python／Qt 工作树为 `main/`（`main/python-qt`），C#／WPF 工作树为 `migration/`（`migration/csharp-wpf`）。0.3.2 的 C# 本体支持抓包、录制、实时与历史分析、三类浮窗、官网兼容日志导出、[Endaxis 工程与本地模拟](endaxis.md)及[签名更新](portable-packaging.md)。验证范围与资源限制见下文。
+Python／Qt 工作树为 `main/`（`main/python-qt`），C#／WPF 工作树为 `migration/`（`migration/csharp-wpf`）。0.3.2-alpha 的 C# 本体支持抓包、录制、实时与历史分析、三类浮窗、官网兼容日志导出、[Endaxis 工程与本地模拟](endaxis.md)及[签名更新](portable-packaging.md)。验证范围与资源限制见下文。
 
 新配置默认记录 JSONL，已有配置中显式的 `legacy`／`jsonl` 选择继续有效。界面保留可收起的左侧导航，支持深浅色和全局字号；便携包根 EXE 直接启动，应用、私有 .NET／WPF、原生组件、数据、源码和许可分类存放。使用方式见[根 README](../../README.md)，目录及独立重建见[打包说明](portable-packaging.md)。
 
@@ -158,6 +158,6 @@ python -B -m unittest discover -s _development/tests/resources -p "test_*.py"
 
 窗口检查通过控件／Dispatcher 操作，不注入全局键鼠、不激活窗口；有界性能负载串行运行。自有窗口 WGC 检查不能代替真实游戏、OBS、物理屏幕和实体输入。
 
-交付前验证 ZIP CRC、相对路径／大小／SHA-256 清单、上一候选差异、私有运行库缺失时拒绝全局回退，以及 SOURCE 在无 Git 目录中的独立重建。`source_dirty` 如实表示包含未提交源码，不表示损坏；对外预发布使用已提交、工作区干净的对应源码，附 SHA-256，保留上述发行限制。
+交付前验证 ZIP CRC、相对路径／大小／SHA-256 清单、上一候选差异、私有运行库缺失时拒绝全局回退，以及 SOURCE 在无 Git 目录中的独立重建。`source_dirty` 如实表示包含未提交源码，不表示损坏；对外预发布使用已提交、工作区干净的对应源码，提供签名完整包、SHA-256 与签名更新元数据。
 
 用户实测聚焦实际登录／抓包、JSONL 录制及输入绑定、OBS 桌面隐藏捕获、管理员输入／手柄、混合 DPI 和外部捕获环境隔离。未达标项与待实测项保留，不能用测试数量或自动化启动通过替代全部发行条件。

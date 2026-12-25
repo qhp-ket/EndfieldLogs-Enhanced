@@ -18,13 +18,14 @@ class ReleaseTests(unittest.TestCase):
     def test_select_signed_predecessor(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
-            for version in ('0.3.9', '0.3.10', '0.3.11', '0.3.12', '0.3.20', '0.3.11-alpha'):
+            for version in ('0.3.9', '0.3.10', '0.3.11', '0.3.12', '0.3.20', '0.3.11-alpha', '0.3.011'):
                 path = root / updates.FORMAT['full'].format(version=version)
                 path.touch()
                 if version != '0.3.11':
                     Path(str(path) + '.update.json').touch()
             self.assertEqual(release.previous_zip('0.3.12', root).name, updates.FORMAT['full'].format(version='0.3.10'))
             self.assertIsNone(release.previous_zip('0.3.9', root))
+            self.assertIsNone(release.previous_zip('0.3.12-alpha', root))
         for bad in ('../escape', 'X:drive', 'aux', 'abc.dpapi', 'a/b'):
             with self.assertRaises(ValueError):
                 release.key_path(bad)

@@ -95,14 +95,21 @@ def select(name):
 
 
 def previous_zip(version, directory):
-    def order(text):
-        return tuple(map(int, text.split('.')))
+    target, stable = updates.version_order(version)
+    if not stable:
+        return None
     pattern = re.escape(updates.FORMAT['full']).replace(re.escape('{version}'), r'(\d+\.\d+\.\d+)')
     choices = []
     for path in directory.glob('*.zip'):
         match = re.fullmatch(pattern, path.name)
-        if match and order(match[1]) < order(version) and Path(str(path) + '.update.json').is_file():
-            choices.append((order(match[1]), path))
+        if not match or not Path(str(path) + '.update.json').is_file():
+            continue
+        try:
+            number, _ = updates.version_order(match[1])
+        except ValueError:
+            continue
+        if number < target:
+            choices.append((number, path))
     return max(choices)[1] if choices else None
 
 

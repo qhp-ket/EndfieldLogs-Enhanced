@@ -19,7 +19,7 @@ python -B _development/tools/build_dotnet_portable.py --publish-directory _devel
 
 `PortableAppHost=true` 调用 SDK 的 `CreateAppHost` 任务，把入口程序集设为 `_internal/app/EndfieldLogs-Enhanced.dll`，框架搜索限制为相对应用目录的 `../dotnet`。SDK 固定具体框架补丁版本，禁止版本滚动。打包器从同版本 NuGet runtime pack 收集私有运行库，依据 SDK `RuntimeList.xml` 仅选择桌面框架的 WPF profile，并同步投影其 deps 资产索引，不附带 WinForms 专用组件。包内完整提供本体所需运行库；普通开发构建仍使用原有布局，没有额外常驻启动进程。
 
-0.3.2 仅构建 C#／WPF 本体。正式发布使用下文的 `release.py package` 生成 `Endfield-Logs-Enhanced-0.3.2-csharp-windows-x64.zip`、同名 `.zip.sha256` 和 `.zip.update.json`。0.3.1 尚不支持签名更新，升级到 0.3.2 需要手动解压完整包。最终包从干净的已提交源码构建，核对清单的 `source_commit` 与提交一致且 `source_dirty` 为 `false`。本地保留原始 ZIP、校验文件、签名元数据和干净解压目录。
+0.3.2-alpha 仅构建 C#／WPF 本体。使用下文的 `release.py package --full-only` 生成 `Endfield-Logs-Enhanced-0.3.2-alpha-csharp-windows-x64.zip`、同名 `.zip.sha256` 和 `.zip.update.json`。从 0.3.1 升级需要手动解压完整包。最终包从干净的已提交源码构建，核对清单的 `source_commit` 与提交一致且 `source_dirty` 为 `false`。本地保留原始 ZIP、校验文件、签名元数据和干净解压目录。
 
 已有开发构建输出时也执行上述 `Rebuild`，避免依赖项目沿用不同调试符号参数的增量产物。源码归档须包含 XAML 样式等编译资源；无 Git 的包内源码独立重建必须与最终发布文件逐字节比较，仅比较源码哈希不足以证明发布程序集使用了相同构建参数。
 
@@ -74,7 +74,9 @@ python -B _development/tools/build_dotnet_portable.py --publish-directory _devel
 3. 请本人在交互式 PowerShell 运行 backup，输入独立的强密码，至少 12 个字符。密码不回显，不走命令行、环境变量或管道。备份为加密 PKCS#8，存放在离线介质并分开保管密码。复制 .dpapi 文件不能保证换机后可用。在重装系统或迁移前备份，换机后从包含原公钥的源码执行 restore 和 status。备份和恢复可用 `--name next-key` 指定密钥。密钥重名时拒绝覆盖。
 4. 正常换钥先 rotate，备份新密钥。用旧密钥签发同时信任新旧公钥的过渡版。预留用户升级时间再 activate，确认后续版本可用后再考虑移除旧公钥。客户端只检查最新正式版，跳过过渡版的用户可能需手动安装。如旧密钥已泄露，应停止使用，通过独立可信渠道重新分发。密钥丢失且无备份时也需手动建立新信任。
 
-### 正式包与差量
+### 签名预发布、正式包与差量
+
+签名版本接受三段数字及可选的 `-alpha` 后缀。同号的 alpha 排在正式版之前。预发布默认只生成完整包，正式版自动选择差量基准时跳过预发布。GitHub 预发布须勾选 Pre-release，并保留上一正式版为 Latest。应用只查询最新正式版，预发布用户可升级到同号正式版。
 
 发布前建议在 C# 分支手动运行带 `full_upgrade` 的 CI，检查独立的 Windows 升级与恢复任务。操作方法见[测试说明](../tests/README.md)。该任务使用临时密钥和模拟版本，正式候选包仍须执行前述清单与启动验证。
 
@@ -84,7 +86,7 @@ python -B _development/tools/release.py package
 python -B _development/tools/release.py verify $fullZip
 ```
 
-- `package` 从项目读取版本，拒绝未提交改动或覆盖同名产物。在本地 `_releases/` 顶层按版本号选择低于目标版本、具有签名元数据的最新完整包，验证签名与 ZIP 后生成单跳差量。无可用前版时仅生成完整包。不会自动访问 GitHub 查找旧包，历史原包和对应签名元数据需要保留。指定 `--previous 路径` 可明确选择前版，`--full-only` 可仅生成完整包。首个签名版需要旧用户手动安装一次。
+- `package` 从项目读取版本，拒绝未提交改动或覆盖同名产物。构建正式版时，在本地 `_releases/` 顶层按版本号选择低于目标版本、具有签名元数据的最新完整包，验证签名与 ZIP 后生成单跳差量。无可用前版时仅生成完整包。不会自动访问 GitHub 查找旧包，历史原包和对应签名元数据需要保留。指定 `--previous 路径` 可明确选择前版，`--full-only` 可仅生成完整包。首个签名版需要旧用户手动安装一次。
 - 低层接口 `build_dotnet_portable.py --signing-key 密钥文件路径` 接收受保护的 .dpapi 文件路径。内部通过 `UpdateSigner sign manifest|package <json> <key.dpapi>` 完成签名并验签。工具只提供公钥输出和加密备份。已签名完整包可以用 `portable_update.py` 单独生成差量，正式差量需要同时提供 `--previous` 和 `--signing-key`。
 - 客户端与 Python 工具共用 `Runtime/Updates/Shared/Contracts/ReleaseFormat.json`。该文件编入应用、更新器和签名器，签名器只编入格式与验签公共代码。仅发布工具编译签名生成与 DPAPI 代码。界面只负责显示与接收操作，UpdateCoordinator 协调下载、取消、等待空闲和重试。
 - 每个 ZIP 一起上传对应的 `.zip.sha256` 与 `.zip.update.json`。上传到同一正式 Release，标签为 `v<版本>`。核对 ZIP 文件名、GitHub 返回的 digest、大小和本地 `.report.json`。发布报告留在本地，包含文件级差异。签名器在签名后用已固定的公钥验证。

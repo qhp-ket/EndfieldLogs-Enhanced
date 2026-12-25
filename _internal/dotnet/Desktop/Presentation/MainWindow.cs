@@ -80,7 +80,7 @@ internal sealed partial class MainWindow : Window
         Navigation.AddPage(MainPage.Logs, "运行日志", "\uE8A5", diagnostic, newGroup: true);
         Navigation.AddPage(MainPage.Settings, "设置", "\uE713", new SettingsPage(settings, ApplySettings, Notify, updates, active =>
         { shell?.SuspendHotkeys(active); if (!active) ApplySettings(); }, ApplyResourceSettings));
-        Log($"程序启动，版本 {typeof(MainWindow).Assembly.GetName().Version?.ToString(3)}，PID {Environment.ProcessId}；运行日志：{runtimeLog.Path}");
+        Log($"程序启动，版本 {UpdateCoordinator.Version}，PID {Environment.ProcessId}；运行日志：{runtimeLog.Path}");
         if (runtimeLog.Error is { } logError) notice.Text = "运行日志无法写入：" + logError;
         Navigation.PageChanged += key => { if (key == MainPage.History) Track(history.RefreshAsync()); };
         ApplySettings();
@@ -96,7 +96,7 @@ internal sealed partial class MainWindow : Window
             }
             Track(history.RefreshAsync());
             overlays.Sync();
-            if (settings.Current.OverlayMigrationCount > 0) Notify($"已迁移悬浮窗配置，移除 {settings.Current.OverlayMigrationCount} 个旧格式条目，可按需导入原生皮肤。");
+            if (settings.Current.OverlayMigrationCount > 0) Notify($"已迁移悬浮窗配置，移除 {settings.Current.OverlayMigrationCount} 个旧格式条目，可按需导入自定义皮肤。");
             if (update == null && settings.Current.StartCaptureOnLaunch) Guard(capture.Start);
             if (settings.Current.CheckUpdatesOnStart) Track(updates.ScheduleAsync());
         };

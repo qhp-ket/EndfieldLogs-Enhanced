@@ -30,11 +30,15 @@ public static class UpdateFiles
         if (!valid) throw new InvalidDataException(message);
     }
 
-    public static Version Stable(string text)
+    // At the same numeric version alpha precedes stable. Discovery still selects stable releases.
+    internal static (Version Number, bool IsStable) VersionOrder(string text)
     {
-        if (!Version.TryParse(text, out var version) || version.Build < 0 || version.ToString(3) != text)
+        const string suffix = "-alpha";
+        var alpha = text.EndsWith(suffix, StringComparison.Ordinal);
+        var number = alpha ? text[..^suffix.Length] : text;
+        if (!Version.TryParse(number, out var version) || version.Build < 0 || version.ToString(3) != number)
             throw new InvalidDataException("更新版本号无效");
-        return version;
+        return (version, !alpha);
     }
 
     private static readonly char[] InvalidNames = Path.GetInvalidFileNameChars();
