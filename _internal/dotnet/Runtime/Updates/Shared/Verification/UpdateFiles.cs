@@ -86,12 +86,16 @@ public static class UpdateFiles
         var data = new byte[input.Length]; input.ReadExactly(data); return data;
     }
 
-    public static void Save(string path, byte[] data)
+    public static void Save(string path, byte[] data, bool overwrite = true)
     {
         string temp = path + "." + Guid.NewGuid().ToString("N");
-        using (FileStream stream = new(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-        { stream.Write(data); stream.Flush(true); }
-        File.Move(temp, path, true);
+        try
+        {
+            using (FileStream stream = new(temp, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            { stream.Write(data); stream.Flush(true); }
+            File.Move(temp, path, overwrite);
+        }
+        finally { if (File.Exists(temp)) File.Delete(temp); }
     }
 
     public static void Space(string root, long needed)

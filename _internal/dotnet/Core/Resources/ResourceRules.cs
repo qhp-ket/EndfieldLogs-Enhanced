@@ -6,6 +6,7 @@ namespace EndfieldLogs.Core.Resources;
 internal static class ResourceRules
 {
     internal const string Frozen = "buff_common_frozen", FrozenMarker = "buff_common_do_frozen";
+    internal const string ForcedFreeze = "buff_common_cryst_cryst_frozen_triggered_do";
     internal const string Shatter = "buff_common_cryst_triggered_physical_break";
     internal const string Guard = "buff_physical_no_guard";
     internal const string Crush = "buff_physical_do_crushed";
@@ -22,6 +23,8 @@ internal static class ResourceRules
         EvidenceInteger i => (double)i.Value,
         _ => 0
     };
+    internal static double ObservedEnd(EvidenceObject row) =>
+        row.Get("end_is_observation_boundary") is EvidenceBoolean { Value: true } ? 0 : Number(row, "end_ts_ms");
     internal static int Layers(double n) => n is >= 1 and <= 12 && n == Math.Truncate(n) ? (int)n : 0;
     internal static string? Attachment(string key) => key switch
     {
@@ -34,7 +37,8 @@ internal static class ResourceRules
     };
 
     internal static bool Tracked(string key) => Attachment(key) != null || Reaction(key) != null ||
-        SpecialResources.Tracked(key) || key is Crush or Fracture or Thunder or Shatter or Frozen or FrozenMarker or "buff_common_try_natural_fire_triggered"
+        SpecialResources.Tracked(key) || key is CorrosionConversion.Wrapper or CorrosionConversion.Alias
+            or CorrosionConversion.Physical or CorrosionConversion.Spell or Crush or Fracture or Thunder or Shatter or Frozen or FrozenMarker or "buff_common_try_natural_fire_triggered"
             or "buff_common_try_natural_cryst_triggered" or "buff_common_try_natural_pulse_triggered";
 
     internal static string? Reaction(string key) => key switch
@@ -44,10 +48,30 @@ internal static class ResourceRules
         "buff_common_pulse_triggered" or "buff_common_pulse_cryst_triggered" or "buff_common_pulse_fire_triggered"
             or "buff_common_pulse_natural_triggered" or Conduct => "pulse",
         "buff_common_cryst_triggered" or "buff_common_cryst_fire_triggered" or "buff_common_cryst_pulse_triggered"
-            or "buff_common_cryst_natural_triggered" or "buff_common_cryst_cryst_frozen_triggered_do" => "cryst",
+            or "buff_common_cryst_natural_triggered" or ForcedFreeze => "cryst",
         "buff_common_natural_triggered" or "buff_common_natural_fire_triggered" or "buff_common_natural_cryst_triggered"
             or "buff_common_natural_pulse_triggered" or "buff_common_natural_natural_corrupt_do" => "natural",
         _ => null
+    };
+
+    internal static bool DirectConduction(EvidenceObject row, string actor, int rank, EvidenceObject? bb)
+    {
+        if (Text(row, "event_key") != Conduct || Text(row, "raw_event_key") is not ("" or Conduct)) return false;
+        var zero = bb?.Get("consumed_layer") is EvidenceReal { Value: 0 } or EvidenceInteger { Value.IsZero: true };
+        return actor switch
+        {
+            QingtingConduction.Pelica => rank == 1 && (zero || Text(row, "source_skill_key") == actor + "_combo_skill"),
+            "chr_0035_liino" => zero || Text(row, "source_skill_key") == actor + "_ultimate_skill_projhit_damage_02",
+            _ => false
+        };
+    }
+
+    internal static bool ConsumesAttachment(string key, string actor, string school, string input) => key switch
+    {
+        ForcedFreeze when actor == "chr_0024_deepfin" => input == "cryst",
+        ForcedFreeze when actor == "chr_0017_yvonne" => input is "cryst" or "natural",
+        Conduct => true,
+        _ => input != school || actor == "chr_0017_yvonne" && school == "cryst"
     };
 
     internal static bool SkillConduction(EvidenceObject row, string? element)
@@ -60,8 +84,10 @@ internal static class ResourceRules
             (element == "pulse" || Text(row, "source_character_key") == Qingting.Actor);
     }
 
-    internal static bool StatusEffect(string key, string element) => key switch
+    internal static bool StatusEffect(string key, string element, string provider = "") => key switch
     {
+        CorrosionConversion.Physical => provider == CorrosionConversion.Actor && element == "physical",
+        CorrosionConversion.Spell => provider == CorrosionConversion.Actor && element is "cryst" or "pulse" or "natural" or "fire",
         Typhoeus.ArrowField => element == "natural",
         Fracture => element == "physical",
         Conduct or "buff_common_pulse_cryst_triggered" => element is "cryst" or "pulse" or "natural" or "fire",
@@ -88,17 +114,9 @@ internal static class ResourceRules
                 var total = Value(normal ? "114" : "228", "atk_scale_once");
                 return extra > 0 && total > extra ? (count, extra / total) : default;
             case "chr_0026_lastrite_combo_skill" when actor == "chr_0026_lastrite" && element == "cryst":
-                // Only the slash reads the final coefficient, never the ice spike.
-                if (Number(dyn, "23") <= 0 && Value("23", "final_combo_atkscale") <= 0) return default;
-                var ice = Layers(Number(dyn, "24"));
-                if (ice == 0) ice = observed;
-                return ice is 3 or 4 ? (ice, 3d * ice / (2 + 3 * ice)) : default;
+                return ColdConsumption.LastRite(hit, observed);
             case "chr_0017_yvonne_normal_skill_projhit" when actor == "chr_0017_yvonne" && element is "cryst" or "natural":
-                var stacks = Layers(Math.Max(Number(dyn, "19"), Number(dyn, "43")));
-                if (stacks == 0) stacks = observed;
-                if (Number(dyn, "20") <= 0 && Number(dyn, "44") <= 0) return default;
-                // 250% unconditional + 150% freeze + 200% per stack at mastery 3.
-                return (stacks, (3d + 4 * stacks) / (8 + 4 * stacks));
+                return ColdConsumption.Yvonne(hit, element, observed);
             default: return default;
         }
     }

@@ -94,6 +94,12 @@ public sealed partial class GameSessionBusiness
                     if (template.Length == 0) continue;
                     var id = row.Number("objid");
                     potentials[template] = row.Number("potential_level");
+                    var potential = potentials[template];
+                    if (BagCharge != null && potential >= 0 && potential <= 5)
+                    {
+                        var present = row.Has("battle_info");
+                        BagCharge(template, (int)potential, present, present ? row.Child("battle_info").PresentFloat("ultimatesp") : null);
+                    }
                     characters[id] = new() { Id = id, Template = template, Level = row.Number("level"), Potential = row.Number("potential_level"),
                         Weapon = row.Number("weapon_id"), Equipment = IntMap(row, "equip_col"), Suits = StringMap(row, "equip_suit"),
                         Complete = row.Declares("equip_col"), SourceSkills = WeaponSkills(row.Child("battle_mgr_info")),

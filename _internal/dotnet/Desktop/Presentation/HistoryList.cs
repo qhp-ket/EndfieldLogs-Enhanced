@@ -16,6 +16,7 @@ namespace EndfieldLogs.Desktop.Presentation;
 internal sealed class HistoryList : ListView
 {
     private readonly GridView columns = new() { AllowsColumnReorder = true };
+    private readonly HistoryWheel wheel = new();
     private ICollectionView? sortedView;
     private readonly Style tableRows;
     internal GridViewColumnCollection Columns => columns.Columns;
@@ -30,7 +31,12 @@ internal sealed class HistoryList : ListView
         ScrollViewer.SetCanContentScroll(this, true);
         VirtualizingPanel.SetIsVirtualizing(this, true);
         VirtualizingPanel.SetVirtualizationMode(this, VirtualizationMode.Recycling);
-        VirtualizingPanel.SetCacheLength(this, new(0));
+        VirtualizingPanel.SetScrollUnit(this, ScrollUnit.Pixel);
+        VirtualizingPanel.SetCacheLengthUnit(this, VirtualizationCacheLengthUnit.Item);
+        VirtualizingPanel.SetCacheLength(this, new(1));
+        Unloaded += (_, _) => wheel.Stop();
+        PreviewMouseDown += (_, _) => wheel.Stop();
+        PreviewKeyDown += (_, _) => wheel.Stop();
         FrameworkElementFactory presenter = new(typeof(GridViewRowPresenter));
         presenter.SetValue(GridViewRowPresenter.ContentProperty, new TemplateBindingExtension(ContentControl.ContentProperty));
         presenter.SetBinding(GridViewRowPresenter.ColumnsProperty, new Binding("View.Columns")
@@ -66,8 +72,33 @@ internal sealed class HistoryList : ListView
             (_, args) => args.CanExecute = SelectedItems.Count != 0));
     }
 
+    protected override void OnPreviewMouseWheel(MouseWheelEventArgs e)
+    {
+        base.OnPreviewMouseWheel(e);
+        if (e.Handled) return;
+        // The table and card templates have different nested viewers. Only take the
+        // body viewer, leaving the surrounding page and horizontal scrollbar alone.
+        if (FindViewer(this) is { } viewer)
+        {
+            var step = Math.Clamp(FontSize * (View == null ? 3.25 : 2.2), 24, 88);
+            e.Handled = wheel.Scroll(viewer, e.Delta, step);
+        }
+    }
+
+    private static ScrollViewer? FindViewer(DependencyObject parent)
+    {
+        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
+        {
+            var child = VisualTreeHelper.GetChild(parent, i);
+            if (child is ScrollViewer view) return view;
+            if (child is not ItemsPresenter && FindViewer(child) is { } nested) return nested;
+        }
+        return null;
+    }
+
     internal void SetRecordLayout(bool records)
     {
+        wheel.Stop();
         View = records ? null : columns;
         ScrollViewer.SetHorizontalScrollBarVisibility(this, records ? ScrollBarVisibility.Disabled : ScrollBarVisibility.Auto);
         if (!records) { ItemContainerStyle = tableRows; return; }
@@ -121,6 +152,7 @@ internal sealed class HistoryList : ListView
     {
         if (sortedView is not null)
             CollectionChangedEventManager.RemoveHandler((INotifyCollectionChanged)sortedView.SortDescriptions, SortChanged);
+        wheel.Stop();
         base.OnItemsSourceChanged(oldValue, newValue);
         sortedView = newValue is null ? null : CollectionViewSource.GetDefaultView(newValue);
         if (sortedView is not null)

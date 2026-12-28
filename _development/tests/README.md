@@ -1,6 +1,6 @@
 # 测试与验证
 
-本分支的产品测试位于 `_internal/dotnet/Specs/`；命令行差分入口位于 `Tools/`，桌面专项检查位于 `Desktop/Verification/`。旧 Python／Qt 应用测试随其源码在 `main/python-qt` 分支维护。
+本分支的产品测试位于 `_internal/dotnet/Specs/`；命令行差分入口位于 `Tools/`，桌面专项检查位于 `DesktopChecks/`。旧 Python／Qt 应用测试随其源码在 `main/python-qt` 分支维护。
 
 ```powershell
 & _internal/dotnet/Verify.ps1
@@ -13,12 +13,12 @@ python -B -m unittest discover -s _development/tests/resources -p "test_*.py"
 无窗口导航检查可单独运行：
 
 ```powershell
-dotnet _internal/dotnet/Desktop/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs-Enhanced.dll --check-navigation _development/verification/navigation.json
+dotnet _internal/dotnet/DesktopChecks/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs.DesktopChecks.dll --check-navigation _development/verification/navigation.json
 ```
 
-便携包根目录的 EXE 支持 `--check-portable-layout <输出.json>`，验证相对目录、自包含运行库和原生依赖加载；此入口不打开窗口、采集画面或注册输入钩子。
+以下桌面检查和基准仅由独立的开发工具 `EndfieldLogs.DesktopChecks.exe` 提供。基准脚本的 `--desktop` 参数也指向此工具。验包时按[便携打包说明](../docs/portable-packaging.md)在临时副本中运行 `--check-portable-layout <输出.json>`，验证相对目录、自包含运行库和原生依赖加载；此入口不打开窗口、采集画面或注册输入钩子。
 
-`--check-product-startup <输出.json>` 从同一个产品初始化入口创建真实主窗口和服务组合，使用隔离配置检查导航、收起侧栏、深浅色、放大字号、配置保存及退出清理。窗口不激活、不接收输入；诊断明确关闭抓包、录制、浮窗、更新请求和全局快捷键，20 秒内结束。便携验收应从包根 EXE 执行，并核对结果中的进程、CoreCLR、WPF 和 Desktop 路径均位于包内。它不代替真实游戏、物理输入或 OBS 验收。
+`--check-product-startup <输出.json>` 从同一个产品初始化入口创建真实主窗口和服务组合，使用隔离配置检查导航、收起侧栏、深浅色、放大字号、配置保存及退出清理。窗口不激活、不接收输入；诊断明确关闭抓包、录制、浮窗、更新请求和全局快捷键，20 秒内结束。验收脚本核对 CoreCLR、WPF 和 Desktop 均来自解压目录。它不代替真实游戏、物理输入或 OBS 验收。
 
 `--check-overlay-lifetime <输出.json>` 短时创建桌面透明、不激活且穿透输入的原生浮窗，检查全部停用时释放绘图工厂、重新启用时恢复快照，以及关闭后隐藏仍保留窗口。它不捕获画面、不注入输入，也不测量性能或内存达标情况；仅在允许启动窗口时运行。
 

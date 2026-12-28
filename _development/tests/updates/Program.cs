@@ -58,6 +58,23 @@ static async Task Exercise(string root, string scenario)
     else
     {
         var job = await Prepare();
+        if (scenario == "full")
+        {
+            job.Schedule();
+            Require(UpdateJob.Scheduled(install)?.Id == job.Id && !File.Exists(job.Active), "Queued job did not persist");
+            try { UpdateJob.Create(install); throw new Exception("Replaced an existing queued update"); }
+            catch (InvalidDataException) { }
+            job.Unschedule();
+            File.WriteAllText(job.Installed(Work + "/pending"), "../invalid");
+            try { UpdateJob.Scheduled(install); throw new Exception("Invalid job identifier accepted"); }
+            catch (InvalidDataException) { }
+            Require(UpdateJob.Scheduled(install) == null, "Invalid identifier blocked future updates");
+            var quarantined = Directory.GetFiles(job.Installed(Work), "pending.invalid-*").Single();
+            Require(File.ReadAllText(quarantined) == "../invalid", "Damaged marker was not quarantined");
+            File.Delete(quarantined);
+            job.Schedule();
+            job.Unschedule();
+        }
         var plan = job.Reload();
         Require(!File.Exists(job.At("stage/" + Unchanged)), "Unchanged runtime was staged");
         if (scenario == "tamper-stage")

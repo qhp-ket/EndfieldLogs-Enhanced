@@ -51,6 +51,16 @@ public sealed class EquipmentCatalog
         return result;
     }
 
+    // Display names for effects use the passive's identity, which may differ from the suit id.
+    // Keep this projection separate from the loadout and damage-calculation payloads.
+    public IEnumerable<(string Id, string Passive, string Name)> SuitPassives()
+    {
+        foreach (var (_, payload) in resources.JsonObjects("data/local_tables/equip/items"))
+            if (payload.Get("suitID") is EvidenceText { Value: { Length: > 0 } id } &&
+                Or(payload.Get("name"), payload.Get("displayName")) is EvidenceText { Value: { Length: > 0 } name })
+                yield return (id, CatalogValues.Text(payload.Get("passiveSkillId")), name);
+    }
+
     private IReadOnlyDictionary<string, EvidenceObject> LoadPieces()
     {
         Dictionary<string, EvidenceObject> result = new(StringComparer.Ordinal);

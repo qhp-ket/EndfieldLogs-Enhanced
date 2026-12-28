@@ -1,0 +1,71 @@
+using EndfieldLogs.Core.Compatibility;
+using static EndfieldLogs.Core.Resources.ResourceRules;
+
+namespace EndfieldLogs.Core.Resources;
+
+// Ardelia consumes corrosion to apply two vulnerabilities. Only a matching
+// child's actual support credit is eligible; neither the charge nor the wrapper is.
+internal sealed class CorrosionConversion
+{
+    internal const string Actor = "chr_0025_ardelia", Skill = Actor + "_normal_skill",
+        Wrapper = "buff_" + Skill + "_vulnerable", Alias = "buff_" + Skill + "_fragile",
+        Physical = "buff_common_affixes_vulnerable_physical", Spell = "buff_common_affixes_vulnerable_spell";
+
+    // AKEData 1.7.2, rate_vul_base at skill levels 1–12. Potential 1 adds 0.08.
+    private static readonly double[] BaseRates = [.12, .12, .12, .13, .13, .13, .14, .14, .16, .17, .18, .2];
+    private (double End, Origin Source)? available;
+    private (double Time, double Rate, Origin Source)? spent;
+    private int physical, spell;
+    private double basis;
+
+    internal void Register(double end, string creator, Origin? layers, ResourceWeights weights)
+    {
+        // If only the extension kept corrosion alive, its owner supplies the whole status.
+        var source = layers != null && end >= layers.Until ? new Origin([creator]) : weights.Convert(layers, creator, false);
+        available = end > 0 && source != null ? (end, source) : null;
+    }
+
+    internal void Observe(EvidenceObject row, Dictionary<int, Origin> effects)
+    {
+        var key = Text(row, "event_key");
+        var time = Number(row, "ts_ms");
+        var rate = Number(row.Get("bb_values") as EvidenceObject, "rate");
+        if (key is Wrapper or Alias)
+        {
+            physical = spell = 0;
+            basis = 0;
+            spent = null;
+            if (available is not { } status || status.End != time) return;
+            available = null;
+            if (rate > 0) spent = (time, rate, status.Source);
+            return;
+        }
+        if (spent is not { } batch || batch.Time != time || Math.Abs(batch.Rate - rate) > 1e-6) return;
+        var line = (int)Number(row, "line_no");
+        if (key == Physical && physical == 0) physical = line;
+        if (key == Spell && spell == 0) spell = line;
+        Bind(effects);
+    }
+
+    internal void Confirm(EvidenceObject hit, Dictionary<int, Origin> effects)
+    {
+        if (spent is not { } batch || batch.Time != Number(hit, "ts_ms") ||
+            Number(hit, "action_id") is not (44 or 58) || Number(hit, "damage_unit_index") != 0) return;
+        var level = Layers(Number(hit, "skill_level"));
+        if (level == 0) return;
+        var rate = BaseRates[level - 1];
+        var bonus = batch.Rate - rate;
+        if (Math.Abs(bonus) > 1e-6 && Math.Abs(bonus - .08) > 1e-6) return;
+        basis = rate;
+        Bind(effects);
+    }
+
+    private void Bind(Dictionary<int, Origin> effects)
+    {
+        if (basis <= 0 || spent is not { } batch) return;
+        var source = batch.Source with { Cap = basis, Until = double.PositiveInfinity };
+        if (physical > 0) effects[physical] = source;
+        if (spell > 0) effects[spell] = source;
+        if (physical > 0 && spell > 0) spent = null;
+    }
+}

@@ -294,7 +294,12 @@ internal static partial class HistorySpecs
             controller.Drain(); var keys = controller.Records.OrderBy(row => row.RecordIndex).Select(row => row.Key).ToArray();
             check(keys.Length == 2 && settings.Current.ImportedTraceFiles.SequenceEqual([path]) && !controller.Busy,
                 "Import commits lightweight records and persistent source references on the owner thread");
-            controller.Select(keys, keys[^1]); var work = controller.LoadAsync(keys, openDetails: true);
+            controller.Select([keys[1], keys[0], keys[1]], keys[1]);
+            var selection = controller.SelectedRecords;
+            controller.Select(keys);
+            check(ReferenceEquals(selection, controller.SelectedRecords) && selection.Select(row => row.Key).SequenceEqual(keys),
+                "Repeated selection reads reuse the ordered rows without rescanning history");
+            var work = controller.LoadAsync(keys, openDetails: true);
             var first = Next(); var earlier = Snapshot(10); first.Completion.SetResult(earlier); var last = Next(); var owned = Snapshot(20);
             var ownedFields = (Dictionary<string, EvidenceValue>)owned.Fields;
             ownedFields["timeline_events"] = EvidenceJson.Parse("""[{"value":20}]""");
@@ -305,6 +310,8 @@ internal static partial class HistorySpecs
             var notifications = controller.Drain();
             check(Total(controller.ReadSnapshot()) == 20 && controller.DisplayedKey == keys[^1] && notifications.Single().OpenDetails,
                 "A batch publishes only its final selected report and retains the explicit details-open request");
+            check(!ReferenceEquals(selection, controller.SelectedRecords) && controller.SelectedRecords.All(row => row.AnalysisLoaded),
+                "Selection resolves to refreshed rows after analysis");
             check(controller.Records.All(row => row.AnalysisLoaded) && controller.CachedSnapshot(first.Record) is null
                 && controller.Records.Single(row => row.Key == first.Record.Key).TotalDamage == 10,
                 "Batch rows retain independent summaries while the controller caches only the final full report");
@@ -330,6 +337,15 @@ internal static partial class HistorySpecs
                 && EvidenceJson.PythonEquals(controller.ReadSummarySnapshot()!.Get("snapshot_quality"), owned.Get("snapshot_quality"))
                 && controller.ReadSnapshot()!.Get("timeline_events") is EvidenceArray { Items.Count: 1 },
                 "Summary mutations cannot alter cached totals, nested quality evidence or complete details");
+            work = controller.LoadAsync([keys[0]], openDetails: true);
+            check(controller.Record?.Key == keys[^1], "Pending selection keeps displayed source");
+            Next().Completion.SetException(new InvalidDataException("changed trace"));
+            Wait(work);
+            var failure = controller.Drain().Single();
+            check(failure.Errors.Count == 1 && !failure.OpenDetails && failure.Kind != "analysis" &&
+                controller.Record?.Key == keys[^1] && controller.DisplayedKey == keys[^1] &&
+                Total(controller.ReadSnapshot()) == 20 && Total(controller.ReadSummarySnapshot()) == 20,
+                "Failed load preserves the prior overlay and never opens unrelated details");
             work = controller.LoadAsync([keys[0]]); var stale = Next(); controller.Select([keys[^1]], keys[^1]); stale.Completion.SetResult(Snapshot(99)); Wait(work); controller.Drain();
             check(Total(controller.ReadSnapshot()) == 20 && controller.PendingKeys.Count == 0, "Selection changes invalidate a late result even when its worker ignores cancellation");
             work = controller.LoadAsync([keys[0]]); stale = Next(); controller.ReturnLive(); stale.Completion.SetResult(Snapshot(88)); Wait(work); controller.Drain();

@@ -14,7 +14,7 @@ internal sealed partial class MainWindow
         {
             var client = new EndaxisClient(resources);
             axisWindow = new(client, settings, Track, ShowTheory, report => ShowAnalysis(report, null),
-                () => { if (!closing && historyPage.AxisOverlay) ReturnLive(); }) { Owner = this };
+                () => { if (!closing && historyPage.AxisOverlay) ReturnLive(); }) { Owner = this, ShowInTaskbar = false };
             axisWindow.SetSelection(historyPage.EndaxisSelection);
             historyPage.EndaxisSelectionChanged += axisWindow.SetSelection;
             axisWindow.Closed += (_, _) =>
@@ -48,7 +48,7 @@ internal sealed partial class MainWindow
 
     private void ShowAnalysis(EvidenceObject report, HistoryRecord? record)
     {
-        BattleAnalysisWindow window = new(report, settings, record, Notify, resources) { Owner = this };
+        BattleAnalysisWindow window = new(report, settings, record, Notify, resources) { Owner = this, ShowInTaskbar = false };
         analysisWindows.Add(window);
         window.Closed += (_, _) => analysisWindows.Remove(window);
         window.Show();

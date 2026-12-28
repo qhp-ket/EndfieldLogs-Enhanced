@@ -4,7 +4,7 @@
   "settings": [
     {
       "key": "display_style",
-      "label": "显示样式",
+      "label": "布局",
       "type": "select",
       "default": "circles",
       "options": [
@@ -15,6 +15,26 @@
         {
           "value": "bars",
           "label": "四行进度条"
+        }
+      ]
+    },
+    {
+      "key": "art_style",
+      "label": "美术风格",
+      "type": "select",
+      "default": "classic",
+      "options": [
+        {
+          "value": "classic",
+          "label": "经典"
+        },
+        {
+          "value": "contrast",
+          "label": "实战增强"
+        },
+        {
+          "value": "game",
+          "label": "游戏风格"
         }
       ]
     },
@@ -46,7 +66,7 @@
       "key": "theme",
       "label": "背景模式",
       "type": "select",
-      "default": "light",
+      "default": "transparent",
       "options": [
         {
           "value": "endfield",

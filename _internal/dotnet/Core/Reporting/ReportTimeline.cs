@@ -224,17 +224,31 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
                 ("character_key", new EvidenceText(character)), ("skill_key", new EvidenceText(skill)), ("skill_name", new EvidenceText(SkillName(skill))),
                 ("skill_source", Copy(CatalogValues.Or(cast.Get("skill_source"), EvidenceNull.Value))), ("dynamic_bb_events", Copy(CatalogValues.Or(cast.Get("dynamic_bb_events"), new EvidenceArray([])))),
                 ("recovers_energy", new EvidenceBoolean(false))));
+            if (cast.Get("energy_cost_waived") is EvidenceBoolean { Value: true } waived)
+                Fields(exported[^1])["energy_cost_waived"] = waived;
+            // A final normal attack is still heavy at full SP or when a stage suppresses recovery.
+            if (identities.AttackIsHeavyOrExecution(skill) is { } heavy)
+                Fields(exported[^1])["is_heavy_or_execution"] = new EvidenceBoolean(heavy);
             if (!castStarts.TryGetValue(character, out var starts)) castStarts[character] = starts = [];
             starts.Add((time, exported.Count - 1));
         }
         foreach (var gain in sources.AtbEvents.Where(row => row.Get("reason") is EvidenceText { Value: "AddValue" }
                      && row.Get("delta") is EvidenceReal delta && delta.Value > 0))
         {
-            if (!castStarts.TryGetValue(Text(gain.Get("character_key")), out var starts)) continue;
+            // ATB owner is the controlled character. An explicit source takes precedence.
+            var origin = identities.CanonicalPacketSkill(Text(gain.Get("original_source")));
+            var gainSkill = ActorIdentity.CharacterKey(origin) is not null ? origin
+                : identities.CanonicalPacketSkill(Text(gain.Get("source")));
+            var actor = ActorIdentity.CharacterKey(gainSkill);
+            if (!castStarts.TryGetValue(actor ?? Text(gain.Get("character_key")), out var starts)) continue;
             var time = Int(gain.Get("ts_ms"));
             var lo = 0; var hi = starts.Count;
             while (lo < hi) { var mid = (lo + hi) / 2; if (starts[mid].Time <= time) lo = mid + 1; else hi = mid; }
-            if (lo > 0 && time - starts[lo - 1].Time <= 1500) Fields(exported[starts[lo - 1].Index])["recovers_energy"] = new EvidenceBoolean(true);
+            if (lo == 0 || time - starts[lo - 1].Time > 1500) continue;
+            var cast = exported[starts[lo - 1].Index];
+            var skill = Text(cast.Get("skill_key"));
+            if (actor != null && gainSkill != skill && !gainSkill.StartsWith(skill + "_", StringComparison.Ordinal)) continue;
+            Fields(cast)["recovers_energy"] = new EvidenceBoolean(true);
         }
         var displayedWindows = AppendBuffs(events, windows, records, lifecycle, ownsHits);
         var ordered = events.OrderBy(row => Int(row.Get("ts_ms_from_start"))).ThenBy(row => Text(row.Get("lane_type")), PythonDisplay.CodePointComparer)

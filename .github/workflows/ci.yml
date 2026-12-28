@@ -64,9 +64,11 @@ jobs:
           if ($LASTEXITCODE) { exit $LASTEXITCODE }
           dotnet build UpdateSigner -c Release -p:RestoreLockedMode=true
       - name: Navigation without desktop windows
-        run: dotnet _internal/dotnet/Desktop/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs-Enhanced.dll --check-navigation _development/verification/dotnet/navigation.json
+        run: dotnet _internal/dotnet/DesktopChecks/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs.DesktopChecks.dll --check-navigation _development/verification/dotnet/navigation.json
       - name: Product pages without desktop windows
-        run: dotnet _internal/dotnet/Desktop/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs-Enhanced.dll --check-pages _development/verification/dotnet/pages.json
+        run: dotnet _internal/dotnet/DesktopChecks/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs.DesktopChecks.dll --check-pages _development/verification/dotnet/pages.json
+      - name: Combat overlay drawing without desktop windows
+        run: dotnet _internal/dotnet/DesktopChecks/bin/Debug/net10.0-windows10.0.19041.0/EndfieldLogs.DesktopChecks.dll --check-hud-render _development/verification/dotnet/hud.json
       - name: Upload verification logs
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2

@@ -8,14 +8,32 @@ internal sealed partial class MainWindow
     internal void ShowVisionSettings()
     {
         if (closing) return;
-        if (visionSettings is { } existing) { existing.Activate(); return; }
+        if (visionSettings is { } existing)
+        {
+            if (!existing.IsVisible) existing.Show();
+            if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+            existing.Activate();
+            return;
+        }
         try
         {
-            visionSettings = new(independent, settings) { Owner = this };
-            Ui.ShowDialog(visionSettings);
+            // A modal WPF dialog also disables the native overlay HWNDs on this thread.
+            var window = new VisionSettingsWindow(independent, settings) { ShowInTaskbar = false };
+            visionSettings = window;
+            window.Closed += (_, _) =>
+            {
+                visionSettings = null;
+                if (!closing) UpdateRequirements();
+            };
+            window.Owner = this;
+            UpdateRequirements();
+            window.Show();
         }
-        catch (Exception error) { Notify("图像识别设置不可用：" + error.Message); }
-        finally { visionSettings = null; }
+        catch (Exception error)
+        {
+            visionSettings?.Close();
+            Notify("图像识别设置不可用：" + error.Message);
+        }
     }
     private void ShowInputSettings()
     {

@@ -10,38 +10,40 @@ internal static class AxisWriter
 {
     internal static (string, AxisResult) Create(EvidenceObject report, AxisRules rules)
     {
-        var input = JsonSerializer.SerializeToNode(EndaxisExport.Input(report))!;
+        var input = EndaxisExport.Input(report);
+        var energy = rules.ExportEnergy(report);
         List<string> issues = [
-            "敌人、初始资源、技能等级、信赖、天赋、突破和武器等级及词条采用默认值，装备按未精锻处理。",
+            $"技力上限 {energy.Capacity:0.##} 点，初始 {energy.Initial:0.##} 点，自然恢复 {energy.Recovery:0.##} 点/秒。缺失项采用默认值，未模拟关卡中的临时变化和重击回能限制。",
+            "敌人、技能等级、信赖、天赋、突破和武器等级及词条采用默认值，装备按未精锻处理。",
             "按释放时间取整到 30 FPS。主控切换取首次观测，未推测按键、闪避和拾取。请核对自主攻击、切人和打断。"
         ];
         var tracks = new JsonObject?[4];
         Dictionary<string, (AxisOperator Actor, JsonObject Track)> actors = [];
-        foreach (var item in input.Items("team"))
+        foreach (var item in input.Team)
         {
-            var key = item.Str("key");
+            var key = item.Key;
             var actor = AxisRules.ByKey(key);
             if (actor == null || actors.Count == 4 || actors.Values.Any(t => t.Actor == actor))
             {
                 issues.Add($"无法加入队伍 {key}");
                 continue;
             }
-            var index = item.Int("slot", -1);
+            var index = item.Slot ?? -1;
             if (index is < 0 or >= 4 || tracks[index] != null) index = Array.IndexOf(tracks, null);
             var track = Track(item, index, actor, rules, issues);
             tracks[index] = track;
             actors.Add(key, (actor, track));
         }
         var first = -150;
-        var last = Math.Max(1, Frame(input.Num("duration")));
+        var last = Math.Max(1, Frame(input.Duration));
         HashSet<(string Owner, string Skill, double Time)> seen = [];
         Dictionary<string, List<int>> skipped = [];
         var count = 0;
-        foreach (var cast in input.Items("casts"))
+        foreach (var cast in input.Casts)
         {
-            var owner = cast.Str("owner");
-            var key = AxisRules.Normalize(cast.Str("skill"));
-            var ms = cast.Num("ms");
+            var owner = cast.Owner;
+            var key = AxisRules.Normalize(cast.Skill);
+            var ms = cast.Ms;
             var startFrame = Frame(ms);
             if (!actors.TryGetValue(owner, out var slot) || !slot.Actor.Skills.TryGetValue(key, out var skill)
                 || !seen.Add((owner, key, ms)))
@@ -65,10 +67,10 @@ internal static class AxisWriter
             issues.Add($"跳过未映射或重复动作 {key} × {frames.Count}，工程帧 {string.Join("、", frames)}");
         List<object> markers = [];
         string? control = null;
-        foreach (var change in input.Items("controls"))
+        foreach (var change in input.Controls)
         {
-            var frame = Frame(change.Num("ms"));
-            if (!actors.TryGetValue(change.Str("owner"), out var slot) || frame < first || frame >= last) continue;
+            var frame = Frame(change.Ms);
+            if (!actors.TryGetValue(change.Owner, out var slot) || frame < first || frame >= last) continue;
             var trackId = slot.Track.Str("id");
             if (control == trackId) continue;
             markers.Add(new { id = $"switch-{markers.Count}", kind = "controlSwitch", frame, owner = new { scope = "operator", trackId } });
@@ -83,10 +85,10 @@ internal static class AxisWriter
                 source = new { kind = "custom", level = 90 }, rank = "mob",
                 editable = new { hp = 100000, defense = 100, superArmor = 0, finisherMultiplier = 1, resistances = empty,
                     stagger = new { maximum = 300, knotThresholds = new[] { .5 }, knotBreakDurationFrames = 60,
-                        brokenDurationFrames = 300, finisherSpRecovery = 100 } }
+                        brokenDurationFrames = 300, finisherSpRecovery = energy.Finisher } }
             } } },
             battle = new { prepFrames = -first, durationFrames = last, automaticControlSwitches = true, automaticPickup = true,
-                resourceRules = new { maxSp = 300, initialSp = 200, spRecoveryPerSecond = 8 } },
+                resourceRules = new { maxSp = energy.Capacity, initialSp = energy.Initial, spRecoveryPerSecond = energy.Recovery } },
             globalConfig = empty, mechanics = new { selections = Array.Empty<object>() },
             editor = new { trackHeightWeights = new[] { 1, 1, 1, 1 }, prepExpanded = false }
         };
@@ -101,21 +103,20 @@ internal static class AxisWriter
         return (document, new($"{actors.Count} 名干员，{count} 次释放，{markers.Count} 个主控标记，跳过 {skipped.Values.Sum(x => x.Count)} 条记录", [.. issues]));
     }
 
-    private static JsonObject Track(JsonObject item, int index, AxisOperator actor, AxisRules rules, List<string> issues)
+    private static JsonObject Track(AxisExportActor item, int index, AxisOperator actor, AxisRules rules, List<string> issues)
     {
-        var level = item.Int("level");
-        var potential = item.Int("potential", -1);
+        var level = item.Level ?? 0;
+        var potential = item.Potential ?? -1;
         if (level is < 1 or > 90) { level = 90; issues.Add(actor.Key + " 等级未知，按 90 级处理"); }
         if (potential is < 0 or > 5) { potential = 0; issues.Add(actor.Key + " 潜能未知，按零潜处理"); }
-        var weaponSlug = item.Str("weapon");
+        var weaponSlug = item.Weapon;
         var definition = rules.Weapon(weaponSlug, actor);
-        var refine = Math.Clamp(item.Int("refine"), 0, 5);
+        var refine = Math.Clamp(item.Refine ?? 0, 0, 5);
         var traits = Rows(definition?.Get("skilllist")).Select((_, i) => i < 2 ? 9 : 4 + refine).ToArray();
         if (definition == null) issues.Add(actor.Key + " 武器未匹配，留空");
         var gears = new JsonObject { ["armor"]=null, ["gloves"]=null, ["accessory1"]=null, ["accessory2"]=null };
-        foreach (var gear in item["gears"]!.AsArray())
+        foreach (var gearSlug in item.Gears)
         {
-            var gearSlug = gear!.GetValue<string>();
             var entry = rules.Gear(gearSlug);
             var slot = Number(entry, "partType") switch
             {

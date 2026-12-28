@@ -9,7 +9,8 @@ using EndfieldLogs.Native.Windows;
 
 namespace EndfieldLogs.Desktop.Overlays;
 
-internal sealed record OverlayHit(Rect Area, string Text);
+internal enum OverlayAction { None, ReturnLive }
+internal sealed record OverlayHit(Rect Area, string Text, OverlayAction Action = OverlayAction.None);
 internal sealed record OverlayLayout(Size Size, IReadOnlyList<OverlayHit> Hits, object? Data = null)
 {
     public string Tooltip(Point point) => string.Join("\n", Hits.Where(hit => hit.Area.Contains(point)).Select(hit => hit.Text).Where(text => text.Length > 0).Distinct());
@@ -21,6 +22,8 @@ internal interface IOverlayModule
     void Configure(EvidenceObject settings, EvidenceObject theme);
     bool Receive(EvidenceObject message);
     bool Connected { get; set; }
+    bool Animating => false;
+    void ResetAnimation() { }
     OverlayLayout Measure(double pixelsPerDip, double? width = null);
     void Draw(OverlayDrawContext context, Rect area, OverlayLayout layout, double pixelsPerDip, AvatarCache avatars, double pixelScale);
 }
@@ -48,6 +51,23 @@ internal sealed class AvatarCache(string applicationRoot)
         if (images.Count >= 160) images.Clear();
         return images[key] = image;
     }
+    private readonly Dictionary<BitmapSource, BitmapSource> grayscale = [];
+    internal BitmapSource? Gray(string key)
+    {
+        if (Get(key) is not { } image) return null;
+        if (grayscale.TryGetValue(image, out var gray)) return gray;
+        // Convert the premultiplied channels together, preserving the portrait's soft alpha edge.
+        var source = new FormatConvertedBitmap(image, PixelFormats.Pbgra32, null, 0);
+        var stride = checked(source.PixelWidth * 4);
+        var pixels = new byte[checked(stride * source.PixelHeight)];
+        source.CopyPixels(pixels, stride, 0);
+        for (var i = 0; i < pixels.Length; i += 4)
+            pixels[i] = pixels[i + 1] = pixels[i + 2] = (byte)((19 * pixels[i] + 183 * pixels[i + 1] + 54 * pixels[i + 2]) >> 8);
+        gray = BitmapSource.Create(source.PixelWidth, source.PixelHeight, 96, 96, PixelFormats.Pbgra32, null, pixels, stride);
+        gray.Freeze();
+        if (grayscale.Count >= 32) grayscale.Clear();
+        return grayscale[image] = gray;
+    }
     internal static BitmapSource? Load(string path)
     {
         if (!File.Exists(path)) return null;
@@ -68,6 +88,7 @@ internal sealed class OverlayPalette(EvidenceObject settings, EvidenceObject the
     internal double PixelScale { get; set; } = 1;
     internal string Mode => EvidenceView.Text(settings.Get("theme"), "light");
     internal bool Industrial => Mode == "endfield";
+    internal bool Borderless => settings.Get("_borderless") is EvidenceBoolean { Value: true };
     internal double FontScale => Math.Clamp(OverlayDrawing.Number(settings.Get("_font_scale")) ?? 1, .5, 3);
     internal string FontFamily => EvidenceView.Text(theme.Get("font_family"), "Microsoft YaHei UI");
     internal Brush this[string key]
@@ -79,8 +100,8 @@ internal sealed class OverlayPalette(EvidenceObject settings, EvidenceObject the
             {
                 "background" => Mode == "transparent" ? "transparent" : Industrial ? "#f0f0ec" : dark ? "#20252d" : "#f3f6fa",
                 "foreground" => Industrial ? "#1a1c1c" : dark ? "#f0f3f7" : "#28313c",
-                "muted" => Industrial ? "#6a685b" : dark ? "#a9b3c2" : "#667587",
-                "accent" => Industrial ? "#c4193c" : "#168c9e",
+                "muted" => Industrial ? "#6a685b" : dark ? "#b6c0ce" : "#566578",
+                "accent" => Industrial ? "#c4193c" : dark ? "#5acacf" : "#0b7182",
                 "ready" => dark ? "#6ede99" : "#23884c",
                 _ => Industrial ? "#1a1c1c" : dark ? "#485261" : "#c7d0dc",
             };
@@ -203,8 +224,17 @@ internal static class OverlayDrawing
         if (!ink.IsEmpty) { ink.Offset(origin.X, origin.Y); var margin = 1 / Math.Max(.0001, palette.PixelScale); ink.Inflate(margin, margin); }
         // A centered glyph run can round differently without its clip under fractional transforms.
         var clip = align == TextAlignment.Center || !SimpleLine(value) || ink.IsEmpty || !rect.Contains(ink);
+        // The colour behind a transparent overlay can change on every game frame.
+        // Keep the space between glyphs transparent and respect custom invisible text.
+        Pen? edge = null;
+        if (palette.Mode == "transparent" && key.Brush is SolidColorBrush { Color.A: 255, Opacity: 1 } solid)
+        {
+            var c = solid.Color;
+            var tint = c.R * 3 + c.G * 6 + c.B >= 1200 ? "#e009111c" : "#e0f7faff";
+            edge = Pen(Brush(tint), Math.Clamp(key.Size * .15, 1.8, 3.2));
+        }
         if (clip) context.PushClip(rect);
-        context.DrawText(painted.Text, painted.Drawing, origin);
+        context.DrawText(painted.Text, painted.Drawing, origin, edge);
         if (clip) context.Pop();
     }
     private static bool SimpleLine(string value)
@@ -214,9 +244,9 @@ internal static class OverlayDrawing
         foreach (var character in value) if (character is < ' ' or > '~') return false;
         return true;
     }
-    internal static void Portrait(OverlayDrawContext context, AvatarCache avatars, string key, Rect area, bool circle, Brush fallback, string label, OverlayPalette palette, double dpi)
+    internal static void Portrait(OverlayDrawContext context, AvatarCache avatars, string key, Rect area, bool circle, Brush fallback, string label, OverlayPalette palette, double dpi, bool gray = false)
     {
-        var image = avatars.Get(key);
+        var image = gray ? avatars.Gray(key) : avatars.Get(key);
         if (image is not null)
         {
             if (circle) context.PushClip(new EllipseGeometry(area)); else context.PushClip(area);
@@ -225,7 +255,7 @@ internal static class OverlayDrawing
         }
         else Write(context, label, area, palette, dpi, brush: fallback, align: TextAlignment.Center);
     }
-    internal static void Industrial(OverlayDrawContext context, Rect rect, double header, double footer = 0)
+    internal static void Industrial(OverlayDrawContext context, Rect rect, double header, double footer = 0, bool borderless = false)
     {
         context.DrawRectangle(Brush("#101111"), null, new(rect.X, rect.Y, rect.Width, header));
         context.PushClip(new Rect(rect.Right - Math.Min(100, rect.Width), rect.Y + header, Math.Min(100, rect.Width), Math.Max(0, rect.Height - header - footer)));
@@ -238,6 +268,6 @@ internal static class OverlayDrawing
             for (var x = rect.X - footer; x < rect.Right + footer; x += 8) context.DrawLine(Pen(Brush("#d4c700"), 4), new(x, rect.Bottom), new(x + footer, rect.Bottom - footer));
             context.Pop(); context.DrawRectangle(Brush("#101111"), null, new(rect.X, rect.Bottom - footer, rect.Width, 2));
         }
-        context.DrawRectangle(null, Pen(Brush("#101111"), 2), new(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2)));
+        if (!borderless) context.DrawRectangle(null, Pen(Brush("#101111"), 2), new(rect.X + 1, rect.Y + 1, Math.Max(0, rect.Width - 2), Math.Max(0, rect.Height - 2)));
     }
 }

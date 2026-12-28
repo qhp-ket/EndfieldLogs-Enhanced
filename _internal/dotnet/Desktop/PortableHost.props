@@ -1,0 +1,19 @@
+<Project>
+  <PropertyGroup Condition="'$(PortableAppHost)' == 'true'">
+    <SelfContained>false</SelfContained>
+    <TargetLatestRuntimePatch>true</TargetLatestRuntimePatch>
+    <RollForward>Disable</RollForward>
+  </PropertyGroup>
+  <!-- A private, standard .NET installation is assembled separately from application files.
+       Search only that installation, regardless of global runtimes or DOTNET_ROOT. -->
+  <Target Name="CreatePortableAppHost" AfterTargets="Publish" Condition="'$(PortableAppHost)' == 'true'">
+    <CreateAppHost AppHostSourcePath="$(AppHostSourcePath)"
+                   AppHostDestinationPath="$(PublishDir)$(AssemblyName).exe"
+                   AppBinaryName="_internal/app/$(AssemblyName).dll"
+                   DotNetSearchLocations="AppRelative"
+                   AppRelativeDotNet="../dotnet"
+                   IntermediateAssembly="@(IntermediateAssembly->'%(FullPath)')"
+                   WindowsGraphicalUserInterface="true"
+                   Retries="$(CopyRetryCount)" RetryDelayMilliseconds="$(CopyRetryDelayMilliseconds)" />
+  </Target>
+</Project>

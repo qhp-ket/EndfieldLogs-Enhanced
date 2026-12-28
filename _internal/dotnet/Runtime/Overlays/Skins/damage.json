@@ -77,7 +77,7 @@
       "key": "theme",
       "label": "背景模式",
       "type": "select",
-      "default": "light",
+      "default": "transparent",
       "options": [
         {
           "value": "endfield",

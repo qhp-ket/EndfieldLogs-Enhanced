@@ -9,6 +9,7 @@
     <Project Path="Updater/EndfieldLogs.Updater.csproj" />
   </Folder>
   <Folder Name="/Verification/">
+    <Project Path="DesktopChecks/EndfieldLogs.DesktopChecks.csproj" />
     <Project Path="Specs/EndfieldLogs.Specs.csproj" />
     <Project Path="Tools/EndfieldLogs.Tools.csproj" />
     <Project Path="UpdateSigner/EndfieldLogs.UpdateSigner.csproj" />

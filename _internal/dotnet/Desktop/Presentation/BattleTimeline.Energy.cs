@@ -1,4 +1,5 @@
 using System.Windows;
+using EndfieldLogs.Runtime.History;
 using System.Windows.Media;
 
 namespace EndfieldLogs.Desktop.Presentation;
@@ -21,7 +22,10 @@ internal sealed partial class BattleTimeline
                 energyPens[brush] = pen = Frozen(new Pen(brush, 3.2));
             var left = x(change.Time);
             if (change.Before is { } before && change.After is { } after)
-                dc.DrawLine(pen, new(left, y(before)), new(left, y(after)));
+            {
+                if (before == after) dc.DrawEllipse(brush, null, new(left, y(after)), 2.5, 2.5);
+                else dc.DrawLine(pen, new(left, y(before)), new(left, y(after)));
+            }
             else
                 dc.DrawEllipse(null, pen, new(left, energyArea.Bottom - 5), 2, 2);
         }
@@ -58,7 +62,7 @@ internal sealed partial class BattleTimeline
                 + $"{EnergyDisplay.Label(change.Kind)} {Math.Abs(change.Delta) / 100:0.##} 格"
                 + (IsTheory ? "（模拟）" : change.Kind == "spent" ? "（技能表）" : "")
                 + (change.Before == null ? "（余额未知）" : $" · {change.Before:0.##} → {change.After:0.##} 点")
-                + $"  {change.Skill}");
+                + (change.Capped ? "（推算已达上限）" : "") + $"  {change.Skill}");
         return string.Join("\n", matches);
     }
 }

@@ -58,8 +58,8 @@ internal sealed class HomePage : ScrollViewer
         AddCard(body, "输入记录", inputBody);
         StackPanel visionBody = new(); Grid visionRow = Row(); Grid.SetColumnSpan(VisionStatus, 2); VisionStatus.VerticalAlignment = VerticalAlignment.Center; visionRow.Children.Add(VisionStatus);
         var go = Ui.Button("前往悬浮窗", openOverlays); go.Margin = new(0); Grid.SetColumn(go, 2); visionRow.Children.Add(go); visionBody.Children.Add(visionRow);
-        var note = Ui.Text("请在“悬浮窗”页启用连携 CD。识别游戏画面，无需 Npcap；抓包可补充角色身份。"); note.Margin = new(0, 12, 0, 0); visionBody.Children.Add(note);
-        AddCard(body, "连携 CD 图像识别", visionBody);
+        var note = Ui.Text("在“悬浮窗”页添加或启用连携 CD、终结技充能和特殊资源。无需抓包，可手动指定队伍。"); note.Margin = new(0, 12, 0, 0); visionBody.Children.Add(note);
+        AddCard(body, "战斗图像识别", visionBody);
     }
     private static Grid Row()
     {

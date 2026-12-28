@@ -279,6 +279,15 @@ def copy_runtime(stage, members, frameworks):
     path.write_text(json.dumps(metadata, indent=2) + '\n', encoding='utf8')
 
 
+def reject_desktop_checks(publish):
+    if any(path.name.casefold().startswith('endfieldlogs.desktopchecks.') for path in publish.rglob('*')):
+        raise ValueError('DesktopChecks is for development only')
+    image = (publish / (APP + '.dll')).read_bytes()
+    if b'EndfieldLogs.Desktop.Verification' in image or any(
+            flag.encode('utf-16-le') in image for flag in ('--check-pages', '--benchmark-interface', '--probe-vision')):
+        raise ValueError('Desktop assembly includes development diagnostics')
+
+
 def stage_package(publish, target, packages, vc_runtime=None, updater=None, signing_key=None):
     if target.exists():
         raise ValueError('Use a fresh candidate directory; an existing artifact is never overwritten')
@@ -295,6 +304,7 @@ def stage_package(publish, target, packages, vc_runtime=None, updater=None, sign
     for name in (APP + '.exe', APP + '.dll'):
         if not (publish / name).is_file():
             raise ValueError('Missing application output: ' + name)
+    reject_desktop_checks(publish)
     entry = (publish / (APP + '.exe')).read_bytes()
     if ((str(APPLICATION / (APP + '.dll')).encode('utf8') + b'\0') not in entry
             or b'\x02\x00../dotnet\0' not in entry):

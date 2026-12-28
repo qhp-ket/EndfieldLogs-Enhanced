@@ -15,7 +15,7 @@ internal static class EndaxisSpecs
             "casts":[{"character_key":"chr_0005_chen","skill_key":"chr_0005_chen_combo_skill","ts_ms_from_start":-150}],
             "timeline_events":[{"event_type":"damage","value":10},{"event_type":"damage","value":30}]}
             """);
-        var dto = JsonSerializer.SerializeToElement(EndaxisExport.Input(source));
+        var dto = JsonSerializer.SerializeToElement(EndaxisExport.Input(source), JsonSerializerOptions.Web);
         check(!dto.GetRawText().Contains("private") && dto.GetProperty("team")[0].GetProperty("gears")[0].GetString() == "gear",
             "endaxis export uses only public loadout identities");
         check(dto.GetProperty("casts").GetArrayLength() == 1 && dto.GetProperty("casts")[0].GetProperty("ms").GetInt32() == -150,
@@ -115,6 +115,40 @@ internal static class EndaxisSpecs
             .Sum(e => EndaxisExport.Number(e.Get("axis_calculation") as EvidenceObject, "skillMultiplier") ?? 0);
         check(Math.Abs(scale - 900) < 1e-6 && EndaxisExport.Number(EndaxisExport.Rows(execution.Get("energy_events")).Single(), "amount") == 100,
             "endaxis multi-hit finisher apportions its multiplier and recovers SP once");
+        var attacks = finisher["tracks"]![0]!["skillCasts"]!.AsArray();
+        attacks.Add(JsonNode.Parse("""
+            {"id":"h","source":{"kind":"operatorSkill","skillGroupKey":"basicAttack","skillKey":"chr_0031_mifu_attack4"},
+             "placement":{"startFrame":120}}
+            """));
+        var strikes = new AxisSimulation(finisher, rules, default).Run().Snapshot!;
+        var changes = EndaxisExport.Rows(strikes.Get("energy_events")).ToArray();
+        var totals = (EvidenceObject)EndaxisExport.Rows(strikes.Get("participants")).Single().Get("energy");
+        check(changes.Length == 2 && changes.All(c => EndaxisExport.Text(c, "kind") == "heavy_execution")
+            && EndaxisExport.Number(totals, "heavy_execution") == 128 && EndaxisExport.Number(totals, "recovered") == 0
+            && EndaxisExport.Number(totals, "refunded") == 0, "Finisher and heavy gains never count towards personal recovery");
+        var range = spec.DeepClone().AsObject();
+        range["tracks"] = JsonNode.Parse("""
+            [{"id":"chen","operator":{"operatorSlug":"chen-qianyu"},"skillCasts":[
+              {"id":"a","source":{"kind":"operatorSkill","skillGroupKey":"battleSkill","skillKey":"chr_0005_chen_normal_skill"},
+               "placement":{"startFrame":0}}]},null,null,null]
+            """);
+        EvidenceObject RunFrom(int start)
+        {
+            range["battle"]!["simulationRange"] = new JsonObject { ["startFrame"] = start, ["endFrame"] = 200 };
+            return new AxisSimulation(range, rules, default).Run().Snapshot!;
+        }
+        var complete = RunFrom(0);
+        var sliced = RunFrom(90);
+        static double? At(EvidenceObject report, string track, double time) => EndaxisExport.Number(
+            EndaxisExport.Rows(report.Get(track)).Last(p => EndaxisExport.Number(p, track == "axis_sp" ? "time_ms" : "time") <= time), "value");
+        check(At(complete, "axis_sp", 3000) == At(sliced, "axis_sp", 0)
+            && Math.Abs(At(sliced, "axis_sp", 0)!.Value - 120) < 1e-6
+            && At(sliced, "axis_poise", 0) == 290 && At(complete, "axis_poise", 3000) == At(sliced, "axis_poise", 0),
+            "Statistics start preserves regeneration and stagger from previous frames");
+        static double? Spent(EvidenceObject report) => EndaxisExport.Number(
+            EndaxisExport.Rows(report.Get("participants")).Single().Get("energy") as EvidenceObject, "spent");
+        check(Spent(complete) == 100 && Spent(sliced) == 0 && !EndaxisExport.Rows(sliced.Get("energy_events")).Any(),
+            "Pre-range casts affect balances but do not contribute to range totals");
         spec["battle"]!["random"] = new JsonObject { ["mode"] = "sampled", ["globalSeed"] = 2026 };
         EvidenceObject Sample() => new AxisSimulation(spec, rules, default).Run().Snapshot!;
         var first = Sample();

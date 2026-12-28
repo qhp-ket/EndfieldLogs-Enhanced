@@ -118,6 +118,7 @@ var groups = new Dictionary<string, Action>(StringComparer.Ordinal)
     ["input-recorder"] = () => InputRecordingSpecs.Recorder(Check),
     ["input-process"] = () => InputRecordingSpecs.Process(Check),
     ["input-pipe"] = () => InputRecordingSpecs.Pipe(Check),
+    ["hud"] = () => HudSpecs.Run(Check),
     ["vision"] = () => VisionSpecs.Run(Check),
     ["vision-service"] = () => VisionSpecs.Service(Check),
     ["independent-services"] = () => IndependentServiceSpecs.Run(Check),

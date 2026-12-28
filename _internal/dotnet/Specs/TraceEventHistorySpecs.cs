@@ -18,12 +18,65 @@ internal static class TraceEventHistorySpecs
          "action":{"skill":"chr_0001_test_normal_skill"},"amounts":{"value":-100,"current_hp":900},
          "blackboards":{"dynamic":[],"calculation":[]},"evidence":{"presence":{}}}
         """);
+    private static void OpeningBalance(Action<bool, string> check, string root)
+    {
+        var path = Path.Combine(root, "trace_opening.jsonl");
+        var start = new DateTimeOffset(2026, 12, 20, 12, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
+        TraceHeader header = new("opening", 1, null, "csharp", "test", "Asia/Shanghai", 480, new Dictionary<string, string>());
+        using (TraceJsonlWriter writer = new(File.Create(path), header))
+        {
+            writer.Write(Event(1, start, "atb", """{"owner":"chr_0001_test","reason":"SyncCurValue","value":200,"recovery_speed":8}"""));
+            writer.Write(Event(2, start, "dungeon", """{"dungeon_id":"indie_battletower007_ex","source":"SC_SELF_SCENE_INFO"}"""));
+            writer.Write(Event(3, start, "battle_timer", """{"phase":"start","source":"PacketBattleState","start_ms":12}"""));
+            writer.Write(Event(4, start + 2500, "official_timer", """{"phase":"start","source":"synthetic","game_id":"indie_battletower007_ex","challenge_start_ts":12}"""));
+            writer.Write(Damage(5, start + 3500));
+            writer.Write(Event(6, start + 6500, "atb", """{"owner":"chr_0001_test","reason":"AddValue","value":260,"delta":8,"recovery_speed":8}"""));
+            writer.Write(Damage(7, start + 7600));
+            writer.Write(Event(8, start + 8500, "official_timer", """{"phase":"end","source":"synthetic","game_id":"indie_battletower007_ex","pass_time":6000,"is_pass":true}"""));
+        }
+        var record = new HistoryCatalog().Read(path, true).Single();
+        var snapshot = new HistoryAnalyzer(new ResourceFiles(root), TimeZoneInfo.Utc).Analyze(record);
+        var series = EnergyObservations.Build(snapshot);
+        check(EnergyObservations.Control(snapshot) is [{ Start: 0, Character: "chr_0001_test" }] &&
+              series.Samples.Count == 2 && EnergyObservations.At(series, 0).Value == 220 &&
+              EnergyObservations.At(series, 0).Evidence.StartsWith("估算", StringComparison.Ordinal),
+            "The scene's observed pre-timer balance seeds control and recovery without relabeling the initial estimate as measured");
+        var firstChange = series.Samples[1];
+        check(firstChange.Get("reason") is EvidenceText { Value: "AddValue" } &&
+            EnergyObservations.Number(firstChange.Get("time_ms")) == 4000 &&
+            EnergyObservations.Number(firstChange.Get("value")) == 260,
+            "Preserving the opening balance does not shift or replace the first actual energy change");
+    }
+
+    private static void StageContext(Action<bool, string> check, string root)
+    {
+        var path = Path.Combine(root, "trace_stage.jsonl");
+        var start = new DateTimeOffset(2026, 12, 2, 12, 0, 0, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
+        TraceHeader header = new("stage-cap", 1, null, "csharp", "test", "Asia/Shanghai", 480, new Dictionary<string, string>());
+        using (TraceJsonlWriter writer = new(File.Create(path), header))
+        {
+            writer.Write(Event(1, start, "dungeon", """{"dungeon_id":"indie_hard032_s","source":"packet"}"""));
+            writer.Write(Event(2, start + 50, "official_timer", """{"phase":"start","source":"synthetic","game_id":"indie_hard032_s","challenge_start_ts":12}"""));
+            writer.Write(Damage(3, start + 100));
+            writer.Write(Event(4, start + 500, "atb", """{"owner":"chr_0001_test","reason":"SyncCurValue","value":390,"recovery_speed":10}"""));
+            writer.Write(Damage(5, start + 2500));
+            writer.Write(Event(6, start + 3050, "official_timer", """{"phase":"end","source":"synthetic","game_id":"indie_hard032_s","pass_time":3000,"is_pass":true}"""));
+        }
+        var record = new HistoryCatalog().Read(path, true).Single();
+        var snapshot = new HistoryAnalyzer(new ResourceFiles(root), TimeZoneInfo.Utc).Analyze(record);
+        var series = EnergyObservations.Build(snapshot, Obj("""{"stages":{"indie_hard032_s":{"capacity":400}}}"""));
+        check(record.DungeonId == "indie_hard032_s" && series.Capacity == 400 && EnergyObservations.At(series, 2000).Value == 400,
+            "Stage identity reaches shared ATB estimates through structured history analysis");
+    }
+
     public static void Run(Action<bool, string> check)
     {
         var folder = Directory.CreateTempSubdirectory("endfield-event-history-");
         try
         {
             MidnightSelections(check, folder.FullName);
+            StageContext(check, folder.FullName);
+            OpeningBalance(check, folder.FullName);
             var start = new DateTimeOffset(2026, 10, 31, 23, 59, 59, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
             TraceEvent[] events = [
                 Event(1, start - 500, "dungeon", """{"dungeon_id":"synthetic","source":"packet"}"""),

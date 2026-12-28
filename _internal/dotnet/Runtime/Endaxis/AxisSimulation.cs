@@ -1,5 +1,6 @@
 using System.Text.Json.Nodes;
 using EndfieldLogs.Core.Allocation;
+using EndfieldLogs.Core.Reporting;
 using EndfieldLogs.Core.Compatibility;
 using static EndfieldLogs.Runtime.Configuration.SettingsData;
 using static EndfieldLogs.Runtime.Endaxis.AxisProject;
@@ -14,6 +15,7 @@ internal sealed class AxisActor(string id, AxisOperator definition, AxisPanel pa
     public string Key => Definition.Key;
     public double Damage, Credit, DirectCredit, Peak;
     public int Hits, Crits;
+    public TeamEnergyTotals Energy { get; } = new();
 }
 
 internal sealed record AxisCast(AxisActor Actor, string Id, string Key, AxisSkill Skill, int Frame, int Level, JsonObject Input)
@@ -118,7 +120,8 @@ internal sealed class AxisSimulation
 
     private void ChangeSp(int frame, double delta, AxisCast? source)
     {
-        if (delta > 0 && source != null && source.Skill.Action != "basicAttack")
+        var heavy = source?.Skill.Action is "basicAttack" or "finisher";
+        if (delta > 0 && source != null && !heavy)
             combat.Recover(source.Actor, frame, ++sequence);
         var before = sp;
         sp = Math.Clamp(sp + delta, 0, capacity);
@@ -126,8 +129,10 @@ internal sealed class AxisSimulation
         var line = ++sequence;
         points.Add(Make(("time_ms", Ms(frame)), ("value", sp), ("line_no", line), ("source", source == null ? "autoRecovery" : "skill")));
         if (source == null) return;
+        var kind = delta < 0 ? "spent" : heavy ? "heavy_execution" : "recovered";
+        source.Actor.Energy.Add(kind, Math.Abs(sp - before));
         energy.Add(Make(("ts_ms_from_start", Ms(frame)), ("character_key", source.Actor.Key), ("skill_key", source.Key),
-            ("line_no", line), ("kind", delta < 0 ? "spent" : "recovered"), ("amount", Math.Abs(sp - before))));
+            ("line_no", line), ("kind", kind), ("amount", Math.Abs(sp - before))));
         resources.Add(Make(("frame", frame), ("sequence", line), ("event", "SpChanged"), ("delta", sp - before), ("value", sp),
             ("source", source.Actor.Key), ("skill", source.Key)));
     }
@@ -143,8 +148,13 @@ internal sealed class AxisSimulation
         for (int frame = -scene["battle"].Int("prepFrames"); frame <= end; frame++)
         {
             token.ThrowIfCancellationRequested();
-            if (frame == start) points.Add(Make(("time_ms", 0), ("value", sp)));
-            if (frame > Math.Max(start, recoveryStart)) ChangeSp(frame, regen / Fps * clock.Speed(frame), null);
+            // The range filters output only. Carry prior recovery and stagger into its first frame.
+            if (frame > recoveryStart) ChangeSp(frame, regen / Fps * clock.Speed(frame), null);
+            if (frame == start)
+            {
+                if (points.Count == 0) points.Add(Make(("time_ms", 0), ("value", sp)));
+                combat.BeginStatistics();
+            }
             foreach (var marker in markers[frame]) Switch(marker["owner"].Str("trackId"));
             foreach (var cast in actions[frame])
             {
@@ -184,7 +194,7 @@ internal sealed class AxisSimulation
         double seconds = Math.Max(0, combat.LastDamage - start) / (double)Fps;
         double? Rate(double n) => seconds > 0 ? n / seconds : null;
         var participants = actors.Values.Select(a => Make(("character_key", a.Key), ("character_name", a.Definition.Slug),
-            ("total_damage", a.Damage), ("total_rd", a.Credit),
+            ("total_damage", a.Damage), ("total_rd", a.Credit), ("energy", a.Energy.Export()),
             ("rdmg_sources", new RDamageSources(a.DirectCredit, a.Credit - a.DirectCredit).Export()), ("hit_count", a.Hits), ("max_hit", a.Peak),
             ("crit_rate", combat.Sampled && a.Hits > 0 ? (double)a.Crits / a.Hits : null), ("dps", Rate(a.Damage)), ("rdps", Rate(a.Credit))));
         var rows = casts.Where(c => c.End >= start).OrderBy(c => c.Frame).Select(c => Make(("axis_cast_id", c.Id),

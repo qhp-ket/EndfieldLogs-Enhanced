@@ -22,7 +22,7 @@ LICENSE text eol=lf
 /_development/portable/dotnet-licenses/*.txt -text
 *.log -text
 *.ndjson -text
-/_internal/data/**/*.json -text
+/_internal/data/**/*.json -text whitespace=cr-at-eol
 /_internal/jsondata/**/*.json -text
 /_development/implementations/**/*.json -text
 /_development/implementations/**/*.txt -text

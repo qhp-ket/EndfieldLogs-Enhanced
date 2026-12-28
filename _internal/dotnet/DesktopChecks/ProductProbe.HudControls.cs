@@ -1,0 +1,109 @@
+using System.Windows;
+using System.Windows.Controls;
+using EndfieldLogs.Desktop.Overlays;
+using EndfieldLogs.Desktop.Presentation;
+using EndfieldLogs.Runtime.Configuration;
+using EndfieldLogs.Runtime.Overlays;
+using EndfieldLogs.Runtime.Services;
+using EndfieldLogs.Runtime.Vision;
+using EndfieldLogs.Runtime.Tracing;
+
+namespace EndfieldLogs.Desktop.Verification;
+
+internal static partial class ProductProbe
+{
+    private static void CheckHudControls(SettingsCodec codec, Action<string, bool> check,
+        Action<FrameworkElement, string, double, double, int> layout, Action<FrameworkElement, string, double, double> save)
+    {
+        var modules = new[] { "ultimate", "special_resource", "buff_duration", "combo_skill", "damage", "uid_mask" };
+        var entries = modules.Select(key => SettingsCodec.NewBuiltin(key, enabled: false) with { Id = key }).ToArray();
+        SettingsStore settings = new(codec.Decode(TraceData.Make()) with { Overlays = entries }, codec);
+        using var manager = new OverlayManager(settings, message => throw new InvalidOperationException(message));
+        var page = new OverlaysPage(settings, manager, message => throw new InvalidOperationException(message), () => { });
+        layout(page, "dark", 940, 720, 100);
+        var add = Descendants<Button>(page).Single(b => b.ContextMenu != null && b.ContextMenu.Items.Count == modules.Length);
+        check("hud_menu_has_six_window_types", add.ContextMenu!.Items.Cast<MenuItem>().Select(item => item.Header)
+            .SequenceEqual(["伤害统计", "连携 CD", "终结技充能", "特殊资源", "BUFF 倒计时", "UID 遮挡"]));
+        var list = Descendants<ListBox>(page).First();
+        for (var i = 0; i < modules.Length; i++)
+        {
+            list.SelectedIndex = i;
+            layout(page, "dark", 940, 720, 100);
+            var frame = Descendants<CheckBox>(page).SingleOrDefault(x => x.Content as string == "无边框");
+            if (modules[i] is "damage" or "uid_mask")
+            {
+                check(modules[i] + "_no_frame_setting", frame == null);
+                var live = Descendants<Button>(page).SingleOrDefault(b => b.Content as string == "返回实时");
+                if (modules[i] == "damage")
+                {
+                    manager.ReturnLiveRequested += manager.ReturnLive;
+                    check("damage_source_live", live?.Visibility == Visibility.Collapsed &&
+                        Descendants<TextBlock>(page).Any(t => t.Text == "实时日志"));
+                    manager.ShowHistory(TraceData.Make(), "已选战斗");
+                    check("damage_source_history", live?.Visibility == Visibility.Visible &&
+                        Descendants<TextBlock>(page).Any(t => t.Text == "历史记录" && t.ToolTip as string == "已选战斗"));
+                    layout(page, "dark", 940, 720, 100);
+                    save(page, "hud-damage-history", 940, 720);
+                    live!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                    check("damage_source_return_live", !manager.Feed.Historical && live.Visibility == Visibility.Collapsed);
+                }
+                else check("mask_has_no_damage_source", live == null);
+                continue;
+            }
+            check(modules[i] + "_borderless_by_default", frame?.IsChecked == true);
+            save(page, "hud-" + modules[i], 940, 720);
+            if (modules[i] == "buff_duration")
+            {
+                var title = Descendants<CheckBox>(page).Single(x => x.Content as string == "隐藏标题栏");
+                var scope = Descendants<ComboBox>(page).Single(x => x.Items.OfType<ComboBoxItem>()
+                    .Any(item => item.Content as string == "仅主控生效"));
+                check("hud_buff_title_default", title.IsChecked == true);
+                title.IsChecked = false; scope.SelectedIndex = 2; frame!.IsChecked = false;
+                var saved = settings.Current.Overlays.Single(e => e.SourceValue == "buff_duration");
+                check("hud_frame_store", !saved.Borderless &&
+                    settings.Current.Overlays.Where(e => e.Borderless).Select(e => e.SourceValue)
+                        .SequenceEqual(["ultimate", "special_resource", "combo_skill"]));
+                check("hud_scope_and_title_store", !saved.HideTitleBar && saved.TemplateSettings.Get("scope")
+                    is EndfieldLogs.Core.Compatibility.EvidenceText { Value: "active" });
+                check("hud_scope_title_isolation", settings.Current.Overlays.All(e => e.HideTitleBar == (e.SourceValue is not ("damage" or "buff_duration"))));
+            }
+        }
+        list.SelectedIndex = 0;
+        layout(page, "light", 520, 720, 150);
+        save(page, "hud-narrow", 520, 720);
+        check("hud_settings_no_capture_or_windows", manager.Windows.Count == 0);
+        foreach (var mode in new[] { "light", "dark" })
+        {
+            var store = new SettingsStore(settings.Current with { ThemeMode = mode }, codec);
+            var service = new VisionService(() => throw new InvalidOperationException("Unexpected image capture"), "disabled");
+            var controller = new IndependentServiceController(new Recorder(), service, _ => { }, store, "");
+            try
+            {
+                var dialog = new VisionSettingsWindow(controller, store);
+                var content = (FrameworkElement)dialog.Content;
+                content.Measure(new(920, 600)); content.Arrange(new(0, 0, 920, 600)); content.UpdateLayout();
+                var tabs = Descendants<TabControl>(content).Single();
+                tabs.SelectedIndex = 1;
+                content.Measure(new(920, 600)); content.Arrange(new(0, 0, 920, 600)); content.UpdateLayout();
+                var panel = Descendants<VisionSquadPanel>(content).Single();
+                var choices = Descendants<ComboBox>(panel);
+                choices[0].SelectedValue = "chr_0016_laevat";
+                choices[1].SelectedIndex = 5;
+                choices[2].SelectedValue = "chr_0036_jsspsi";
+                choices[4].SelectedValue = "chr_0017_yvonne";
+                content.UpdateLayout();
+                var saved = codec.Decode(codec.Encode(store.Current with { VisionSettings = dialog.Value }));
+                var members = VisionConfiguration.Normalize(saved.VisionSettings).ManualMembers;
+                check(mode + "_hud_manual_slots", choices.Length == 8 && members.Count == 3 && members[0].Potential == 4 &&
+                    choices[1].IsEnabled && choices[3].IsEnabled && members[1].Slot == 1 && members[1].Potential is null &&
+                    !choices[5].IsEnabled && !choices[7].IsEnabled && !service.Running);
+                check(mode + "_hud_cost_preview", Descendants<TextBlock>(panel).Any(t => t.Text == "满充能 255"));
+                layout(page, mode, 940, 720, 100);
+                save(content, mode + "-hud-squad", 920, 600);
+                check(mode + "_hud_unshown", PresentationSource.FromVisual(dialog) == null);
+                dialog.Close();
+            }
+            finally { controller.DisposeAsync().AsTask().GetAwaiter().GetResult(); }
+        }
+    }
+}

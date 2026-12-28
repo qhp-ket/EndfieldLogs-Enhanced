@@ -19,7 +19,7 @@ WINDOW_PROTOCOL = 'EndfieldLogs.InterfaceBenchmark.NoInputWindows.v1'
 def require_non_interactive_desktop(desktop):
     # Compatibility marker in the CLR user-string heap. Reject older binaries
     # before starting them; actual loaded module identity is checked separately.
-    assembly = desktop_runtime_directory(desktop) / 'EndfieldLogs-Enhanced.dll'
+    assembly = desktop_runtime_directory(desktop) / 'EndfieldLogs.DesktopChecks.dll'
     if WINDOW_PROTOCOL.encode('utf-16-le') not in assembly.read_bytes():
         raise ValueError('Desktop does not support non-interactive benchmark windows; rebuild it before measuring')
 
@@ -379,7 +379,7 @@ def main():
     parser.add_argument('--qt-root', type=Path, required=True)
     parser.add_argument('--input', type=Path, required=True)
     parser.add_argument('--output', type=Path)
-    parser.add_argument('--desktop', type=Path)
+    parser.add_argument('--desktop', type=Path, help='Path to EndfieldLogs.DesktopChecks.exe')
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--qt-worker', action='store_true')
     parser.add_argument('--result', type=Path)
@@ -401,7 +401,8 @@ def main():
     environment = dict(os.environ, DOTNET_ROOT=str(ROOT.parent / '.toolchains/dotnet'))
     sources = [*Path(__file__).resolve().parent.glob('benchmark_dotnet*interface*.py')]
     sources += list(desktop_runtime_directory(args.desktop).glob('EndfieldLogs*.dll'))
-    sources += [path for path in (ROOT / '_internal/dotnet/Desktop').rglob('*.cs')
+    sources += [path for project in ('Desktop', 'DesktopChecks')
+                for path in (ROOT / '_internal/dotnet' / project).rglob('*.cs')
                 if not {'bin', 'obj'}.intersection(path.parts)]
     sources += list((args.qt_root / '_internal/src/endfield_pcap/gui').rglob('*.py'))
     sources += [Path(settings[key]) for key in (('history',) if controls['history_only'] else ('history', 'live'))]

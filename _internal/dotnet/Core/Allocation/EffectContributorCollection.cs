@@ -222,7 +222,7 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
             var record = state.IncludeDebug ? debug.ArtsProvenance(candidate.Window, effect, source.Provider, source.Rate, source.Provenance, self ? "self" : "external") : null;
             Resources.StatusCredit? resource = null;
             if (state.Input.TrackResources && candidate.Enemy && source.Provider == candidate.Source &&
-                Resources.ResourceRules.StatusEffect(Text(candidate.Window.Get("event_key")), state.Element ?? ""))
+                Resources.ResourceRules.StatusEffect(Text(candidate.Window.Get("event_key")), state.Element ?? "", source.Provider))
             {
                 resource = new((int)Resources.ResourceRules.Number(candidate.Window, "start_line_no"),
                     matched.Zone, source.Provider, source.Rate, matched.Rate);

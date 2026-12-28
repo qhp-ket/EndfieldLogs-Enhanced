@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Vision;
 using System.Net.WebSockets;
 using System.Text;
 using EndfieldLogs.Core.Compatibility;
@@ -13,7 +14,8 @@ public sealed class OverlaySocketClient : IAsyncDisposable
     private readonly Uri endpoint;
     private readonly CancellationTokenSource lifetime = new();
     private readonly Dictionary<string, EvidenceObject> pending = new(StringComparer.Ordinal);
-    private readonly OverlaySnapshotGate summary = new(), combo = new();
+    private readonly OverlaySnapshotGate summary = new();
+    private readonly HudMessageGate hud = new();
     private readonly TimeSpan reconnectDelay;
     private Task? worker;
     private Task? shutdown;
@@ -25,9 +27,12 @@ public sealed class OverlaySocketClient : IAsyncDisposable
         ArgumentOutOfRangeException.ThrowIfLessThan(port, 1); ArgumentOutOfRangeException.ThrowIfGreaterThan(port, 65535);
         subscriptions ??= new HashSet<string>(["analysis_summary", "combo_snapshot"], StringComparer.Ordinal);
         endpoint = new($"ws://127.0.0.1:{port}/ws?analysis=" + (subscriptions.Contains("analysis_summary") ? "summary" : "none")
-            + (subscriptions.Contains("combo_snapshot") ? "&combo=1" : "&combo=0") + (token.Length > 0 ? "&access_token=" + Uri.EscapeDataString(token) : ""));
+            + (subscriptions.Contains("combo_snapshot") ? "&combo=1" : "&combo=0")
+            + string.Concat(HudStreams.Names(HudStreams.Requested(subscriptions) & ~HudModules.Combo).Select(type => "&" + type + "=1"))
+            + (token.Length > 0 ? "&access_token=" + Uri.EscapeDataString(token) : ""));
         this.reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(1.5);
     }
+    public event Action? MessagesAvailable;
     public void Start() { lock (gate) { ObjectDisposedException.ThrowIf(closed, this); worker ??= Task.Run(RunAsync); } }
     public OverlayTransportState Poll()
     {
@@ -43,8 +48,13 @@ public sealed class OverlaySocketClient : IAsyncDisposable
         var type = (message.Get("type") as EvidenceText)?.Value;
         if (type == "hello")
         { message = new(new Dictionary<string, EvidenceValue> { ["type"] = new EvidenceText("recording_state"), ["recording"] = message.Get("recording") }); type = "recording_state"; }
-        if (!(type == "recording_state" || type == "analysis_summary" && summary.Accept(message, type, 1) || type == "combo_snapshot" && combo.Accept(message, type, 2))) return;
-        lock (gate) if (!lifetime.IsCancellationRequested) pending[type!] = message;
+        if (!(type == "recording_state" || type == "analysis_summary" && summary.Accept(message, type, 1) || hud.Accept(message, out _))) return;
+        lock (gate)
+        {
+            if (lifetime.IsCancellationRequested) return;
+            pending[type!] = message;
+        }
+        MessagesAvailable?.Invoke();
     }
     private async Task RunAsync()
     {

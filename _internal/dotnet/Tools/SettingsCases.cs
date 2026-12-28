@@ -6,6 +6,60 @@ using EndfieldLogs.Runtime.Overlays;
 
 internal static class SettingsCases
 {
+    // Extend the frozen Python expectations only at the changed defaults. Field values are
+    // specified here independently of the production codec; the full JSON is still compared.
+    private static JsonObject WithHudDefaults(JsonObject reference, EvidenceObject config, string name, bool skins)
+    {
+        if (skins)
+        {
+            if (reference["valid"]?.GetValue<bool>() != true) return reference;
+            var result = reference.DeepClone().AsObject();
+            if (name is "builtin-damage" or "builtin-combo_skill")
+                result["settings"]!.AsArray().Single(s => s!["key"]!.GetValue<string>() == "theme")!["default"] = "transparent";
+            if (config.Get("settings") is EvidenceObject values && !values.Fields.ContainsKey("theme") &&
+                (config.Get("change") as EvidenceObject)?.Get("key") is not EvidenceText { Value: "theme" } &&
+                result["settings"]!.AsArray().Any(s => s!["legacy_field"]?.GetValue<string>() == "overlay_theme"))
+            {
+                result["values"]!["theme"] = "transparent";
+                foreach (var module in result["module_settings"]!.AsArray())
+                    if (module!["settings"]!["theme"]?.GetValue<string>() == "light") module["settings"]!["theme"] = "transparent";
+            }
+            return result;
+        }
+        if (reference["payload"] is not JsonObject original || original.ContainsKey("overlay_defaults_version"))
+            return reference;
+        var upgraded = reference.DeepClone().AsObject();
+        var payload = upgraded["payload"]!.AsObject();
+        var rows = payload["overlays"]!.AsArray();
+        payload["overlay_defaults_version"] = 2;
+        foreach (var row in rows)
+        {
+            row!["hide_title_bar"] = row["source_value"]!.GetValue<string>() != "damage";
+            row["borderless"] = row["source_value"]!.GetValue<string>() == "combo_skill";
+            if (row["id"]!.GetValue<string>().StartsWith("$generated-", StringComparison.Ordinal))
+                row["overlay_theme"] = "transparent";
+        }
+        // Legacy fixtures always have one of each original type. New entries precede the UID mask.
+        if (rows[2]!["id"]!.GetValue<string>() == "$generated-2") rows[2]!["id"] = "$generated-5";
+        var hidden = config.Get("overlays_visible") is EvidenceBoolean { Value: false } && !config.Fields.ContainsKey("overlay_restore_ids");
+        var at = 2;
+        foreach (var (type, title) in new[] { ("ultimate", "终结技充能"), ("special_resource", "特殊资源"), ("buff_duration", "BUFF 倒计时") })
+        {
+            var id = "$generated-" + at;
+            rows.Insert(at++, new JsonObject
+            {
+                ["id"] = id, ["name"] = title, ["source_type"] = "builtin", ["source_value"] = type,
+                ["enabled"] = false, ["hidden"] = hidden, ["locked"] = false, ["click_through"] = false, ["hide_title_bar"] = true, ["borderless"] = true,
+                ["opacity"] = 1.0, ["scale"] = 1.0, ["font_scale"] = 1.0, ["template_settings"] = new JsonObject(),
+                ["bar_mode"] = "rdps", ["visible_columns"] = new JsonArray("damage", "damage_rate", "rdamage", "rdamage_rate"),
+                ["overlay_theme"] = "transparent", ["geometry"] = null,
+            });
+        }
+        if (hidden) payload["overlay_restore_ids"] = new JsonArray(rows.Where(r => r!["hidden"]!.GetValue<bool>())
+            .Select(r => r!["id"]!.DeepClone()).ToArray());
+        return upgraded;
+    }
+
     public static int Run(string inputPath, string outputPath, bool skins = false)
     {
         var cases = JsonNode.Parse(File.ReadAllText(inputPath))!.AsArray();
@@ -99,9 +153,26 @@ internal static class SettingsCases
                 if (ReferenceEquals(comparable, actual)) comparable = actual.DeepClone();
                 comparable["payload"]!.AsObject().Remove("battle_font_percent");
             }
+            var expected = test["expected"];
+            if (skins && test["name"]?.GetValue<string>() == "builtin-combo_skill" &&
+                expected?["values"] is JsonObject defaults && !defaults.ContainsKey("art_style"))
+            {
+                // Extend the frozen Python schema with the exact new field. Compare the entire resolved skin.
+                expected = expected.DeepClone();
+                var fields = expected["settings"]!.AsArray();
+                fields[0]!["label"] = "布局";
+                fields.Insert(1, JsonNode.Parse("""
+                    {"key":"art_style","label":"美术风格","type":"select","default":"classic",
+                     "options":[{"value":"classic","label":"经典"},{"value":"contrast","label":"实战增强"},{"value":"game","label":"游戏风格"}]}
+                    """));
+                expected["values"]!["art_style"] = "classic";
+                expected["module_settings"]![0]!["settings"]!["art_style"] = "classic";
+            }
+            if (expected is JsonObject reference)
+                expected = WithHudDefaults(reference, config, test["name"]!.GetValue<string>(), skins);
             outcomes.Add(new JsonObject { ["name"] = test["name"]!.GetValue<string>(),
                 ["resource_share_contract"] = resourceShareContract,
-                ["passed"] = resourceShareContract && formatContract && recordingHotkeyContract && battleFontContract && JsonNode.DeepEquals(comparable, test["expected"]),
+                ["passed"] = resourceShareContract && formatContract && recordingHotkeyContract && battleFontContract && JsonNode.DeepEquals(comparable, expected),
                 ["battle_font_contract"] = battleFontContract,
                 ["trace_format_contract"] = formatContract, ["recording_hotkey_contract"] = recordingHotkeyContract,
                 ["actual"] = actual });

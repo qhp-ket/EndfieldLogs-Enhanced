@@ -32,9 +32,9 @@ internal sealed partial class HistoryPage : DockPanel
     private readonly Action<string> notify;
     private readonly HistoryList table = new();
     private readonly TextBlock state = Ui.Text("");
-    private readonly TextBlock sourceState = Ui.Text("悬浮窗：实时日志");
+    private readonly TextBlock sourceState = Ui.Text("");
     private readonly BattleSummaryView summary;
-    private readonly Button loadButton, analysisButton, renameButton, importButton, removeButton, exportButton;
+    private readonly Button loadButton, liveButton, analysisButton, renameButton, importButton, removeButton, exportButton;
     private readonly Func<string>? logDirectory;
     private HistoryRecord? selectedRecord;
     internal HistoryRecord? EndaxisSelection { get; private set; }
@@ -60,8 +60,8 @@ internal sealed partial class HistoryPage : DockPanel
         }
         void Load(bool details) => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: details));
         analysisButton = Command("战斗时间轴", () => Load(true), "查看时间轴、技能构成和敌方数据。也可双击一条战斗记录。", true);
-        loadButton = Command("加载选中记录", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
-        var live = Command("返回实时日志", returnLive, "将悬浮窗切回实时数据，保留列表选择。");
+        loadButton = Command("选中记录", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
+        liveButton = Command("实时日志", returnLive, "将悬浮窗切回实时数据，保留列表选择。");
         var refresh = Command("刷新记录", () => track(history.RefreshAsync()), "重新扫描战斗日志目录");
         var all = Command("全选", table.SelectAll, "全选记录，也可用 Ctrl 或 Shift 多选。");
         renameButton = Command("重命名文件…", Rename, "重命名源文件及配套输入记录 (F2)");
@@ -78,7 +78,7 @@ internal sealed partial class HistoryPage : DockPanel
         ToolTipService.SetShowOnDisabled(exportButton, true);
         var axis = Command("导入/导出Endaxis工程...", () => EndaxisRequested?.Invoke(),
             "导出选中的战斗或打开已有工程，计算伤害并查看时间轴。");
-        BuildLayout(live, refresh, all, folder, axis);
+        BuildLayout(refresh, all, folder, axis);
         BindRecordCommands(folder);
         HistoryColumn.Add(table, "时间", nameof(HistoryRow.Started), row => row.Started, width: 165);
         HistoryColumn.Add(table, "战斗", nameof(HistoryRow.Name), row => row.Name, width: 210);
@@ -115,8 +115,14 @@ internal sealed partial class HistoryPage : DockPanel
         if (table.SelectedItems.Count == 0 && table.Items.Count > 0) table.SelectedIndex = 0;
         UpdateState();
     }
+    private (bool Busy, bool Importing) lastActivity;
+    public void RefreshActivity()
+    {
+        if (lastActivity != (history.Busy, history.ImportPending)) UpdateState();
+    }
     public void UpdateState()
     {
+        lastActivity = (history.Busy, history.ImportPending);
         var selected = history.SelectedRecords; var last = selected.LastOrDefault();
         state.Text = $"共 {history.Records.Count} 条 · 已选 {selected.Count} 条" + (history.Busy ? " · 正在索引或分析…" : "");
         loadButton.IsEnabled = analysisButton.IsEnabled = removeButton.IsEnabled = exportButton.IsEnabled = last is not null && !history.Busy;
@@ -128,9 +134,10 @@ internal sealed partial class HistoryPage : DockPanel
         }
         renameButton.IsEnabled = last is not null && !history.Busy && selected.Select(row => row.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
         importButton.IsEnabled = !history.ImportPending;
-        sourceState.Text = AxisOverlay ? "悬浮窗 · Endaxis 理论模拟" : history.DisplayedKey is null ? "悬浮窗 · 实时日志" :
-            "悬浮窗 · 历史战斗" + (history.Record is { } record
-                ? DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAtMs).ToLocalTime().ToString("  MM-dd HH:mm:ss") : "");
+        SetSourceActive(loadButton, !AxisOverlay && history.DisplayedKey != null);
+        SetSourceActive(liveButton, !AxisOverlay && history.DisplayedKey == null);
+        sourceState.Text = AxisOverlay ? "Endaxis 理论模拟" : history.DisplayedKey != null && history.Record is { } record
+            ? DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAtMs).ToLocalTime().ToString("MM-dd HH:mm:ss") : "";
         sourceState.ToolTip = AxisOverlay || history.DisplayedKey is null ? null : history.Record?.Label;
         if (!ReferenceEquals(selectedRecord, last))
         {

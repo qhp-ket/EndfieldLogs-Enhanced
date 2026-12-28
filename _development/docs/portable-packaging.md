@@ -21,7 +21,7 @@ python -B _development/tools/build_dotnet_portable.py --publish-directory _devel
 
 `PortableAppHost=true` 调用 SDK 的 `CreateAppHost` 任务，把入口程序集设为 `_internal/app/EndfieldLogs-Enhanced.dll`，框架搜索限制为相对应用目录的 `../dotnet`。SDK 固定具体框架补丁版本，禁止版本滚动。打包器从同版本 NuGet runtime pack 收集私有运行库，依据 SDK `RuntimeList.xml` 仅选择桌面框架的 WPF profile，并同步投影其 deps 资产索引，不附带 WinForms 专用组件。包内完整提供本体所需运行库；普通开发构建仍使用原有布局，没有额外常驻启动进程。
 
-0.3.2-alpha 仅构建 C#／WPF 本体。使用下文的 `release.py package --full-only` 生成 `Endfield-Logs-Enhanced-0.3.2-alpha-csharp-windows-x64.zip`、同名 `.zip.sha256` 和 `.zip.update.json`。从 0.3.1 升级需要手动解压完整包。最终包从干净的已提交源码构建，核对清单的 `source_commit` 与提交一致且 `source_dirty` 为 `false`。本地保留原始 ZIP、校验文件、签名元数据和干净解压目录。
+0.3.3-alpha 仅构建 C#／WPF 本体。使用下文的 `release.py package --full-only` 生成 `Endfield-Logs-Enhanced-0.3.3-alpha-csharp-windows-x64.zip`、同名 `.zip.sha256` 和 `.zip.update.json`。从 0.3.1 升级需要手动解压完整包。最终包从干净的已提交源码构建，核对清单的 `source_commit` 与提交一致且 `source_dirty` 为 `false`。本地保留原始 ZIP、校验文件、签名元数据和干净解压目录。
 
 已有开发构建输出时也执行上述 `Rebuild`，避免依赖项目沿用不同调试符号参数的增量产物。源码归档须包含 XAML 样式等编译资源；无 Git 的包内源码独立重建必须与最终发布文件逐字节比较，仅比较源码哈希不足以证明发布程序集使用了相同构建参数。
 
@@ -45,7 +45,18 @@ python -B _development/tools/build_dotnet_portable.py --publish-directory _devel
 
 打包器校验精确框架配置、当前版本、架构、入口、文件分类、资源哈希和许可；拒绝将框架文件混入应用目录。ZIP 使用 CRC、规范路径、大小和 SHA-256 再校验，拒绝覆盖已有候选。清单如实标记 `source_dirty`，带未提交修改的候选不视为正式发布物。
 
-重打包须用 `compare_packages(previous, candidate)` 按相对路径、大小和 SHA-256 比较上一包。新包实际解压到全新中文／空格路径，再完整移动目录验证；从包根 EXE 分别运行 `--check-portable-layout` 和 `--check-product-startup`，核对依赖加载、真实主窗口、隔离配置保存及服务退出，并确认 CoreCLR／WPF 实际来自包内。临时移走私有运行库时，即使全局 .NET 可用也必须拒绝启动。实际游戏、物理输入、OBS 和跨屏交互另行验收。源码未变且回归已通过时复用既有回归，不重复全套测试。
+重打包须用 `compare_packages(previous, candidate)` 按相对路径、大小和 SHA-256 比较上一包。主程序及随包源码不包含桌面检查工具。单独生成检查程序，使用本地构建的候选 ZIP 验收。
+
+```powershell
+Push-Location _internal/dotnet
+dotnet publish DesktopChecks -c Release -r win-x64 --self-contained false -p:PortableAppHost=true -o ../../_development/verification/dotnet/checks
+Pop-Location
+python -B _development/tools/check_dotnet_portable.py "$target.zip" _development/verification/dotnet/checks _development/verification/dotnet/package-check
+```
+
+脚本在全新中文／空格路径和移动后分别检查包根 EXE 的参数处理，再临时添加独立检查程序的四个文件，执行 `--check-portable-layout` 和 `--check-product-startup`。检查程序直接加载包内的应用、CoreCLR 和 WPF，验证主窗口初始化、隔离配置保存及服务退出。移除检查文件后再次校验清单，原 ZIP 保持不变。
+
+临时移走私有运行库时，即使全局 .NET 可用也必须拒绝启动。实际游戏、物理输入、OBS 和跨屏交互另行验收。源码未变且回归已通过时复用既有回归，不重复全套测试。
 
 提交前审查 diff、忽略规则和实际暂存内容，排除密钥、真实日志、个人配置、缓存、原始上游数据与测试产物。本体保留已批准的统一 RSA 运行资源，但该资源不入 Git。
 
@@ -95,5 +106,6 @@ python -B _development/tools/release.py verify $fullZip
 - 完整包清单保留原有结构，增加首字段 `release_signature`。签名覆盖加上产品、格式和用途前缀的原 JSON 字节，不能改换行或重新格式化。包外元数据另签，绑定平台、布局、版本、起始版本、ZIP 名称、大小、哈希和清单摘要。完整包的 `from` 与 `base_manifest` 均为空。签名放在 ZIP 外避免循环哈希。
 - 差量 ZIP 文件名包含 `<旧版>-to-<新版>`，以 `-csharp-windows-x64-update.zip` 结尾。只含 `UPDATE.json`、完整目标清单和新增或变化的文件。删除表须与新旧签名清单的集合差相等。用 `python -B _development/tools/portable_update.py $newOfficialZip --previous $previousOfficialZip` 可单独对比，并在临时目录应用、校验差量。未签名差量仅供验证。
 - 客户端仅选从当前版本直达目标版本、比完整包小超过 10% 的差量。更新从实际 EXE 定位，不接受配置目录作为替换目标。下载、签名验证、解压和交接在后台执行。没有可信签名时保留浏览器入口。已修改的发行文件和新增重名文件阻止覆盖。
+- 选择「下次启动时安装」会在 `.endfield-update/pending` 原子写入已准备好的事务编号。退出时回收未预约的下载和暂存文件。下次正常启动先处理未完成的 `active`，再检查待安装事务、已安装版本与签名，独立更新器校验文件后交接。放弃更新会撤销预约并清理暂存。损坏的暂存内容不会覆盖原安装。
 - 事务目录 `.endfield-update/<编号>` 内有更新器副本、新旧签名清单、包元数据、暂存文件和备份。替换前先落盘 `active`，以同卷移动记录进度。新版初始化握手成功后移除标记提交。中断恢复根据签名清单与备份逐项撤销，可重复执行。恢复步骤见[用户说明](../portable/README.csharp.zh-CN.md)。
 - 在 Windows 用 `python -B _development/tools/test_portable_upgrade.py $freshTestDirectory --template $previousOfficialZip` 进行离线端到端测试。使用同一运行库版本的 C# 便携包作为模板。测试只在新目录的源码副本中配置临时公钥、提高测试版本、注入中断和禁用交互。生成物不可发布。结果记录在 `test.json`，用时含测试启动及关闭等待，磁盘数据为事务目录文件大小采样。

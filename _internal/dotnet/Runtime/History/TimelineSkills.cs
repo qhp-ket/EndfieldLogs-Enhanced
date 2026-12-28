@@ -76,8 +76,10 @@ public static partial class TimelineSkills
         {
             var owner = Text(cast.Get("character_key")); if (!owners.Contains(owner) || Text(cast.Get("skill_source")).Equals("summon", StringComparison.OrdinalIgnoreCase)) continue;
             var raw = Text(cast.Get("skill_key")); var label = Label(raw, Text(cast.Get("skill_name"), raw)); var id = Text(cast.Get("axis_cast_id"));
-            var category = id.Length == 0 ? Category(raw, label.Category, SettingsData.Truth(cast.Get("recovers_energy")))
-                : Text(cast.Get("category"), label.Category);
+            // Endaxis supplies its own categories. Legacy snapshots lack the template verdict.
+            var category = id.Length > 0 ? Text(cast.Get("category"), label.Category)
+                : cast.Get("is_heavy_or_execution") is EvidenceBoolean attack ? attack.Value ? "重击" : null
+                : Category(raw, label.Category, SettingsData.Truth(cast.Get("recovers_energy")));
             if (category is null) continue;
             var start = Number(cast.Get("ts_ms_from_start")) ?? 0; var end = Math.Max(start, Number(cast.Get("end_ms_from_start")) ?? start);
             if (id.Length > 0)

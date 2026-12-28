@@ -15625,8 +15625,8 @@
     },
     {
       "path": "data/local_semantics/team_energy_rules.json",
-      "bytes": 13903,
-      "sha256": "0131ca0646074752d375c87b2ba10d749b86f47c99efbec9f202a1255b428b5f",
+      "bytes": 15424,
+      "sha256": "2dd964e5c4e992d1968e93aa22d92c5ca385cf081463b0a674e615ccc90a5aa9",
       "origin": "development_override"
     },
     {

@@ -18,6 +18,8 @@ internal sealed class UpdateCoordinator : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? transfer;
     private UpdateJob? pending;
+    private Task operation = Task.CompletedTask;
+    private Task cleanup = Task.CompletedTask;
     private string? retryPath;
     private bool disposed;
     private string? Root => UpdateFiles.Configured && install != null && UpdateHost.Installation is { } path &&
@@ -105,17 +107,20 @@ internal sealed class UpdateCoordinator : IDisposable
         catch (Exception error) { notify("保存忽略版本失败：" + Summary(error)); }
     }
 
-    internal async Task BeginAsync(string? local = null)
+    internal Task BeginAsync(string? local = null)
     {
-        if (disposed) return;
+        if (disposed || !operation.IsCompleted) return Task.CompletedTask;
         if (pending != null)
         {
-            if (Phase == UpdatePhase.Deferred && occupied?.Invoke() == true)
-                Show(UpdatePhase.Waiting, "正在抓包或记录，等待结束后自动安装。");
-            else await FinishAsync();
-            return;
+            if (Phase == UpdatePhase.Deferred && !Unschedule(pending)) return Task.CompletedTask;
+            return operation = FinishAsync();
         }
-        if (Phase != UpdatePhase.Idle || Root is not { } root) return;
+        if (Phase != UpdatePhase.Idle || Root is not { } root) return Task.CompletedTask;
+        return operation = PrepareAsync(root, local);
+    }
+
+    private async Task PrepareAsync(string root, string? local)
+    {
         Retry = false;
         retryPath = local ?? retryPath;
         var path = retryPath;
@@ -134,7 +139,7 @@ internal sealed class UpdateCoordinator : IDisposable
             var result = await Task.Run(() => UpdateDownload.PrepareAsync(root, Version, release, path, reporter, source.Token));
             if (disposed || source.IsCancellationRequested)
             {
-                _ = CleanupAsync(result);
+                await CleanupAsync(result);
                 throw new OperationCanceledException();
             }
             pending = result;
@@ -149,7 +154,7 @@ internal sealed class UpdateCoordinator : IDisposable
 
     internal void ResumeWhenIdle()
     {
-        if (Phase == UpdatePhase.Waiting && !disposed && occupied?.Invoke() != true) _ = FinishAsync();
+        if (Phase == UpdatePhase.Waiting && !disposed && occupied?.Invoke() != true) operation = FinishAsync();
     }
 
     private async Task FinishAsync()
@@ -158,7 +163,7 @@ internal sealed class UpdateCoordinator : IDisposable
         pending = null;
         Show(UpdatePhase.Installing, "正在启动更新器，完成后自动重启…");
         try { await install!(job); }
-        catch (Exception error) { Failed(error); _ = CleanupAsync(job); }
+        catch (Exception error) { Failed(error); await CleanupAsync(job); }
     }
 
     private void Failed(Exception error)
@@ -174,18 +179,39 @@ internal sealed class UpdateCoordinator : IDisposable
         Show(UpdatePhase.Idle, "已取消更新");
     }
 
+    internal void InstallNextLaunch()
+    {
+        if (disposed || Phase != UpdatePhase.Waiting || pending is not { } job) return;
+        try { job.Schedule(); }
+        catch (Exception error)
+        {
+            Cancel();
+            notify("保存待安装更新失败，已取消安装：" + Summary(error));
+            return;
+        }
+        Show(UpdatePhase.Deferred, "更新已保存，下次启动时自动安装。");
+    }
+
     internal void Cancel()
     {
         transfer?.Cancel();
         if (pending is not { } job) return;
-        if (Phase == UpdatePhase.Waiting && !disposed)
-        {
-            Show(UpdatePhase.Deferred, "已暂缓，本次运行期间可继续安装。");
-            return;
-        }
+        if (Phase == UpdatePhase.Deferred && (disposed || !Unschedule(job))) return;
         pending = null;
-        _ = CleanupAsync(job);
+        cleanup = Task.WhenAll(cleanup, CleanupAsync(job));
         Reset();
+    }
+
+    private bool Unschedule(UpdateJob job)
+    {
+        try { job.Unschedule(); return true; }
+        catch (Exception error) { notify("取消待安装更新失败：" + Summary(error)); return false; }
+    }
+
+    internal Task ShutdownAsync()
+    {
+        Dispose();
+        return Task.WhenAll(operation, cleanup);
     }
 
     private async Task CleanupAsync(UpdateJob job)

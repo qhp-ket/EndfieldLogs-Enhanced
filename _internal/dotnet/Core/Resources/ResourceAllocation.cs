@@ -27,7 +27,7 @@ internal static class ResourceAllocation
                 var denominator = status.Zone switch
                 {
                     "res" => state.ResistanceNumerator - state.ExternalSums.GetValueOrDefault(status.Zone),
-                    "vuln_taken" => 1 + state.SelfByZone.GetValueOrDefault(status.Zone),
+                    "vuln_taken" or "fragile" => 1 + state.SelfByZone.GetValueOrDefault(status.Zone),
                     _ => null
                 };
                 if (denominator is not double total || !double.IsFinite(total) || total <= status.Rate) continue;
@@ -60,7 +60,7 @@ internal static class ResourceAllocation
             // Use the buff_end line to detach a stack before any replacement, including
             // multiple operations inside one captured millisecond.
             var end = Number(row, "end_line_no");
-            if (end > line && Attachment(key) is "fire" or "cryst" &&
+            if (end > line && (Attachment(key) != null || key == MoltenFlame.Energy) &&
                 row.Get("end_is_observation_boundary") is not EvidenceBoolean { Value: true })
                 events.Add((end, row, true));
         }
@@ -82,8 +82,8 @@ internal static class ResourceAllocation
                     special.Detach(row, book);
                     continue;
                 }
-                special.Observe(row, book);
-                book.Observe(row);
+                var conversion = special.Observe(row, book);
+                book.Observe(row, conversion);
                 special.After(row, book);
             }
             targets.TryGetValue(Text(hit, "target_actor_id"), out var ledger);

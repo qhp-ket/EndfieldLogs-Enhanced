@@ -34,6 +34,61 @@
       }
     ]
   },
+  "stage_source": {
+    "table_version": "1.7.2@12641590-7",
+    "field": "DungeonTable.paramList (atb_max, get_atb_reduce, atb) / DungeonTable.featureDesc.id → I18nTextTable_CN",
+    "sha256": "93501e1d40f54805543478e281f6a577a8c2571336f84c4251e713c762994614",
+    "text_sha256": "ccdae9674035811f003716d9c2527e1f5b769db92b0a70195289c3eb253629ba"
+  },
+  "stages": {
+    "indie_battletower016": {
+      "capacity": 700,
+      "initial_value": 700,
+      "recovery_multiplier": 0.5
+    },
+    "indie_battletower016_ex": {
+      "capacity": 700,
+      "initial_value": 700,
+      "recovery_multiplier": 0.5
+    },
+    "indie_battletower016_s": {
+      "capacity": 700,
+      "initial_value": 700,
+      "recovery_multiplier": 0.5
+    },
+    "indie_battletower021": {
+      "recovery_multiplier": 0.7
+    },
+    "indie_battletower021_ex": {
+      "recovery_multiplier": 0.7
+    },
+    "indie_battletower021_s": {
+      "recovery_multiplier": 0.7
+    },
+    "indie_hard023": {
+      "base_recovery_per_second": 0
+    },
+    "indie_hard023_s": {
+      "base_recovery_per_second": 0
+    },
+    "indie_hard028": {
+      "capacity": 1000,
+      "base_recovery_per_second": 0,
+      "initial_value": 1000
+    },
+    "indie_hard028_s": {
+      "capacity": 1000,
+      "base_recovery_per_second": 0,
+      "initial_value": 1000,
+      "finisher_recovery": 0
+    },
+    "indie_hard032": {
+      "capacity": 400
+    },
+    "indie_hard032_s": {
+      "capacity": 400
+    }
+  },
   "skills": {
     "chr_0024_deepfin_normal_skill": {
       "cost": 100.0,

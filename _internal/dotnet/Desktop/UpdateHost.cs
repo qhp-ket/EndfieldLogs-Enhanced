@@ -20,6 +20,43 @@ internal sealed class UpdateHost(Process worker, UpdateSignals signals) : IDispo
         }
     }
 
+    internal static string? StartupNotice { get; private set; }
+
+    private static bool InstallScheduled(string root)
+    {
+        UpdateJob? job = null;
+        try
+        {
+            if (!File.Exists(Inside(root, Work + "/pending"))) return false;
+            // A running instance or recorder still holds its read lease. Keep the queue intact.
+            using (File.Open(Inside(root, Manifest), FileMode.Open, FileAccess.Read, FileShare.None)) { }
+            job = UpdateJob.Scheduled(root);
+            if (job == null) return false;
+            var current = job.Current(UpdateCoordinator.Version);
+            var plan = job.Reload();
+            Require(current.Digest == plan.Old.Digest, "当前版本与待安装更新不匹配");
+            // The native worker rechecks the installation and all staged files before Ready.
+            using var host = Start(job);
+            job.Unschedule();
+            host.Accept();
+            return true;
+        }
+        catch (Exception error)
+        {
+            StartupNotice = "未安装待更新版本：" + error.Message;
+            if (job != null)
+            {
+                try
+                {
+                    if (UpdateJob.Scheduled(root)?.Id == job.Id) job.Unschedule();
+                    job.Clean();
+                }
+                catch (Exception cleanup) { StartupNotice += "；" + cleanup.Message; }
+            }
+            return false;
+        }
+    }
+
     private static Process Launch(UpdateJob job, string mode, string? key = null)
     {
         using var parent = Process.GetCurrentProcess();
@@ -96,6 +133,7 @@ internal sealed class UpdateHost(Process worker, UpdateSignals signals) : IDispo
                 Require(recoverySignals.Ready.WaitOne(TimeSpan.FromSeconds(20)), "恢复程序未就绪，请退出后运行 Recover.exe");
                 return 0;
             }
+            if (args.Length == 0 && InstallScheduled(root)) return 0;
             // Each portable process (including a recorder) holds a read lease. Installation
             // requires exclusive access after the original process has actually exited.
             using var lease = File.Exists(Path.Combine(root, Manifest)) ? File.OpenRead(Path.Combine(root, Manifest)) : null;

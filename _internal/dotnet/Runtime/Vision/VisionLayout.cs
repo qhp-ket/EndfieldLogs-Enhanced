@@ -12,6 +12,7 @@ public sealed record HudSlotRegions(HudRegion Energy, HudRegion Hp, HudRegion Po
 }
 public sealed record VisionConfiguration(string Layout, IReadOnlyList<HudSlotRegions> Regions, BigInteger TargetWindow)
 {
+    public IReadOnlyList<VisionMember> ManualMembers { get; init; } = [];
     public static VisionConfiguration Normalize(EvidenceValue? source = null)
     {
         var value = TraceData.Obj(source); var mode = value.Get("layout") is EvidenceText text ? text.Value : "auto";
@@ -29,11 +30,31 @@ public sealed record VisionConfiguration(string Layout, IReadOnlyList<HudSlotReg
                 }
                 if (Rect("energy") is { } energy && Rect("hp") is { } hp && Rect("portrait") is { } portrait) clean.Add(new(energy, hp, portrait));
             }
-        return new(mode, clean.Count == 4 ? clean : [], BigInteger.Max(0, SettingsData.Integer(value.Get("target_hwnd"), allowBoolean: true) ?? 0));
+        var manual = new List<VisionMember>();
+        foreach (var item in TraceData.Rows(value.Get("manual_squad")).Take(4))
+        {
+            if (item.Get("slot") is not EvidenceInteger n || n.Value < 0 || n.Value > 3 ||
+                manual.Any(m => m.Slot == n.Value) || item.Get("character_key") is not EvidenceText key ||
+                UltimateRules.Find(key.Value) is not { } rule) continue;
+            int? potential = item.Get("potential") is EvidenceInteger rank && rank.Value >= 0 && rank.Value <= 5 ? (int)rank.Value : null;
+            manual.Add(new((int)n.Value, key.Value, rule.Name, Potential: potential));
+        }
+        return new(mode, clean.Count == 4 ? clean : [], BigInteger.Max(0, SettingsData.Integer(value.Get("target_hwnd"), allowBoolean: true) ?? 0)) { ManualMembers = manual };
     }
-    public EvidenceObject ToEvidence() => TraceData.Make(("layout", Layout), ("regions", new EvidenceArray(Regions.Select(row => row.ToEvidence()).ToArray())), ("target_hwnd", TargetWindow));
+    public EvidenceObject ToEvidence()
+    {
+        var value = TraceData.Make(("layout", Layout), ("regions", new EvidenceArray(Regions.Select(row => row.ToEvidence()).ToArray())), ("target_hwnd", TargetWindow));
+        if (ManualMembers.Count == 0) return value;
+        var fields = value.Fields.ToDictionary();
+        fields["manual_squad"] = new EvidenceArray(ManualMembers.Select(member => TraceData.Make(
+            ("slot", member.Slot), ("character_key", member.CharacterKey), ("potential", member.Potential))).ToArray());
+        return new(fields);
+    }
 }
-public sealed record VisionLayoutCandidate(string Name, string Identity, IReadOnlyList<HudSlotRegions> Regions);
+public sealed record VisionLayoutCandidate(string Name, string Identity, IReadOnlyList<HudSlotRegions> Regions)
+{
+    internal double ReferenceScale { get; init; }
+}
 public static class VisionLayout
 {
     public static IReadOnlyList<VisionLayoutCandidate> Presets()
@@ -69,7 +90,8 @@ public static class VisionLayout
                 HudRegion Fit(HudRegion rect) => new(rect.X * 2048 * scale / width, 1 + (rect.Y * 1152 - 1152) * scale / height,
                     rect.Width * 2048 * scale / width, rect.Height * 1152 * scale / height);
                 result.Add(new(preset.Name, preset.Name + ":" + PythonDecimalRounding.Round(scale, 6).ToString("F6", CultureInfo.InvariantCulture),
-                    preset.Regions.Select(row => new HudSlotRegions(Fit(row.Energy), Fit(row.Hp), Fit(row.Portrait))).ToArray()));
+                    preset.Regions.Select(row => new HudSlotRegions(Fit(row.Energy), Fit(row.Hp), Fit(row.Portrait))).ToArray())
+                    { ReferenceScale = scale * 1152 / 2160 });
             }
         }
         if (Math.Abs(width / (double)height - 2048.0 / 1152) > .01)

@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Vision;
 using System.Collections.ObjectModel;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
@@ -23,15 +24,32 @@ public sealed class OverlaySnapshotGate
     }
 }
 
+internal sealed class HudMessageGate
+{
+    private readonly Dictionary<string, OverlaySnapshotGate> topics = [];
+    internal bool Accept(EvidenceObject message, out string type)
+    {
+        type = (message.Get("type") as EvidenceText)?.Value ?? "";
+        if (HudStreams.Module(type) == HudModules.None || message.Get("snapshot") is not EvidenceObject data ||
+            data.Get(type is HudStreams.Combo or HudStreams.Ultimate ? "slots" : "rows") is not EvidenceArray) return false;
+        if (!topics.TryGetValue(type, out var topic)) topics.Add(type, topic = new());
+        return topic.Accept(message, type, type == HudStreams.Combo ? 2 : 1);
+    }
+}
+
 /// <summary>Owner-thread live/history presentation; a history report never overwrites the live mailbox.</summary>
 public sealed class OverlayFeed
 {
-    private readonly OverlaySnapshotGate damageGate = new(), comboGate = new();
+    private readonly OverlaySnapshotGate damageGate = new();
+    private readonly HudMessageGate hudGate = new();
+    private readonly Dictionary<string, EvidenceObject> hud = [];
     private readonly string stream = Guid.NewGuid().ToString();
     private long sequence;
     private EvidenceObject? live;
     public EvidenceObject? Damage { get; private set; }
-    public EvidenceObject? Combo { get; private set; }
+    public EvidenceObject? Combo => hud.GetValueOrDefault(HudStreams.Combo);
+    public IEnumerable<EvidenceObject> Hud => hud.Values;
+    public void Forget(string topic) => hud.Remove(topic);
     public bool Historical { get; private set; }
     public bool Recording { get; private set; }
     public event Action<string, EvidenceObject>? Changed;
@@ -49,9 +67,11 @@ public sealed class OverlayFeed
             if (!Historical) Present(live.Get("snapshot") as EvidenceObject, SettingsData.Empty(), live.Get("error"));
             return true;
         }
-        if (message.Get("snapshot") is EvidenceObject snapshot && snapshot.Get("slots") is EvidenceArray
-            && comboGate.Accept(message, "combo_snapshot", 2))
-        { Combo = (EvidenceObject)Capture(message); Changed?.Invoke("combo_snapshot", Combo); return true; }
+        if (hudGate.Accept(message, out var type))
+        {
+            var copy = (EvidenceObject)Capture(message);
+            hud[type] = copy; Changed?.Invoke(type, copy); return true;
+        }
         return false;
     }
     public void ShowHistory(EvidenceObject snapshot, string label)

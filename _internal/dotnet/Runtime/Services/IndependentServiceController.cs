@@ -26,6 +26,12 @@ public sealed class IndependentServiceController(IInputRecordingService input, V
     private long inputRevision;
     private string? session, trace, inputError;
     private bool recording;
+    public void Calibrate(CaptureController capture) { AssertOwner(); if (!closed) vision.Calibrate(capture.Calibration); }
+    public string ChargeDiagnostics => vision.ChargeDiagnostics;
+    public string? ActiveBattleId => vision.ActiveBattleId;
+    public event Action VisualChanged { add => vision.SnapshotAvailable += value; remove => vision.SnapshotAvailable -= value; }
+    public EvidenceObject? TakeCombo() { AssertOwner(); return closed ? null : vision.TakeSnapshot(); }
+    public EvidenceObject[] TakeHud() { AssertOwner(); return closed ? [] : vision.TakeHud(); }
     public bool InputBusy => input.Running || InputTransitioning;
     public async Task StopInputForUpdateAsync()
     {
@@ -57,7 +63,10 @@ public sealed class IndependentServiceController(IInputRecordingService input, V
     private void UpdateVision()
     {
         vision.SetGameExecutable(GameExecutable);
-        var active = preview || subscriptions.Contains("combo_snapshot"); var before = visionTask;
+        var demand = HudStreams.Requested(subscriptions) & HudModules.Vision;
+        if (preview) demand |= HudModules.Combo;
+        vision.SetModules(demand);
+        var active = demand != HudModules.None; var before = visionTask;
         visionTask = Task.Run(() => RunVisionAsync(before, active));
     }
     private async Task RunVisionAsync(Task before, bool active)
@@ -130,7 +139,7 @@ public sealed class IndependentServiceController(IInputRecordingService input, V
         catch (Exception error) { completions.Enqueue(new(-1, null, error)); }
     }
     public void CaptureStopped()
-    { AssertOwner(); if (closed) return; _ = SetRecording(false); session = null; vision.SetIdentity([]); }
+    { AssertOwner(); if (closed) return; _ = SetRecording(false); session = null; vision.SetIdentity([]); vision.Calibrate(HudCalibration.Empty); }
     public void ConfigureVision(EvidenceObject value)
     {
         AssertOwner(); if (closed) return;
@@ -157,7 +166,7 @@ public sealed class IndependentServiceController(IInputRecordingService input, V
         var failure = status.Get("status") is EvidenceText { Value: "error" } ? TraceData.Text(status.Get("error")) : null;
         if (!string.IsNullOrEmpty(failure) && failure != inputError) diagnostic?.Invoke("输入记录故障：" + failure);
         inputError = failure;
-        return new(status, input.Running, InputTransitioning, TraceData.Text(vision.State.Get("status")), closed ? null : vision.TakeSnapshot());
+        return new(status, input.Running, InputTransitioning, vision.Status, TakeCombo());
     }
     public VisionPreview? TakePreview() { AssertOwner(); return closed ? null : vision.TakePreview(); }
     public ValueTask DisposeAsync()

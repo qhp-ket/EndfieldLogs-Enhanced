@@ -98,9 +98,17 @@ public sealed partial class GameSessionBusiness
                     payload = Basic(); payload["owner_id"] = op.Optional("owner_id");
                     payload["entity_inst_id"] = data.Optional("entity_inst_id"); payload["scene_num_id"] = data.Optional("scene_num_id");
                     payload["source"] = data.Optional("source");
+                    // Preserve the existing session/trace projection, including protobuf defaults.
+                    // Only the HUD observer receives presence-qualified observations.
                     payload["hp"] = value.Value is null ? null : value.Real("hp");
                     payload["ultimatesp"] = value.Value is null ? null : value.Real("ultimatesp");
-                    payload["delta_value"] = data.PresentFloat("delta_value");
+                    var delta = data.PresentFloat("delta_value");
+                    payload["delta_value"] = delta;
+                    if (EntityCharge is { } observe)
+                    {
+                        var present = data.Has("value");
+                        observe(data.Optional("entity_inst_id"), timestampMs, present, present ? value.PresentFloat("ultimatesp") : null, delta);
+                    }
                     AddTemplates(payload, data);
                     break;
                 case "BattleOpModifyPoiseValue":

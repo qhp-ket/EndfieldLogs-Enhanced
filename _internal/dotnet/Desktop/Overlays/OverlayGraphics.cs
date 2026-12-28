@@ -31,9 +31,8 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
     private int width, height;
     private double dpi;
     internal bool Hardware { get; private set; }
-    internal int Frames { get; private set; }
 
-    // The pixel probe owns this WIC target through the renderer; all drawing commands use the product path.
+    // Takes ownership of an existing render target.
     internal OverlayGraphics(ID2D1RenderTarget bitmapTarget, OverlayGraphicsDevice resources, double scale) : this(0, resources)
     {
         target = bitmapTarget; var size = bitmapTarget.PixelSize; width = size.Width; height = size.Height; dpi = scale;
@@ -52,7 +51,7 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
                 target!.BeginDraw(); target.Transform = Matrix3x2.Identity;
                 target.Clear(new Color4(0, 0, 0, 0));
                 if (canvas is not null) canvas.DrawContents(this); else Draw(drawing!);
-                target.EndDraw().CheckError(); clipGeometry?.EndFrame(); images?.EndFrame(); Frames++; return;
+                target.EndDraw().CheckError(); clipGeometry?.EndFrame(); images?.EndFrame(); return;
             }
             catch (SharpGen.Runtime.SharpGenException error) when (error.ResultCode.Code == unchecked((int)0x8899000c) && attempt == 0)
             {
@@ -95,7 +94,7 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
         var color = solid.Color;
         return brushes[key] = target!.CreateSolidColorBrush(new(color.R / 255f, color.G / 255f, color.B / 255f, (float)(color.A / 255d * solid.Opacity)));
     }
-    private void Draw(Drawing drawing)
+    private void Draw(Drawing drawing, Wpf.Pen? edge = null)
     {
         switch (drawing)
         {
@@ -114,24 +113,24 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
                 }
                 // Opacity and a rectangular clip are independent, and both must be retained.
                 if (axis && group.Opacity != 1) target.PushLayer(new LayerParameters { ContentBounds = Rectangle(((RectangleGeometry)clip!).Rect), MaskTransform = Matrix3x2.Identity, Opacity = (float)group.Opacity }, null);
-                foreach (var child in group.Children) Draw(child);
+                foreach (var child in group.Children) Draw(child, edge);
                 if (axis && group.Opacity != 1) target.PopLayer();
                 if (axis) target.PopAxisAlignedClip();
                 else if (clip is not null || group.Opacity != 1) target.PopLayer();
                 mask?.Dispose(); target.Transform = previous;
                 break;
             case GeometryDrawing shape: DrawGeometry(shape.Brush, shape.Pen, shape.Geometry); break;
-            case GlyphRunDrawing text: Glyphs(text); break;
+            case GlyphRunDrawing text: Glyphs(text, edge); break;
             case ImageDrawing { ImageSource: BitmapSource image } picture: DrawImage(image, picture.Rect); break;
             default: throw new NotSupportedException("不支持的悬浮窗绘制项：" + drawing.GetType().Name);
         }
     }
     internal override void DrawDrawing(Drawing drawing) => Draw(drawing);
-    internal override void DrawText(FormattedText text, Drawing drawing, System.Windows.Point origin)
+    internal override void DrawText(FormattedText text, Drawing drawing, System.Windows.Point origin, Wpf.Pen? edge)
     {
         var previous = target!.Transform;
         target.Transform = Matrix3x2.CreateTranslation((float)origin.X, (float)origin.Y) * previous;
-        Draw(drawing);
+        Draw(drawing, edge);
         target.Transform = previous;
     }
     internal override void DrawRectangle(Wpf.Brush? brush, Wpf.Pen? pen, Rect rect)
@@ -217,7 +216,7 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
     }
     private ID2D1PathGeometry Geometry(Wpf.Geometry geometry)
         => OverlayClipGeometry.Create(factory, geometry, dpi);
-    private void Glyphs(GlyphRunDrawing drawing)
+    private void Glyphs(GlyphRunDrawing drawing, Wpf.Pen? edge)
     {
         var run = drawing.GlyphRun;
         if (!fonts.TryGetValue(run.GlyphTypeface, out var face))
@@ -237,7 +236,9 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
         if (face is null)
         {
             // Private WPF font families can be outside the system collection; preserve their exact outlines.
-            using var outline = Geometry(run.BuildGeometry()); target!.FillGeometry(outline, Brush(drawing.ForegroundBrush)); return;
+            using var outline = Geometry(run.BuildGeometry());
+            if (edge != null) target!.DrawGeometry(outline, Brush(edge.Brush), (float)edge.Thickness);
+            target!.FillGeometry(outline, Brush(drawing.ForegroundBrush)); return;
         }
         if (!glyphs.TryGetValue(run, out var native))
         {
@@ -250,7 +251,18 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
             };
             glyphs.Add(run, native);
         }
-        OverlayGlyphDrawing.Draw(target!, Point(run.BaselineOrigin), native, Brush(drawing.ForegroundBrush));
+        var origin = Point(run.BaselineOrigin);
+        if (edge != null)
+        {
+            // Reuse exactly the same cached glyph run. No second shaping, geometry or bitmap.
+            var radius = (float)(edge.Thickness * .5);
+            var shade = Brush(edge.Brush);
+            OverlayGlyphDrawing.Draw(target!, origin - new Vector2(radius, 0), native, shade);
+            OverlayGlyphDrawing.Draw(target!, origin + new Vector2(radius, 0), native, shade);
+            OverlayGlyphDrawing.Draw(target!, origin - new Vector2(0, radius), native, shade);
+            OverlayGlyphDrawing.Draw(target!, origin + new Vector2(0, radius), native, shade);
+        }
+        OverlayGlyphDrawing.Draw(target!, origin, native, Brush(drawing.ForegroundBrush));
     }
     private void ReleaseTarget()
     {

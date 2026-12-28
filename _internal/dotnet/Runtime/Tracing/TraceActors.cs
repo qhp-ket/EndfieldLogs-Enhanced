@@ -152,11 +152,13 @@ public sealed partial class TraceBridge
         if (src is not null && character is not null && names.TryAdd(src.Value, character))
             WriteActorMapping(ts, src.Value, character, "skill_attach", skill, e);
     }
+    internal Action<BigInteger, string>? SkillStarted { private get; set; }
     private void Cast(EvidenceObject e, long ts, bool start)
     {
         if (Id(e.Get("skill_inst_id")) is not { } id) return;
         var ownerId = Int(e.Get("owner_id")); var owner = Name(ownerId);
         var skill = skills.GetValueOrDefault(id) ?? ResolveSkill(EvidenceNull.Value, new EvidenceInteger(id));
+        if (start && ownerId is { } caster && skill != null) SkillStarted?.Invoke(caster, skill);
         if (start && Id(e.Get("owner_id")) is { } oid && (Character(skill) ?? Character(owner)) is { } character && names.TryAdd(oid, character)) owner = character;
         if (eventOutput is not null)
         {

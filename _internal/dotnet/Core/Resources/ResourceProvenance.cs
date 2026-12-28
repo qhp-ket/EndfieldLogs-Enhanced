@@ -39,9 +39,12 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         internal readonly string Element = element;
         internal readonly List<string> Owners = []; // one identity per generation, including unknown slots
         internal readonly string Uid = Text(first, "uid");
-        internal readonly double End = Number(first, "end_ts_ms");
+        internal readonly double End = ObservedEnd(first);
         internal readonly double EndLine = Number(first, "end_line_no");
         internal double Expires;
+        // A same-element burst may have no separate attachment row. It is only
+        // usable when the combo's exact counter confirms a missing layer.
+        internal (double Time, string Actor)? UnpairedPulse;
         internal bool Available(double time) => time <= (End > 0 ? End : Expires);
         internal Origin? Consume(int count)
         {
@@ -50,15 +53,22 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         }
     }
 
-    private Stack? physical, spell, released;
+    private Stack? physical, releasedGuard, spell, released;
     private readonly Dictionary<string, (string Key, string Actor, Origin Origin, double End)> instances = [];
     private readonly Dictionary<int, Origin> effects = [];
     private readonly List<Origin> thunder = [];
     internal (double Time, Origin Layers)? PulseConsumption { get; private set; }
-    internal (double End, int Rank, Origin Source)? Conduction { get; private set; }
-    private (double End, Origin Source)? freeze;
-    private string frozenUid = "";
-    private (double Time, string Uid, Origin Source)? broken;
+    internal StatusConsumption Status { get; } = new();
+    internal (double End, int Rank, Origin Source)? Conduction => Status.Conduction;
+    // A buff_end can precede a new generation and the consuming action
+    // in one packet. Never charge the replacement to the previous consumer.
+    internal void DetachGuard(double line)
+    {
+        if (physical?.EndLine != line) return;
+        releasedGuard = physical;
+        physical = null;
+    }
+
     internal Origin? Detach(double line)
     {
         if (spell is not { } current || current.EndLine != line) return null;
@@ -81,40 +91,56 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
     internal Origin? Attached(string element, double time) =>
         AtConsumption(time) is { } active && active.Element == element && active.Available(time) ? new([.. active.Owners]) : null;
 
+    internal void ClearEndedSpell(double time)
+    {
+        if (AtConsumption(time)?.End == time) ClearSpell(time);
+    }
+
     internal Origin? TakeNatural(double time)
     {
-        if (spell is not { Element: "natural" } active || !active.Available(time) || active.Owners.Count == 0) return null;
+        if (AtConsumption(time) is not { Element: "natural" } active || !active.Available(time) || active.Owners.Count == 0) return null;
         var owner = active.Owners[0];
         active.Owners.RemoveAt(0);
-        if (active.Owners.Count == 0) spell = null;
+        if (active.Owners.Count == 0) ClearSpell(time);
         return new([owner]);
     }
-    private double thunderExpires, thunderEnd, detonation;
+    private double thunderExpires, thunderEnd;
+    private (double Time, int Count, Origin Source)? detonation;
     private (double Time, string Actor, string School, string Element, Origin Origin)? reaction;
+    private CorrosionConversion? corrosion;
     private Origin? freezeResource;
     private (double Time, string Actor, double Until, double Cap, int Count)? ordinary;
     private (double Time, string Actor, Stack Stack)? frozen;
 
     internal Origin? Effect(int line) => effects.GetValueOrDefault(line);
+    private Stack? GuardAt(double time) => releasedGuard?.End == time ? releasedGuard : physical;
     internal Origin? ExpiringGuard(double time, int count) =>
-        physical is { End: > 0 } stack && stack.End == time ? stack.Consume(count) : null;
+        GuardAt(time) is { End: > 0 } stack && stack.End == time ? stack.Consume(count) : null;
 
-    internal void Observe(EvidenceObject row)
+    internal void Observe(EvidenceObject row, ConductionInputs? conversion = null)
     {
         var key = Text(row, "event_key");
         var time = Number(row, "ts_ms");
         var actor = Text(row, "source_character_key");
         var uid = Text(row, "uid");
         var bb = row.Get("bb_values") as EvidenceObject;
-        var end = Number(row, "end_ts_ms");
+        var end = ObservedEnd(row);
+        if (key is CorrosionConversion.Wrapper or CorrosionConversion.Alias or CorrosionConversion.Physical or CorrosionConversion.Spell)
+        {
+            if (actor == CorrosionConversion.Actor) corrosion?.Observe(row, effects);
+            return;
+        }
         if (Attachment(key) is { } element)
         {
-            if (element != "physical") { frozen = null; reaction = null; }
+            // A forced freeze has already consumed its batch. Its damage can
+            // follow a replacement attachment within the same millisecond.
+            if (element != "physical") reaction = null;
             ref var stack = ref (element == "physical" ? ref physical : ref spell);
             // A real UID opens a group. Additional layers usually carry the sentinel UID.
             if (stack is null || !stack.Available(time) || element != stack.Element || uid != "" && uid != stack.Uid)
                 stack = new(element, row);
             else if (uid != "" && uid == stack.Uid) return;
+            if (stack.UnpairedPulse == (time, actor)) stack.UnpairedPulse = null;
             stack.Expires = time + 20_000;
             if (stack.Owners.Count < 4) stack.Owners.Add(actor);
             return;
@@ -128,13 +154,27 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
             return;
         }
 
+        if (key == QingtingConduction.PulseBurst && AtConsumption(time) is { Element: "pulse" } pulse && pulse.Available(time))
+        {
+            pulse.UnpairedPulse = pulse.UnpairedPulse == null ? (time, actor) : (-1, "");
+            return;
+        }
         var count = Layers(Number(bb, "count"));
         Origin? origin = null;
         if (key is Crush or Fracture)
         {
-            if (physical?.Available(time) == true && (physical.End == 0 || physical.End == time)) origin = physical.Consume(count);
-            physical = null;
-            if (key == Crush && thunderEnd == time) detonation = time;
+            if (GuardAt(time) is { } guard && guard.Available(time) && (guard.End == 0 || guard.End == time))
+            {
+                origin = guard.Consume(count);
+                if (guard == releasedGuard) releasedGuard = null;
+                else physical = null;
+            }
+            if (key == Crush && thunderEnd > 0 && thunderEnd == time && thunder.Count > 0)
+            {
+                detonation = (time, thunder.Count, Origin.Pool(thunder, thunder.Count));
+                thunder.Clear();
+                thunderEnd = 0;
+            }
         }
         else if (key is Frozen or FrozenMarker)
         {
@@ -142,34 +182,38 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
             // into the status that is removed by a subsequent physical break.
             if (reaction is { School: "cryst" } cold && cold.Time == time && end > time)
             {
-                freeze = freezeResource == null ? null : (end, freezeResource);
-                if (key == Frozen) frozenUid = uid;
+                Status.Freeze(end, freezeResource, key == Frozen ? uid : null);
             }
         }
-        else if (key == Shatter && freeze is { } ice && ice.End == time)
-        {
-            origin = ice.Source;
-            broken = (time, frozenUid, origin);
-            freeze = null;
-        }
+        else if (key == Shatter) origin = Status.Shatter(time);
         else if (Reaction(key) is { } school)
         {
             string? reactionElement = null;
-            if (AtConsumption(time) is { } active && active.End == time && (active.Element != school || key == Conduct || actor == "chr_0017_yvonne" && school == "cryst"))
+            var directRank = school == "pulse" && DirectConduction(row, actor, count, bb);
+            var yvonne = school == "cryst" && actor == "chr_0017_yvonne";
+            if (!directRank && AtConsumption(time) is { } active && active.End == time &&
+                ConsumesAttachment(key, actor, school, active.Element))
             {
                 var consumed = Layers(Number(bb, "consumed_layer"));
                 if (school == "natural" && ordinary is { } raw && raw.Time == time && raw.Actor == actor)
                     consumed = raw.Count;
-                if (school == "cryst" && actor == "chr_0017_yvonne") frozen = (time, actor, active);
+                if (key == ForcedFreeze && consumed == 0 && (yvonne || actor == "chr_0024_deepfin")) consumed = count;
+                if (yvonne) frozen = (time, actor, active);
                 reactionElement = active.Element;
                 var forced = key == Conduct && actor == Minghe && active.Element == "pulse";
                 if (forced) consumed = count == 4 && active.Owners.Count == 4 ? 4 : count - 1;
+                if (conversion is { } observed && active.Element == "pulse")
+                {
+                    consumed = observed.Layers;
+                    if (consumed == active.Owners.Count + 1 && active.UnpairedPulse is { Time: >= 0 } burst)
+                        active.Owners.Add(burst.Actor);
+                }
                 origin = active.Consume(forced || consumed > 0 ? consumed : active.Owners.Count);
 
                 ClearSpell(time);
                 reaction = origin is null ? null : (time, actor, school, active.Element, origin);
             }
-            else if (reaction is { } prior && prior.Time == time && prior.Actor == actor && prior.School == school)
+            else if (!directRank && reaction is { } prior && prior.Time == time && prior.Actor == actor && prior.School == school)
             {
                 origin = prior.Origin;
                 reactionElement = prior.Element;
@@ -181,13 +225,20 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                     origin = origin with { Until = basis.Until, Cap = basis.Cap };
                 else if (actor == "chr_0032_lizhiyan" && StatusEffect(key, "physical")) return;
             }
+            if (key is "buff_common_natural_cryst_triggered" or "buff_common_natural_fire_triggered" or
+                "buff_common_natural_pulse_triggered" or "buff_common_natural_natural_corrupt_do")
+                (corrosion ??= new()).Register(end, actor, origin, weights);
+            if (key is "buff_common_fire_cryst_triggered" or "buff_common_fire_natural_triggered" or "buff_common_fire_pulse_triggered")
+            {
+                var burning = weights.Convert(origin, actor, false);
+                Status.Burning = burning != null && end > time ? (end, burning) : null;
+            }
             if (school == "cryst")
             {
-                frozenUid = "";
-                var converted = key == "buff_common_cryst_cryst_frozen_triggered_do" ||
-                    actor == "chr_0017_yvonne" && reactionElement == "cryst";
+                var converted = key == ForcedFreeze || yvonne && (reactionElement == "cryst" ||
+                    Text(row, "source_skill_key") == "chr_0017_yvonne_normal_skill_projhit");
                 freezeResource = weights.Convert(origin, actor, converted);
-                freeze = end > time && freezeResource != null ? (end, freezeResource) : null;
+                Status.Freeze(end, freezeResource, "");
             }
             if (key is Conduct or "buff_common_pulse_cryst_triggered" or "buff_common_pulse_fire_triggered"
                 or "buff_common_pulse_natural_triggered" && count is >= 1 and <= 4)
@@ -199,7 +250,16 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                 var resource = forced
                     ? new Origin([actor, .. converted?.Owners ?? Enumerable.Repeat("", count - 1)])
                     : converted ?? new Origin([""]);
-                Conduction = (end, count, resource);
+                // Direct application (Pelica / Liino) leaves same-tick attachments
+                // available to their actual consumer.
+                if (directRank) resource = new([actor]);
+                if (conversion is { Upgraded: true } combo && origin != null && converted != null)
+                {
+                    var previous = Conduction is { } priorStatus && priorStatus.End == time ? priorStatus.Source : null;
+                    resource = combo.WithPrevious(converted, previous);
+                    origin = combo.WithPrevious(origin, previous);
+                }
+                Status.Conduction = (end, count, resource);
                 if (actor == Minghe)
                 {
                     if (time > thunderExpires || thunderEnd > 0 && time > thunderEnd) thunder.Clear();
@@ -230,8 +290,8 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         var key = Text(hit, "skill_key");
         var actor = Text(hit, "character_key");
         var time = Number(hit, "ts_ms");
-        if (key == Frozen && broken is { } shatter && shatter.Time == time && shatter.Uid.Length > 0 &&
-            shatter.Uid == Text(hit, "event_inst_id")) return shatter.Source;
+        if (key == CorrosionConversion.Skill && actor == CorrosionConversion.Actor) corrosion?.Confirm(hit, effects);
+        if (Status.Direct(hit, actor, key, time) is { } spentStatus) return spentStatus;
         if (key is Crush or Fracture or Shatter || Reaction(key) != null)
         {
             if (instances.TryGetValue(Text(hit, "event_inst_id"), out var instance)
@@ -243,12 +303,10 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         {
             var dyn = hit.Get("dynamic_bb_values") as EvidenceObject;
             var ratio = Number(dyn, "8") / Number(dyn, "7");
-            var valid = detonation > 0 && time >= detonation && time - detonation <= 1000
-                && thunder.Count > 0 && Math.Abs(ratio - thunder.Count) < .001;
-            Origin? origin = valid ? Origin.Pool(thunder, thunder.Count) : null;
-            thunder.Clear();
-            detonation = 0;
-            return origin;
+            var spent = detonation;
+            detonation = null;
+            return spent is { } batch && time - batch.Time is >= 0 and <= 1000
+                && Math.Abs(ratio - batch.Count) < .001 ? batch.Source : null;
         }
         var stack = AtConsumption(time);
         if (frozen is { } saved && saved.Time == time && saved.Actor == actor) stack = saved.Stack;

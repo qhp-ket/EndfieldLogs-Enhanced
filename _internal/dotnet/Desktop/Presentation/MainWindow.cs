@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Vision;
 using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.IO;
@@ -40,7 +41,9 @@ internal sealed partial class MainWindow : Window
     private UpdateHost? updateHost;
     private bool preparingUpdate;
     private readonly HashSet<Task> pendingTasks = [];
-    private bool wasRunning, closing, cleaned, remoteCombo, rotatingRecording;
+    private bool wasRunning, closing, cleaned, rotatingRecording;
+    private HudModules remoteHud;
+    private int visualQueued;
     private readonly List<BattleAnalysisWindow> analysisWindows = [];
     internal HistoryController History => history;
     internal BattleSummaryView Summary => summary;
@@ -57,6 +60,8 @@ internal sealed partial class MainWindow : Window
         capture = captureFactory?.Invoke(settings) ?? new(resources, settings);
         independent = independentFactory?.Invoke(settings, capture.SetStreams, QueueNotice) ?? ServiceComposition.Independent(settings, capture.SetStreams, QueueNotice);
         overlays = new(settings, QueueNotice);
+        overlays.ReturnLiveRequested += ReturnLive;
+        independent.VisualChanged += ScheduleVisual;
         overlays.RequirementsChanged += _ => { UpdateRequirements(); SyncAxisOverlay(); };
         resourceWeights = ActiveResourceWeights();
         var analyzer = CreateHistoryAnalyzer();
@@ -94,6 +99,7 @@ internal sealed partial class MainWindow : Window
                 try { update.Confirm(this); }
                 catch (Exception error) { Log("更新启动失败", error); Close(); return; }
             }
+            if (UpdateHost.StartupNotice is { } notice) Notify(notice);
             Track(history.RefreshAsync());
             overlays.Sync();
             if (settings.Current.OverlayMigrationCount > 0) Notify($"已迁移悬浮窗配置，移除 {settings.Current.OverlayMigrationCount} 个旧格式条目，可按需导入自定义皮肤。");
@@ -118,14 +124,14 @@ internal sealed partial class MainWindow : Window
         try
         {
             host = await Task.Run(() => UpdateHost.Start(job));
-            if (closing) return;
+            if (closing) throw new OperationCanceledException();
             if (capture.Running)
             {
                 await capture.StopAsync();
                 if (capture.Poll().Error is { Length: > 0 } failure) throw new IOException(failure);
             }
             await independent.StopInputForUpdateAsync();
-            if (closing) return;
+            if (closing) throw new OperationCanceledException();
             updateHost = host;
             host = null;
             Close();
@@ -162,7 +168,31 @@ internal sealed partial class MainWindow : Window
         }
         finally { rotatingRecording = false; }
     }
-    private void UpdateRequirements() => independent.SetRequirements(overlays.Requirements.Concat(["analysis_summary"]).Concat(remoteCombo ? ["combo_snapshot"] : Array.Empty<string>()));
+    private void UpdateRequirements()
+    {
+        overlays.KeepRemote(remoteHud);
+        independent.SetRequirements(overlays.Requirements.Concat(["analysis_summary"]).Concat(HudStreams.Names(remoteHud)));
+        capture.RequestHud(HudStreams.Requested(overlays.Requirements) | remoteHud |
+            (visionSettings is null ? HudModules.None : HudModules.Ultimate));
+    }
+
+    // At most one queued UI operation. Read the latest state when the dispatcher is ready.
+    private void ScheduleVisual()
+    {
+        if (Dispatcher.HasShutdownStarted || Interlocked.Exchange(ref visualQueued, 1) != 0) return;
+        _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() =>
+        {
+            Interlocked.Exchange(ref visualQueued, 0);
+            if (closing || preparingUpdate) return;
+            try { PresentVisual(independent.TakeCombo()); }
+            catch (Exception error) { Log("视觉浮窗刷新失败 " + error.Message); }
+        }));
+    }
+    private void PresentVisual(EvidenceObject? combo)
+    {
+        if (combo is not null) { overlays.Receive(combo); capture.PublishHud(combo); }
+        foreach (var message in independent.TakeHud()) { overlays.Receive(message); capture.PublishHud(message); }
+    }
     internal void ReturnLive()
     { historyPage.AxisOverlay = false; history.ReturnLive(); summary.SetSnapshot(liveSnapshot); overlays.ReturnLive(); historyPage.UpdateState(); SyncAxisOverlay(); }
     private ResourceWeights? ActiveResourceWeights() =>
@@ -187,6 +217,7 @@ internal sealed partial class MainWindow : Window
         Ui.ApplyAppearance(this, settings.Current.ThemeMode, settings.Current.FontPercent);
         foreach (var window in analysisWindows) window.ApplyAppearance();
         if (axisWindow != null) Ui.ApplyAppearance(axisWindow, settings.Current.ThemeMode, settings.Current.FontPercent);
+        if (visionSettings != null) Ui.ApplyAppearance(visionSettings, settings.Current.ThemeMode, settings.Current.FontPercent);
         shell?.Configure(settings.Current.ToggleGuiHotkey, settings.Current.ToggleOverlaysHotkey, settings.Current.ToggleRecordingHotkey);
         independent.RefreshGameExecutable();
         independent.ApplyInputPreference();
@@ -198,7 +229,13 @@ internal sealed partial class MainWindow : Window
         {
             while (messages.TryDequeue(out var message)) Notify(message);
             var state = capture.Poll();
-            if (remoteCombo != state.ComboRequested) { remoteCombo = state.ComboRequested; UpdateRequirements(); }
+            var requested = state.Running ? capture.RemoteHud : HudModules.None;
+            if (remoteHud != requested)
+            {
+                remoteHud = requested; UpdateRequirements();
+                // A local overlay may already have a stable reading when a remote client first subscribes.
+                foreach (var cached in overlays.Feed.Hud) capture.PublishHud(cached);
+            }
             foreach (var line in state.Diagnostics) Log(line);
             if (state.Error is { Length: > 0 } error && error != lastError) Notify("抓包故障：" + error);
             lastError = state.Error;
@@ -211,7 +248,7 @@ internal sealed partial class MainWindow : Window
                 : state.Status is { } status ? $"抓包：{status.Flow.State}  ·  已收 {status.PacketsSeen:N0} 包  ·  丢弃 {status.QueueDrops:N0}" : "正在启动抓包…";
             Home.UpdateCapture(state);
             if (state.Running)
-            { independent.SetSession(state.Status?.Flow.SessionId); independent.SetMembers(state.Members); _ = independent.SetRecording(state.Recording, state.TracePath); }
+            { independent.SetSession(state.Status?.Flow.SessionId); independent.SetMembers(state.Members); independent.Calibrate(capture); _ = independent.SetRecording(state.Recording, state.TracePath); }
             else if (wasRunning)
             {
                 independent.CaptureStopped(); Track(history.RefreshAsync());
@@ -222,17 +259,19 @@ internal sealed partial class MainWindow : Window
             { liveSnapshot = frame.Snapshot; overlays.Receive(frame.ToEvidence()); if (history.DisplayedKey is null) summary.SetSnapshot(liveSnapshot); }
             var services = independent.Poll();
             visionSettings?.Refresh();
-            if (services.ComboSnapshot is { } combo) { overlays.Receive(combo); capture.PublishCombo(combo); }
+            PresentVisual(services.ComboSnapshot);
+            foreach (var message in capture.TakeTimers(independent.ActiveBattleId)) { overlays.Receive(message); capture.PublishHud(message); }
             inputButton.Content = independent.InputEnabled ? "禁用输入记录" : "启用输入记录";
             Home.UpdateInput(services.InputStatus);
             if (independent.InputEnabled && !services.InputRunning && services.InputStatus.Get("status") is not EvidenceText { Value: "error" }) Home.InputStatus.Text = "已启用 · 等待开始记录伤害日志";
             Home.VisionStatus.Text = services.VisualStatus;
             var inputState = services.InputStatus.Get("status") is EvidenceText inputStatus ? inputStatus.Value : "未知";
-            var serviceState = $"抓包 {(state.Running ? state.Status?.Flow.State.ToString() ?? "正在启动" : "已停止")}；记录 {(state.Recording ? "记录中" : "未记录")}；输入 {inputState}；连携识别 {services.VisualStatus}";
+            var serviceState = $"抓包 {(state.Running ? state.Status?.Flow.State.ToString() ?? "正在启动" : "已停止")}；记录 {(state.Recording ? "记录中" : "未记录")}；输入 {inputState}；图像识别 {services.VisualStatus}";
             if (serviceState != lastServiceState) { Log(serviceState); lastServiceState = serviceState; }
-            foreach (var update in history.Drain())
+            var notifications = history.Drain();
+            foreach (var update in notifications)
             {
-                historyPage.RefreshRows(); foreach (var errorText in update.Errors) Notify(errorText);
+                foreach (var errorText in update.Errors) Notify(errorText);
                 if (update.Kind == "analysis" && history.ReadSummarySnapshot() is { } snapshot)
                 { historyPage.AxisOverlay = false; SyncAxisOverlay(); summary.SetSnapshot(snapshot, historical: true); overlays.ShowHistory(snapshot, history.Record?.Label ?? "已加载"); }
                 if (update.OpenDetails && history.ReadOnlySnapshot() is { } report)
@@ -240,7 +279,8 @@ internal sealed partial class MainWindow : Window
                     ShowAnalysis(report, history.Record);
                 }
             }
-            historyPage.UpdateState();
+            if (notifications.Count > 0) historyPage.RefreshRows();
+            else historyPage.RefreshActivity();
             updates.ResumeWhenIdle();
         }
         catch (Exception error) { if (error.Message != lastError) { notice.Text = error.Message; Log("界面状态更新失败", error); } lastError = error.Message; }
@@ -249,7 +289,8 @@ internal sealed partial class MainWindow : Window
     {
         if (cleaned) return;
         args.Cancel = true; if (closing) return; closing = true; timer.Stop(); IsEnabled = false;
-        shell?.Dispose(); updates.Dispose();
+        shell?.Dispose(); var updateCleanup = updates.ShutdownAsync();
+        independent.VisualChanged -= ScheduleVisual;
         visionSettings?.Close();
         axisWindow?.Close();
         foreach (var window in analysisWindows.ToArray()) window.Close();
@@ -257,7 +298,7 @@ internal sealed partial class MainWindow : Window
         {
             history.Dispose();
             overlays.Dispose();
-            await Task.WhenAll(independent.DisposeAsync().AsTask(), capture.DisposeAsync().AsTask());
+            await Task.WhenAll(updateCleanup, independent.DisposeAsync().AsTask(), capture.DisposeAsync().AsTask());
             if (updateHost != null)
             {
                 foreach (var task in pendingTasks.ToArray())

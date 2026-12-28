@@ -64,6 +64,9 @@ internal static partial class ResourceAttributionSpecs
         check(Math.Abs(boosted.Totals[chen] - 18750) < 1e-6, "Only the extra coefficient of Rossi's second combo transfers");
         check(Math.Abs(ResourceAllocation.Apply(Ordinary(rossi), [Buff(pulse,chen,1,"1")], weights:new(AttackerPercent:0))
             .Totals[chen] - 37500) < 1e-6, "Zero percent still preserves the base skill coefficient");
+        ColdHits(check);
+        CorrosionHits(check);
+        StatusFinisherHits(check);
         var slash = Hit("chr_0026_lastrite_combo_skill", "chr_0026_lastrite",
             """ "calc_bb_values":{"23":{"final_combo_atkscale":8.8}},"dynamic_bb_values":{"24":3}, """);
         var ice = Enumerable.Range(1, 3).Select(i => Buff("buff_common_energy_shard_attached_cryst", chen, i, i==1 ? "9" : "")).ToArray();

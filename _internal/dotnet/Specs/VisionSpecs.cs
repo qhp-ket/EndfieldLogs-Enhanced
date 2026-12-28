@@ -146,6 +146,50 @@ internal static class VisionSpecs
             capture.Offer(456, 5, () => Interlocked.Increment(ref released)); Until(() => service.State.Get("frame_valid") is EvidenceBoolean { Value: true });
             snapshot = service.TakeSnapshot()!;
             check(Slots((EvidenceObject)snapshot.Get("snapshot")).All(row => row.Get("character_key") is EvidenceNull), "Changing the target window clears stale character identity and requires fresh geometry confirmation");
+            service.Configure(EvidenceJson.Parse("""
+                {"layout":"auto","target_hwnd":456,"manual_squad":[{"slot":1,"character_key":"chr_0016_laevat","potential":4}]}
+                """));
+            service.SetModules(HudModules.Vision);
+            using ManualResetEventSlim changed = new();
+            service.SnapshotAvailable += changed.Set;
+            try
+            {
+                capture.Offer(456, 6, () => Interlocked.Increment(ref released));
+                Until(() => changed.IsSet && service.State.Get("capture_to_publish_ms") is EvidenceReal);
+                var extra = service.TakeHud();
+                check(extra.Length == 2 && created.Count == 1 && Volatile.Read(ref released) == 9 &&
+                    service.TakeSnapshot() != null && service.TakeHud().Length == 0,
+                    "A single acquired frame drives all three readers with one backend and a coalesced notification");
+                var charge = extra.Single(row => row.Get("type") is EvidenceText { Value: HudStreams.Ultimate });
+                var resource = extra.Single(row => row.Get("type") is EvidenceText { Value: HudStreams.Resources });
+                check(Slots((EvidenceObject)charge.Get("snapshot"))[1].Get("maximum") is EvidenceReal { Value: 255 } &&
+                    ((EvidenceObject)resource.Get("snapshot")).Get("rows") is EvidenceArray { Items.Count: 2 },
+                    "Manual identity selects only this operator's counter and duration, even offline");
+                service.SetIdentity([new(0, "chr_0004_pelica", "佩丽卡", Potential: 2)]);
+                service.SetModules(HudModules.Resources);
+                changed.Reset();
+                capture.Offer(456, 7, () => Interlocked.Increment(ref released));
+                Until(() => Volatile.Read(ref released) == 10 && service.State.Get("capture_to_publish_ms") is EvidenceReal);
+                var only = service.TakeHud();
+                check(service.TakeSnapshot() is null && only.Length == 1 &&
+                    only.Single().Get("type") is EvidenceText { Value: HudStreams.Resources } &&
+                    ((EvidenceObject)only.Single().Get("snapshot")).Get("rows") is EvidenceArray { Items.Count: 0 },
+                    "A captured squad replaces manual identity and an unsupported operator runs no dedicated counters");
+            }
+            finally { service.SnapshotAvailable -= changed.Set; }
+            service.Calibrate(HudCalibration.Empty with { Paused = true });
+            var beforePause = service.State;
+            capture.Offer(456, 8, () => Interlocked.Increment(ref released));
+            Thread.Sleep(1120); // Longer than stale-frame invalidation, with a menu frame pending.
+            check(EvidenceJson.PythonEquals(beforePause, service.State) && service.TakeHud().Length == 0,
+                "The paused worker neither reads the menu nor expires the previous result");
+            service.Calibrate(HudCalibration.Empty);
+            Until(() => Volatile.Read(ref released) == 11);
+            check(EvidenceJson.PythonEquals(beforePause, service.State), "A queued menu frame is discarded on resume");
+            capture.Offer(456, 9, () => Interlocked.Increment(ref released));
+            Until(() => Volatile.Read(ref released) == 12 && !EvidenceJson.PythonEquals(beforePause, service.State));
+            check(service.Running, "A fresh post-resume frame is read without reopening the capture");
+            service.SetModules(HudModules.Combo);
             service.SetEnabledAsync(false).GetAwaiter().GetResult();
             check(capture.Disposed && !service.Running && Status(service.State) == "已停止", "Disabling visual demand waits for native backend release without involving capture or input services");
             check(resources.Disposals == 0, "Stopping capture releases the backend but preserves the shared target resource for restart");

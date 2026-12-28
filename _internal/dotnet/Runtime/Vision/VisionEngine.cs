@@ -15,8 +15,11 @@ public sealed class VisionEngine(VisionConfiguration? configuration = null)
     private EvidenceObject diagnostics = TraceData.Make();
     private sealed record Scored(VisionLayoutCandidate Candidate, VisionObservation[] Observations, int Readable, double Score);
     public EvidenceObject Analyze(VisionPixels pixels, PixelArea client, double now, long frameId)
+        => AnalyzeArea(pixels, VisionLayout.GameArea(pixels, client), now, frameId);
+
+    internal EvidenceObject AnalyzeArea(VisionPixels pixels, PixelArea area, double now, long frameId)
     {
-        var area = VisionLayout.GameArea(pixels, client); var currentGeometry = (pixels.Width, pixels.Height, area);
+        var currentGeometry = (pixels.Width, pixels.Height, area);
         var available = VisionLayout.Fitted(area).ToList(); if (config.Regions.Count > 0) available.Add(new("custom", "custom", config.Regions));
         var candidates = config.Layout == "auto" ? available : available.Where(row => row.Name == config.Layout).ToList();
         List<Scored> scored = [];
@@ -24,6 +27,7 @@ public sealed class VisionEngine(VisionConfiguration? configuration = null)
         {
             if (candidate.Regions.Count != 4) continue;
             var observations = candidate.Regions.Select(row => VisionPixelObserver.Observe(pixels.Crop(area, row.Energy), pixels.Crop(area, row.Hp), pixels.Crop(area, row.Portrait))).ToArray();
+            ComboRail.Refine(pixels, area, candidate, observations);
             var readable = observations.Count(o => o.Readable); double score = 0; foreach (var observation in observations) score += observation.Confidence; score += readable;
             scored.Add(new(candidate, observations, readable, score));
         }
@@ -57,7 +61,7 @@ public sealed class VisionEngine(VisionConfiguration? configuration = null)
     public EvidenceObject Invalid(double now, string reason, bool resetLayout = true)
     {
         if (resetLayout) { pending = null; confirmations = 0; }
-        foreach (var tracker in trackers) tracker.Invalid(now);
+        foreach (var tracker in trackers) tracker.PanelMissing(now);
         return TraceData.Make(("frame_valid", false), ("status", reason), ("layout", layout),
             ("slots", new EvidenceArray(trackers.Select((tracker, index) => Slot(index, tracker.Payload(now))).ToArray())), ("diagnostics", diagnostics));
     }

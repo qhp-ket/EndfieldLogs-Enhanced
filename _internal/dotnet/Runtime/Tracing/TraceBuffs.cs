@@ -5,8 +5,12 @@ using static EndfieldLogs.Runtime.Tracing.TraceData;
 
 namespace EndfieldLogs.Runtime.Tracing;
 
+internal readonly record struct BuffChange(long Timestamp, BigInteger Instance, string Template, string Target,
+    string Source, IReadOnlyDictionary<string, double>? Values, BigInteger? TargetId = null);
+
 public sealed partial class TraceBridge
 {
+    internal Action<BuffChange>? BuffChanged { private get; set; }
     private void FlushAdds()
     {
         if (pendingAdd.Count > 0)
@@ -73,6 +77,7 @@ public sealed partial class TraceBridge
         buffIds[uid] = buff; buffValues[uid] = values; buffKeys[uid] = keys;
         if (!unchanged || additional)
         {
+            BuffChanged?.Invoke(new(ts, uid, buff, owner, src, values, targetId));
             if (startTs is not null && startTs != ts) FlushStarts(); startTs = ts;
             if (!pendingStarts.TryGetValue(uid, out var pending) || PreferBuff(pending.Buff, buff)) pendingStarts[uid] = (buff, owner, src, assigned, e);
         }
@@ -129,6 +134,7 @@ public sealed partial class TraceBridge
             EmitStructured(ts, "buff_end", new(fields), origin ?? Make());
         }
         else Line(ts, $"BUFF_END #{buffSeq} id=\"{buffIds.GetValueOrDefault(uid) ?? ""}\" uid={uid}");
+        BuffChanged?.Invoke(new(ts, uid, "", "", "", null));
         buffIds.Remove(uid); buffActors.Remove(uid); buffValues.Remove(uid); buffKeys.Remove(uid);
     }
     private void FinishBuffs(EvidenceValue value, long ts, EvidenceObject? origin = null)

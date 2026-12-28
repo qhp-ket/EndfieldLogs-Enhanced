@@ -1,10 +1,11 @@
+using EndfieldLogs.Runtime.Vision;
 using System.Security.Cryptography;
 using System.Text;
 
 namespace EndfieldLogs.Runtime.Realtime;
 
 /// <summary>The restricted HTTP upgrade used by the loopback-only service; no HTTP content is served.</summary>
-public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Analysis = true, bool Combo = false, bool ReceiveCombo = true)
+public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Analysis = true, bool Combo = false, bool ReceiveCombo = true, HudModules Extra = HudModules.None)
 {
     public string Accept => Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(Key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
 
@@ -56,6 +57,9 @@ public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Ana
         var mode = parameters.TryGetValue("analysis", out var analysis) && analysis.Count == 1 ? analysis[0] : "full";
         var combo = parameters.TryGetValue("combo", out var visual) && visual.Count == 1 && visual[0] == "1";
         var receiveCombo = !parameters.TryGetValue("combo", out var receive) || receive.Count != 1 || receive[0] != "0";
-        return new(key, mode == "summary", mode != "none", combo, receiveCombo);
+        HudModules extra = HudModules.None;
+        foreach (var (name, values) in parameters)
+            if (values is ["1"]) extra |= HudStreams.Module(name) & ~HudModules.Combo;
+        return new(key, mode == "summary", mode != "none", combo, receiveCombo, extra);
     }
 }

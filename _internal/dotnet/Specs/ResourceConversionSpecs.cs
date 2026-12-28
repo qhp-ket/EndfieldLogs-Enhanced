@@ -103,9 +103,13 @@ internal static partial class ResourceAttributionSpecs
             "Empowered slash and forced burn inherit molten layers");
         check(ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Skill,MoltenFlame.Actor)),flame).Totals.Count==2,
             "An ordinary Laevatain attack retains its baseline");
+        PassiveFlameChain(check);
+        MoltenCasts(check);
+        ConsumptionOrder(check);
         SiChain(check);
         ArrowChain(check);
         SwordChain(check);
+        QingtingChain(check);
     }
 
     private static void SiChain(Action<bool,string> check)
@@ -124,6 +128,19 @@ internal static partial class ResourceAttributionSpecs
         check(ambiguous.Totals.Count==2,"Two indistinguishable simultaneous consumption candidates never assign arbitrary ownership");
         check(Math.Abs(result.Totals[Provider]-50000d/5.5)<1e-6 && !result.Totals.ContainsKey(Other),
             "Si snapshots consumed layers at the marker before the target receives new fire");
+        foreach (var trigger in new[] { MoltenFlame.Passive, MoltenFlame.Absorb, "buff_common_natural_fire_triggered" })
+        {
+            var enemy = trigger == MoltenFlame.Passive ? "7" : "8";
+            var transferred = ResourceAllocation.Apply(Ordinary(fin), [
+                Row(Fire, Provider, 1, 10, uid: "1", end: 40, extra: """ "end_line_no":4, """),
+                Row(Fire, Provider, 2, 15),
+                Row(trigger, trigger == MoltenFlame.Absorb || trigger == MoltenFlame.Passive ? MoltenFlame.Actor : Other,
+                    3, 40, enemy, uid: "4", bb: """{"consumed_layer":2}"""),
+                Row(SiCombo.Marker, SiCombo.Actor, 5, 40, "3", "2", 150), Row(Fire, Other, 6, 40, uid:"5", end:130)
+            ], [Row(SiCombo.Actor + "_combo_skill", SiCombo.Actor, 7, 60, "3")]);
+            check(Math.Abs(transferred.Totals.GetValueOrDefault(Provider) - 100000d / 5.5) < 1e-6 &&
+                !transferred.Totals.ContainsKey(Other), "Si inherits a batch consumed or absorbed before its end line: " + trigger);
+        }
         var special = new SpecialResources();
         var book = new ResourceProvenance();
         foreach (var row in rows)
@@ -141,6 +158,27 @@ internal static partial class ResourceAttributionSpecs
         check(special.Direct(later)==null, "A second cast cannot spend the old marker even before its buff ends");
     }
 
+    private static void PassiveFlameChain(Action<bool,string> check)
+    {
+        const string owner = MoltenFlame.Actor;
+        var rows = new[] {
+            Row(Fire,Provider,1,10,uid:"1",end:40,extra:""" "end_line_no":4, """),
+            Row(Fire,Other,2,15),
+            Row(MoltenFlame.Passive,owner,3,40,"3"),
+            Row(MoltenFlame.Energy,owner,5,40,"3"),
+            Row(MoltenFlame.Energy,owner,6,40,"3"),
+            Row(MoltenFlame.Energy,owner,7,45,"3",bb:"""{"count":2}"""),
+            Row(MoltenFlame.Full,owner,8,70,"3") };
+        var hit = Ordinary(Hit(MoltenFlame.Skill+"_during_ult",owner,""" "action_id":72, """));
+        var paid = ResourceAllocation.Apply(hit,rows);
+        check(paid.Totals[Provider]==12500 && paid.Totals[Other]==12500 && paid.Totals["chr_support"]==28000,
+            "Teammate passive turns marked fire layers into molten flame for the empowered ultimate skill");
+        check(!ResourceAllocation.Apply(hit,rows.Where(row=>Text(row,"event_key")!=MoltenFlame.Passive).ToArray()).Totals.ContainsKey(Provider),
+            "Unmarked fire expiration cannot be assigned to a nearby energy gain");
+        check(!ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Skill+"_during_ult",owner,""" "action_id":43, """)),rows).Totals.ContainsKey(Provider),
+            "The ordinary segment during the ultimate never spends molten flame");
+    }
+
     private static void ArrowChain(Action<bool,string> check)
     {
         var book = new ResourceProvenance();
@@ -152,7 +190,17 @@ internal static partial class ResourceAttributionSpecs
         }
         arrows.Observe(Row(Typhoeus.Combo,Typhoeus.Actor,17,50),book);
         arrows.Observe(Row(Typhoeus.ArrowField,Typhoeus.Actor,18,60),book);
-        arrows.Observe(Row(Typhoeus.Ammo,Typhoeus.Actor,19,70,bb:"""{"auto_enhance_rate":1.6}"""),book);
+        arrows.Observe(Row(Typhoeus.Ammo,Typhoeus.Actor,19,70,bb:"""{"auto_enhance_rate":2.9}"""),book);
+        var signals = new ResourceSignals();
+        void Volley(int n)
+        {
+            signals.Observe(19, new(19,75,"skill_cast",
+                Obj($$"""{"phase":"start","skill":"{{Typhoeus.Actor}}_floating_attack{{n}}","owner_id":"3"}"""),Obj("{}")));
+            signals.Observe(19, new(19,75,"blackboard_calculation",
+                Obj($$"""{"skill":"{{Typhoeus.Shot}}","action_id":3,"buff_inst_id":"77","key":"atk_scale_total","value_a":1.5,"value_b":1.6}"""),Obj("{}")));
+            foreach (var signal in signals.Snapshot().TakeLast(2)) arrows.Observe(signal,book);
+        }
+        Volley(1);
         check(arrows.Direct(Hit(Typhoeus.Actor+"_combo_persistentdamage",Typhoeus.Actor))?.Weights?[Provider]==1
             && arrows.Effect(18)?.Weights?[Provider]==1, "Eight points feed combo and arrow-field status without intermediate payments");
         book.Observe(Row(Nature,Other,20,90,uid:"11",end:100));
@@ -165,6 +213,17 @@ internal static partial class ResourceAttributionSpecs
             "Arrow pays only shot increment; the forced burst separates original arrow and newly consumed layer");
         check(arrows.Direct(Hit(Typhoeus.FreeShot,Typhoeus.Actor,""" "action_id":28, """))==null,
             "Free enhanced shots never spend inherited arrows");
+        var second = Obj($$"""{"skill_key":"{{Typhoeus.Shot}}","target_actor_id":"9","ts_ms":100,"event_inst_id":"88","action_id":24}""");
+        check(arrows.Direct(second)==null,"Missing shot coefficient never falls back to reload speed or another projectile");
+        for (var n = 2; n <= 4; n++)
+        {
+            Volley(n);
+            check(arrows.Direct(Hit(Typhoeus.Shot,Typhoeus.Actor,""" "action_id":24, """))?.Fraction==.375,
+                "Each two-target volley spends one arrow at the measured enhancement rate");
+        }
+        Volley(1);
+        check(arrows.Direct(Hit(Typhoeus.Shot,Typhoeus.Actor,""" "action_id":24, """))==null,
+            "A fifth paid shot cannot reuse a spent arrow");
     }
 
     private static void SwordChain(Action<bool,string> check)
@@ -189,7 +248,7 @@ internal static partial class ResourceAttributionSpecs
         void Send(string key,int time,string id = "8", string extra = "") =>
             swords.Observe(Row(key,Qingting.Actor,1,time,id,extra:extra));
         Send(Qingting.Skill,10);
-        swords.Register("8",(20,2,new Origin([Provider,Other])));
+        swords.Register("8", new StatusConsumption { Conduction = (20, 2, new Origin([Provider, Other])) });
         Send(Qingting.Generation,20,extra:""" "action_id":49,"value":2, """);
         foreach (var id in new[]{"11","12","13","13"}) Send(Qingting.Spawn,21,id);
         Origin? Sword(int id) => swords.Direct(Hit(Qingting.Strike,Qingting.Actor,$$""" "event_owner_id":"{{id}}", """));

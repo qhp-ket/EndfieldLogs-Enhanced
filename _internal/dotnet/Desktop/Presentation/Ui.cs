@@ -28,6 +28,7 @@ internal static class Ui
     {
         if (dialog.Owner is { } owner)
         {
+            dialog.ShowInTaskbar = false;
 #pragma warning disable WPF0001
             dialog.ThemeMode = owner.ThemeMode;
 #pragma warning restore WPF0001

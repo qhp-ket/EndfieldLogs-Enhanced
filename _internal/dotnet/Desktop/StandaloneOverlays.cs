@@ -28,6 +28,7 @@ internal static class StandaloneOverlays
         private OverlaySocketClient? client;
         private Task transportChange = Task.CompletedTask;
         private long revision;
+        private int queued;
         private HashSet<string> clientStreams = new(StringComparer.Ordinal);
         private readonly TextBlock status = Ui.Text("未连接本机服务");
         private bool closing, finished;
@@ -49,10 +50,16 @@ internal static class StandaloneOverlays
         {
             await before;
             if (closing || request != revision) return;
-            var previous = client; client = null; if (previous is not null) await previous.DisposeAsync();
+            var previous = client; client = null; if (previous is not null) { previous.MessagesAvailable -= Schedule; await previous.DisposeAsync(); }
             if (closing || request != revision) return;
             if (streams.Count == 0) { status.Text = "遮挡浮窗无需数据连接"; return; }
-            client = new(settings.Current.Service.WebSocketPort, settings.Current.Service.BrowserToken, subscriptions: streams); client.Start();
+            client = new(settings.Current.Service.WebSocketPort, settings.Current.Service.BrowserToken, subscriptions: streams);
+            client.MessagesAvailable += Schedule; client.Start();
+        }
+        private void Schedule()
+        {
+            if (Dispatcher.HasShutdownStarted || Interlocked.Exchange(ref queued, 1) != 0) return;
+            _ = Dispatcher.BeginInvoke(DispatcherPriority.Render, new Action(() => { Interlocked.Exchange(ref queued, 0); Poll(); }));
         }
         private void Poll()
         {
@@ -64,7 +71,7 @@ internal static class StandaloneOverlays
         private async void OnClosing(object? sender, CancelEventArgs args)
         {
             if (finished) return; args.Cancel = true; if (closing) return; closing = true; timer.Stop(); manager.Dispose();
-            try { await transportChange; if (client is not null) await client.DisposeAsync(); }
+            try { await transportChange; if (client is not null) { client.MessagesAvailable -= Schedule; await client.DisposeAsync(); } }
             finally { finished = true; _ = Dispatcher.BeginInvoke(new Action(Close)); }
         }
     }

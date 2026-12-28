@@ -21,6 +21,8 @@ public sealed partial class GameSessionBusiness(string sessionId, Action<BattleL
     private readonly Dictionary<BigInteger, Dictionary<BigInteger, Dictionary<string, object?>>> serverSkills = [];
     private readonly Dictionary<BigInteger, BigInteger> skillOwners = [];
 
+    internal Action<string, int, bool, double?>? BagCharge { get; set; }
+    internal Action<BigInteger?, long, bool, double?, double?>? EntityCharge { get; set; }
     public bool MergeMultiPhaseEnemyBattles { get; set; }
     public string? TrackedEnemyTemplateId { get; set; }
     public HashSet<BigInteger> TrackedEnemyInstanceIds { get; } = [];

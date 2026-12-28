@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Vision;
 using System.Runtime.ExceptionServices;
 using EndfieldLogs.Capture;
 using EndfieldLogs.Core.Catalog;
@@ -22,6 +23,7 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
     Func<ICaptureBackend>? backendFactory = null)
 {
     private readonly object gate = new();
+    internal CaptureHud Hud { get; } = new(resources);
     private TraceRecording? activeRecording;
     private CaptureArtifacts? activeArtifacts;
     private LiveAnalysisStreams? activeStreams;
@@ -42,8 +44,11 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
     private bool started;
     public CaptureRuntimeSnapshot? Status { get { lock (gate) return status; } }
     public Uri? WebSocketEndpoint { get { lock (gate) return activeSocket?.Endpoint; } }
+    public HudModules RequestedHud { get { lock (gate) return activeSocket?.RequestedHud ?? HudModules.None; } }
     public bool HasComboSubscribers { get { lock (gate) return activeSocket?.HasComboSubscribers == true; } }
-    public void PublishCombo(EvidenceObject message) { LoopbackWebSocketServer? socket; lock (gate) socket = activeSocket; socket?.PublishCombo(message); }
+    public void PublishCombo(EvidenceObject message) => PublishHud(message);
+    public void PublishHud(EvidenceObject message) { LoopbackWebSocketServer? socket; lock (gate) socket = activeSocket; socket?.PublishHud(message); }
+    internal void RetainHud(HudModules active) { LoopbackWebSocketServer? socket; lock (gate) socket = activeSocket; socket?.RetainHud(active); }
     public string? ActiveTracePath { get { lock (gate) return activeArtifacts?.TraceFilePath; } }
     public bool Recording { get { lock (gate) return activeArtifacts?.Recording == true; } }
     public Task<CaptureRecordingPaths?> SetRecordingAsync(bool active, CancellationToken cancellationToken = default)
@@ -93,6 +98,8 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         CaptureArtifacts? destination = null;
         using var recording = header is null ? new TraceRecording(line => { destination?.WriteTraceLine(line); analysis.FeedLine(line); }, null, identities)
             : TraceRecording.CreateStructured(events => { destination?.WriteTraceEvents(events); analysis.FeedEvents(events); }, header, null, identities);
+        recording.BuffChanged = Hud.Buff;
+        recording.SkillStarted = Hud.SkillStarted;
         using var artifacts = new CaptureArtifacts(recording, options.GameExecutable, options.LogDirectory,
             options.DebugDirectory, diagnostic);
         destination = artifacts;
@@ -123,12 +130,19 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
             CaptureFlowSession flow = new((selected, output) =>
             {
                 var id = Guid.NewGuid().ToString("N"); artifacts.BeginSession(id);
-                return new GameSessionPipeline(selected, id, backend.Registry, backend.DecryptLogin, backend.DecryptKey,
+                var pipeline = new GameSessionPipeline(selected, id, backend.Registry, backend.DecryptLogin, backend.DecryptKey,
                     output, metrics, options.DebugDirectory is null ? null : artifacts.WriteMessage,
                     options.DebugDirectory is null ? null : artifacts.WriteDebugRecord,
                     rotationClockTrace: options.RotationClockTrace, names: names, multiPhaseDungeons: dungeons,
                     mergeMultiPhaseEnemyBattles: options.MergeMultiPhaseEnemyBattles, loadoutCatalog: loadouts);
-            }, recording, () => analysis.Reset(), value => { artifacts.WriteEvent(value); sockets?.PublishEvent(value); onEvent?.Invoke(value); },
+                pipeline.Business.BagCharge = Hud.Bag;
+                pipeline.Business.EntityCharge = Hud.Entity;
+                return pipeline;
+            }, recording, () => { analysis.Reset(); Hud.Reset(); }, value =>
+            {
+                Hud.Observe(value);
+                artifacts.WriteEvent(value); sockets?.PublishEvent(value); onEvent?.Invoke(value);
+            },
                 onSessionClosed: artifacts.CloseSession);
             CaptureRuntime runtime = new(flow, recording, backend.ObserveGame,
                 (packet, observe) => { var captureDevices = backend.OpenCapture(packet, observe); devices = captureDevices.Devices; return captureDevices; }, snapshot =>

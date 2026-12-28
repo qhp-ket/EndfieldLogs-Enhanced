@@ -56,10 +56,37 @@ public sealed partial class LiveBattleSession
     private static bool EventBoundary(TraceEvent item) => item.Type == "battle_timer" && Phase(item) is "start" or "end" or "reset"
         || item.Type == "official_timer" && Phase(item) == "end";
 
-    private void PreserveEventContext()
+    // A scene can publish the team's balance and controlled actor immediately before
+    // the packet timer. The later challenge timer must retain that opening observation.
+    private TraceEvent[] OpeningContext()
     {
         var boundary = events.FindLastIndex(EventBoundary);
-        var kept = events.Skip(boundary + 1).Where(EventContext).ToArray();
+        var packet = boundary >= 0 && events[boundary].Type == "battle_timer" && Phase(events[boundary]) == "start";
+        var first = packet ? boundary : boundary + 1;
+        if (packet)
+            while (first > 0 && events[first - 1].CapturedAtMs == events[boundary].CapturedAtMs &&
+                   !EventBoundary(events[first - 1])) first--;
+        var sync = -1;
+        for (var i = events.Count - 1; i >= first; i--)
+        {
+            var item = events[i];
+            if (item.Type is "damage" or "official_timer" || lastClockMs - item.CapturedAtMs > 10_000) break;
+            if (item.Type != "atb") continue;
+            if (item.Data.Get("reason") is EvidenceText { Value: "SyncCurValue" } &&
+                (item.CapturedAtMs == lastClockMs || packet && item.CapturedAtMs == events[boundary].CapturedAtMs))
+                sync = i;
+            break;
+        }
+        List<TraceEvent> kept = [];
+        if (sync >= 0 && sync < boundary) kept.Add(events[sync]);
+        for (var i = boundary + 1; i < events.Count; i++)
+            if (i == sync || EventContext(events[i])) kept.Add(events[i]);
+        return kept.ToArray();
+    }
+
+    private void PreserveEventContext()
+    {
+        var kept = OpeningContext();
         events.Clear(); events.AddRange(kept);
     }
 
@@ -69,8 +96,7 @@ public sealed partial class LiveBattleSession
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (lines.Count > 0) throw new InvalidOperationException("Legacy live input has line history context");
-            var boundary = officialActive ? -1 : events.FindLastIndex(EventBoundary);
-            return events.Skip(boundary + 1).Where(item => item.Type != "damage" && (officialActive || EventContext(item))).ToArray();
+            return officialActive ? events.Where(item => item.Type != "damage").ToArray() : OpeningContext();
         }
     }
 

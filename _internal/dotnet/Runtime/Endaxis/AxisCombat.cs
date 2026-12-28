@@ -45,8 +45,10 @@ internal sealed class AxisCombat
         stopAtDeath = scene["battle"]?["enemyAutomaticDeath"]?.GetValue<bool>() == true;
         critical = new(scene["battle"]!, target);
         effects = new(warn);
-        PoisePoints.Add(Make(("time", 0), ("value", poise), ("actor", target), ("change", 0)));
     }
+
+    internal void BeginStatistics() =>
+        PoisePoints.Add(Make(("time", 0), ("value", poise), ("actor", target), ("change", 0)));
 
     internal IEnumerable<EvidenceObject> Events() => hits.Concat(effects.Events(start, end, target))
         .OrderBy(r => EndaxisExport.Number(r, "sequence"));

@@ -26,10 +26,41 @@ public sealed class UpdateJob
         Id = id;
     }
 
+    // A queued job has not touched the installation. Only an active job needs rollback.
+    private const string Pending = Work + "/pending";
+
+    public void Schedule()
+    {
+        Require(!File.Exists(Active), "上次更新未完成");
+        Save(Installed(Pending), Encoding.ASCII.GetBytes(Id), overwrite: false);
+    }
+
+    public static UpdateJob? Scheduled(string root)
+    {
+        var path = Inside(root, Pending);
+        if (!File.Exists(path)) return null;
+        Root(root);
+        try { return new(root, Encoding.ASCII.GetString(Read(path, 32))); }
+        catch (InvalidDataException)
+        {
+            // An unreadable ID must neither select a directory nor block the next update.
+            File.Move(path, path + ".invalid-" + Guid.NewGuid().ToString("N"));
+            throw;
+        }
+    }
+
+    public void Unschedule()
+    {
+        var path = Installed(Pending);
+        Require(Encoding.ASCII.GetString(Read(path, 32)) == Id, "待安装任务已变化");
+        File.Delete(path);
+    }
+
     public static UpdateJob Create(string root)
     {
         var job = new UpdateJob(root, Guid.NewGuid().ToString("N"));
         Require(!File.Exists(job.Active) && !Directory.Exists(job.Folder), "已有更新事务，请先恢复");
+        Require(!File.Exists(job.Installed(Pending)), "已有下次启动时安装的更新");
         Directory.CreateDirectory(job.Folder);
         return job;
     }

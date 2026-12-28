@@ -73,7 +73,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--qt-root', type=Path, required=True)
     parser.add_argument('--qt-python', type=Path, default=Path(sys.executable))
-    parser.add_argument('--desktop', type=Path, required=True)
+    parser.add_argument('--desktop', type=Path, required=True, help='Path to EndfieldLogs.DesktopChecks.exe')
     parser.add_argument('--output', type=Path, required=True)
     parser.add_argument('--rounds', type=int, default=3)
     parser.add_argument('--workload', choices=('damage', 'combo'), default='damage')

@@ -29,6 +29,8 @@ public static class ReportSourcePreparation
             || stamp.CompareTo(Stamp(row, "snapshot_end_ts_ms", "snapshot_end_line_no")) < 0;
     }
 
+    internal static bool DuringBuff(EvidenceObject buff, EvidenceObject cast) => Within(buff, Stamp(cast), false);
+
     public static PreparedReportSources Prepare(ReportCalculationInput input, ReportSourceInput sources)
         => PrepareCore(input, sources, ownsInput: false);
 

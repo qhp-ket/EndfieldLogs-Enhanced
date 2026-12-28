@@ -47,30 +47,34 @@ public sealed partial class SkillIdentityCatalog(
         return character is not null && !CharacterFamilyMatches(owner, character) ? null : id;
     }
 
-    // The last normal-attack stage varies by character. Executions have separate templates.
+    // Normal and ultimate attack chains can end on different stages for the same character. Executions have separate templates.
     [GeneratedRegex(@"^chr_\d{4}_[a-z0-9]+_power_?attack\d*(?:_|$)")]
     private static partial Regex Execution();
-    [GeneratedRegex(@"^(chr_\d{4}_[a-z0-9]+)_attack_?(\d+)(?:_.*)?$")]
+    [GeneratedRegex(@"^(chr_\d{4}_[a-z0-9]+|chr_0016_laevat_ult|chr_0034_typhoea_floating)_attack_?(\d+)(_ult)?(?:_.*)?$")]
     private static partial Regex AttackStage();
-    private readonly Lazy<Dictionary<string, int>> finalAttacks = new(() =>
+    private static (string Actor, bool Ultimate) AttackChain(Match match) => (match.Groups[1].Value, match.Groups[3].Success);
+    private readonly Lazy<Dictionary<(string Actor, bool Ultimate), int>> finalAttacks = new(() =>
     {
-        Dictionary<string, int> stages = new(StringComparer.Ordinal);
+        Dictionary<(string Actor, bool Ultimate), int> stages = [];
         foreach (var key in skills.Values)
         {
             var match = AttackStage().Match(key);
             if (!match.Success || !int.TryParse(match.Groups[2].Value, out var stage)) continue;
-            var actor = match.Groups[1].Value;
-            stages[actor] = Math.Max(stages.GetValueOrDefault(actor), stage);
+            var chain = AttackChain(match);
+            stages[chain] = Math.Max(stages.GetValueOrDefault(chain), stage);
         }
         return stages;
     });
 
-    internal bool IsHeavyOrExecution(string skill)
+    // null denotes a skill outside the numbered attack / execution templates.
+    internal bool? AttackIsHeavyOrExecution(string skill)
     {
-        if (Execution().IsMatch(skill)) return true;
+        if (Execution().IsMatch(skill) || skill is "chr_0017_yvonne_ult_attack_end"
+            or "buff_chr_0034_typhoea_normal_attack5_atb_recovered") return true;
         var match = AttackStage().Match(skill);
-        return match.Success && int.TryParse(match.Groups[2].Value, out var stage) && stage > 0
-            && finalAttacks.Value.GetValueOrDefault(match.Groups[1].Value) == stage;
+        if (!match.Success) return null;
+        return int.TryParse(match.Groups[2].Value, out var stage) && stage > 0
+            && finalAttacks.Value.GetValueOrDefault(AttackChain(match)) == stage;
     }
 
     public string? CanonicalSkillNumber(string? number, string? owner) => CanonicalNumber(skills, number, owner);

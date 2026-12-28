@@ -11,6 +11,8 @@ public sealed partial class TraceRecording : IDisposable
 {
     private readonly object gate = new();
     private readonly TraceBridge bridge;
+    internal Action<System.Numerics.BigInteger, string>? SkillStarted { set => bridge.SkillStarted = value; }
+    internal Action<BuffChange>? BuffChanged { set => bridge.BuffChanged = value; }
     private readonly Action<string>? liveSink;
     private readonly Action? onChanged;
     private StreamWriter? writer;

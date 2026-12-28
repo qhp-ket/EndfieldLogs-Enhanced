@@ -21,8 +21,8 @@ MANIFEST = portable.MANIFEST
 HELPER = '_internal/updater/EndfieldLogs.Updater.exe'
 
 
-def run(*args, cwd=None):
-    result = subprocess.run(args, cwd=cwd, timeout=240, creationflags=subprocess.CREATE_NO_WINDOW,
+def run(*args, cwd=None, env=None):
+    result = subprocess.run(args, cwd=cwd, env=env, timeout=240, creationflags=subprocess.CREATE_NO_WINDOW,
                             stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
     if result.returncode:
         raise RuntimeError(result.stdout.decode('utf8', errors='replace')[-1800:] or f'Exit code {result.returncode}')
@@ -38,7 +38,7 @@ def isolate(out, key):
     code = out / 'src'
     for name in subprocess.check_output(['git', 'ls-files', '-co', '--exclude-standard', '-z', '_internal/dotnet'],
                                         cwd=ROOT).decode().split('\0'):
-        if not name:
+        if not name or not (ROOT / name).is_file():
             continue
         target = code / Path(name).relative_to('_internal/dotnet')
         target.parent.mkdir(parents=True, exist_ok=True)
@@ -79,15 +79,23 @@ internal sealed class FixtureHandler : HttpMessageHandler
 }''', encoding='utf8')
     insert(code / 'Desktop/Presentation/MainWindow.Shell.cs', 'private readonly UpdatePanel updates;',
            'internal readonly UpdatePanel updates;')
+    insert(code / 'Desktop/Presentation/MainWindow.cs', 'occupied: () => ServicesBusy',
+           'occupied: () => ServicesBusy || Environment.GetEnvironmentVariable("TEST_FAIL") is "defer" or "discard" or "closewaiting" or "badqueue"')
     end = '{p.Total / 1048576d:N2} MiB";'
     insert(code / 'Desktop/Presentation/UpdatePanel.cs', end, end + '''
                 if (progress.Value == 1 && !progress.IsIndeterminate)
                     System.IO.File.WriteAllText(System.IO.Path.Combine(UpdateHost.Installation!, "progress.txt"), status.Text);''')
-    # Use the actual disposable installation as SettingsContext, but keep writes in the probe profile.
-    insert(code / 'Desktop/ProductApplication.cs', 'SettingsStore settings = new(codec.Load(), codec);',
-           'SettingsStore settings = new(codec.Load(), new SettingsCodec(new(root)), Path.Combine(check!.ProfileRoot, "probe.json"));')
-    # Only the private copy has this driver. Real WPF process, actual closing path and native updater.
-    insert(code / 'Desktop/ProductApplication.cs', 'check?.Attach(window, settings, codec);', '''
+    # Only the private test build includes the isolated profile and the WPF update driver.
+    shutil.copyfile(code / 'DesktopChecks/IsolatedSettings.cs', code / 'Desktop/IsolatedSettings.cs')
+    insert(code / 'Desktop/ProductApplication.cs', 'SettingsCodec codec = new(new SettingsContext(root));', '''
+            var profile = Path.Combine(Path.GetDirectoryName(root)!, "profile-" + Guid.NewGuid().ToString("N"));
+            SettingsCodec codec = new(new SettingsContext(profile));
+            Verification.IsolatedSettings.PrepareSettings(codec);''')
+    insert(code / 'Desktop/ProductApplication.cs', 'SettingsStore settings = new(codec.Load(), codec);', '''
+            SettingsStore settings = new(codec.Load(), new SettingsCodec(new(root)), Path.Combine(profile, "probe.json"));
+            Verification.IsolatedSettings.ValidateSettings(settings.Current);''')
+    start = 'var window = CreateWindow(root, settings, update);'
+    insert(code / 'Desktop/ProductApplication.cs', start, start + '''
             window.ShowActivated = false; window.ShowInTaskbar = false;
             window.Opacity = 0; window.IsHitTestVisible = false;
             window.Loaded += async (_, _) =>
@@ -96,7 +104,15 @@ internal sealed class FixtureHandler : HttpMessageHandler
                 {
                     if (update == null)
                     {
-                        if (Environment.GetEnvironmentVariable("TEST_FAIL") is "online" or "fallback" or "cancel")
+                        if (Environment.GetEnvironmentVariable("TEST_FAIL") == "invalidated")
+                        {
+                            if (UpdateHost.StartupNotice == null) throw new IOException("Expected staged validation failure");
+                            File.WriteAllText(Path.Combine(root, "rejected.txt"), UpdateHost.StartupNotice);
+                            window.Close();
+                            return;
+                        }
+                        var scenario = Environment.GetEnvironmentVariable("TEST_FAIL");
+                        if (scenario is "online" or "fallback" or "cancel" or "defer" or "discard" or "closewaiting" or "badqueue")
                         {
                             var panel = window.updates;
                             var actions = panel.Children.OfType<System.Windows.Controls.WrapPanel>().Single();
@@ -112,7 +128,20 @@ internal sealed class FixtureHandler : HttpMessageHandler
                             if (panel.Release?.Options.FirstOrDefault()?.Delta != true) throw new IOException(panel.Status);
                             Click(1);
                             if (bar.Visibility != Visibility.Visible) throw new IOException("Missing progress bar");
-                            if (Environment.GetEnvironmentVariable("TEST_FAIL") == "cancel")
+                            if (scenario is "defer" or "discard" or "closewaiting" or "badqueue")
+                            {
+                                while (panel.Busy && buttons[3].Content?.ToString() != "下次启动时安装") await Task.Delay(20);
+                                if (!panel.Busy) throw new IOException(panel.Status);
+                                if (scenario != "closewaiting")
+                                {
+                                    Click(3);
+                                    panel.ResumeWhenIdle();
+                                    if (buttons[3].Content?.ToString() != "放弃更新") throw new IOException(panel.Status);
+                                    if (scenario == "discard") Click(3);
+                                }
+                                window.Close();
+                            }
+                            else if (scenario == "cancel")
                             {
                                 Click(3);
                                 while (panel.Busy) await Task.Delay(20);
@@ -144,9 +173,6 @@ internal sealed class FixtureHandler : HttpMessageHandler
                 }
                 catch (Exception ex) { File.WriteAllText(Path.Combine(root,"failure.txt"), ex.ToString()); window.Close(); }
             };''')
-    insert(code / 'Desktop/ProductApplication.cs', 'using var check = startupCheckOutput is null ? null : new ProductStartupCheck(startupCheckOutput);',
-           'using var check = new ProductStartupCheck(Path.Combine(root,"test-only.json"));')
-    insert(code / 'Desktop/ProductApplication.cs', 'return check?.Complete(window, root) ?? exit;', 'return exit;')
     insert(code / 'Desktop/Presentation/MainWindow.cs', 'private async Task InstallAsync', 'internal async Task InstallAsync')
     insert(code / 'Desktop/Program.cs', '    private static int Main(string[] args) =>', '''    private static int Main(string[] args) =>
         args.FirstOrDefault() == "--updated" && Environment.GetEnvironmentVariable("TEST_FAIL") == "boot" ? 5 :''')
@@ -280,7 +306,20 @@ def exercise(out, data, case, handles):
     while child.poll() is None:
         measure()
     work = install / '.endfield-update'
-    if case == 'cancel':
+    marker = work / 'pending'
+    if case in ('defer', 'badqueue'):
+        assert marker.exists() and not (work / 'active').exists(), case
+        folder = work / marker.read_text(encoding='ascii')
+        assert (folder / 'package.zip').is_file() and (folder / 'Recover.exe').is_file()
+        if case == 'badqueue':
+            (folder / 'stage/README.zh-CN.md').write_bytes(b'changed')
+        run(install / APP, cwd=install, env=dict(env, TEST_FAIL='invalidated'))
+        assert not marker.exists()
+    if case in ('discard', 'closewaiting', 'badqueue'):
+        assert not marker.exists() and not list(work.glob('*/package.zip')) and not list(work.glob('*/stage')), case
+        if case == 'badqueue':
+            assert (install / 'rejected.txt').exists(), case
+    elif case == 'cancel':
         assert (install / 'cancelled.txt').exists() and not list(work.glob('*/package.zip'))
     elif case in ('tamper','helper','modified','conflict','signature','hash','readonly','downgrade'):
         assert (install / 'failure.txt').exists() and not (work / 'active').exists(), case
@@ -303,7 +342,7 @@ def exercise(out, data, case, handles):
         if not (install / 'boot.txt').exists():
             raise RuntimeError(next(work.glob('*/result.txt')).read_text(encoding='utf8'))
     elapsed = time.monotonic() - start
-    success = case in ('full', 'delta', 'missing', 'online', 'fallback')
+    success = case in ('full', 'delta', 'missing', 'online', 'fallback', 'defer')
     if case in ('online', 'fallback'):
         expected = '差量包' if case == 'online' else '完整包'
         assert expected in (install / 'progress.txt').read_text(encoding='utf8')
@@ -335,7 +374,7 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser()
     parser.add_argument('directory', type=Path)
     parser.add_argument('--template', type=Path)
-    parser.add_argument('--cases', nargs='+', default=['online', 'fallback', 'cancel', 'delta', 'full', 'multi', 'boot', 'auto', 'backup', 'apply', 'conflict', 'modified', 'missing', 'helper', 'tamper', 'hash', 'signature', 'readonly', 'downgrade'])
+    parser.add_argument('--cases', nargs='+', default=['online', 'fallback', 'cancel', 'defer', 'discard', 'closewaiting', 'badqueue', 'delta', 'full', 'multi', 'boot', 'auto', 'backup', 'apply', 'conflict', 'modified', 'missing', 'helper', 'tamper', 'hash', 'signature', 'readonly', 'downgrade'])
     args = parser.parse_args()
     directory = args.directory.resolve()
     index = directory / 'test.json'

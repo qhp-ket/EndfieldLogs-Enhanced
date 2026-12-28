@@ -29,6 +29,28 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
     private bool closed;
     private string? error, memberSession;
     private VisionMember[] members = [];
+    private HudModules hudDemand;
+    private readonly HudMailbox timed = new();
+    internal HudCalibration Calibration { get; private set; } = HudCalibration.Empty;
+
+    public void RequestHud(HudModules modules)
+    {
+        Owner();
+        if (closed || hudDemand == modules) return;
+        hudDemand = modules;
+        service?.Hud.Request(modules);
+        service?.RetainHud(modules);
+        if ((modules & HudModules.Buffs) == 0) timed.Reset();
+    }
+    public EvidenceObject[] TakeTimers(string? activeBattleId = null)
+    {
+        Owner();
+        if (closed || (hudDemand & HudModules.Buffs) == 0) return [];
+        var snapshot = Running ? service?.Hud.Timers(activeBattleId) : null;
+        timed.Post(HudStreams.Buffs, snapshot ?? TraceData.Make(("rows", Array.Empty<object>()), ("status", "等待启动抓包")));
+        return timed.Drain();
+    }
+    public HudModules RemoteHud => service?.RequestedHud ?? HudModules.None;
     public bool Running => !run.IsCompleted;
     private void Owner()
     { if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("采集服务只能由所属线程协调"); }
@@ -53,6 +75,7 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         lock (gate) { error = null; memberSession = null; members = []; diagnostics.Clear(); }
         // Construction is cheap; all fallible resource/native setup happens in GameCaptureService.RunAsync.
         var current = factory?.Invoke(options) ?? new(resources, options); service = current;
+        current.Hud.Request(hudDemand);
         run = ObserveAsync(current, request, cancellation.Token);
     }
     private async Task ObserveAsync(GameCaptureService current, long request, CancellationToken token)
@@ -75,11 +98,7 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
     {
         if (value.EventType != "SC_SELF_SCENE_INFO") return;
         var payload = TraceData.Obj(TraceData.Value(value.Payload));
-        var squad = TraceData.Rows(payload.Get("char_list")).Select(row =>
-        {
-            var slot = TraceData.Int(row.Get("squad_index"));
-            return slot is { } index && index >= 0 && index < 4 ? new VisionMember((int)index, TraceData.Text(row.Get("templateid")), TraceData.Text(row.Get("display_name")), row.Get("is_leader") is EvidenceBoolean { Value: true }) : null;
-        }).OfType<VisionMember>().GroupBy(member => member.Slot).Select(group => group.Last()).ToArray();
+        var squad = VisionMember.SceneMembers(payload);
         lock (gate) if (request == generation) { memberSession = value.SessionId; members = squad; }
     }
     public CaptureApplicationState Poll()
@@ -94,8 +113,10 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         lock (gate)
         {
             var messages = diagnostics.ToArray(); diagnostics.Clear();
+            var squad = status?.Flow.SessionId == memberSession ? members.ToArray() : [];
+            Calibration = Running && current != null ? current.Hud.Read(squad) : HudCalibration.Empty;
             return new(Running, Running && cancellation?.IsCancellationRequested == true, status, error ?? status?.Error,
-                path, status?.Flow.SessionId == memberSession ? members.ToArray() : [], frames, messages, current?.HasComboSubscribers == true, Running && current?.Recording == true);
+                path, squad, frames, messages, current?.HasComboSubscribers == true, Running && current?.Recording == true);
         }
     }
     public bool IsWriting(string path) => service?.IsWriting(path) == true;
@@ -111,7 +132,8 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         return service?.SetRecordingAsync(active, cancellation?.Token ?? default)
             ?? throw new InvalidOperationException("抓包服务尚未运行");
     }
-    public void PublishCombo(EvidenceObject message) { Owner(); if (!closed) service?.PublishCombo(message); }
+    public void PublishCombo(EvidenceObject message) => PublishHud(message);
+    public void PublishHud(EvidenceObject message) { Owner(); if (!closed) service?.PublishHud(message); }
     public Task StopAsync()
     { Owner(); cancellation?.Cancel(); DropSubscriptions(); return run; }
     private void DropSubscriptions()

@@ -74,6 +74,20 @@ internal static class LiveEventSessionSpecs
         ((IDictionary<string, EvidenceValue>)((EvidenceObject)data.Get("nested")).Fields)["value"] = new EvidenceInteger(-1);
         ((IDictionary<string, EvidenceValue>)original.Source.Fields)["operation_seq"] = new EvidenceInteger(-1);
         Get(isolated.SnapshotAsync());
+        using var opening = Session(() => (_, _, _, _) => Value(1));
+        opening.FeedEvent(Event(1, Start, "atb", """{"owner":"chr_0001_test","reason":"SyncCurValue","value":200}"""));
+        opening.FeedEvent(Event(2, Start, "battle_timer", """{"phase":"start","source":"PacketBattleState"}"""));
+        opening.FeedEvent(Event(3, Start + 2500, "official_timer", """{"phase":"start","game_id":"stage"}"""));
+        check(opening.HistoryEventContext().Count(e => e.Type == "atb") == 1,
+            "Opening sync survives both timer starts exactly once");
+        opening.FeedEvent(Damage(4, Start + 3000));
+        opening.FeedEvent(Event(5, Start + 3100, "official_timer", """{"phase":"end","game_id":"stage"}"""));
+        opening.FeedEvent(Event(6, Start + 3200, "atb", """{"reason":"SyncCurValue","value":75}"""));
+        opening.FeedEvent(Event(7, Start + 4000, "battle_timer", """{"phase":"start"}"""));
+        opening.FeedEvent(Event(8, Start + 4500, "official_timer", """{"phase":"start","game_id":"stage"}"""));
+        check(!opening.HistoryEventContext().Any(e => e.Type is "damage" or "atb"),
+            "Unrelated balances and damage cannot spill into the next fight");
+
         var frozen = isolated.HistoryEventContext().Single();
         check(captured is not null && ReferenceEquals(captured, frozen)
             && ((EvidenceObject)frozen.Data.Get("nested")).Get("value") is EvidenceInteger { Value: var saved } && saved == 7

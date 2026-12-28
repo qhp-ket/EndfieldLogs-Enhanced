@@ -139,6 +139,17 @@ public sealed class BuffLabelCatalog(SemanticEffectCatalog semantic,BuffDisplayC
         return labels;
     }
 
+    // Lightweight display hints for the capture monitor. No effect windows or allocation required.
+    public static string? TimedLabel(string key, string source, bool enemy, IEnumerable<string> keys)
+    {
+        var bb = keys.Select(value => value.ToLowerInvariant()).ToHashSet(StringComparer.Ordinal);
+        var tags = Anomalies(key, source, enemy, bb);
+        foreach (var field in bb)
+            if (BlackboardLabel(field, key, enemy) is { } name) tags.Add(name);
+        return tags.Count == 0 ? null : string.Join(" / ", tags.OrderBy(label => Priority.GetValueOrDefault(label, 99))
+            .ThenBy(label => label, StringComparer.Ordinal).Take(2));
+    }
+
     private static string? BlackboardLabel(string raw,string buff,bool enemy)
     {
         var key=raw.ToLowerInvariant();

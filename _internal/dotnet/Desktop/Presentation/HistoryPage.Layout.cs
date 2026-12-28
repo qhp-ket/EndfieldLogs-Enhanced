@@ -11,7 +11,26 @@ internal sealed partial class HistoryPage
 {
     private readonly TextBlock fileName = Ui.Text("");
 
-    private void BuildLayout(Button live, Button refresh, Button all, Button folder, Button axis)
+    private static readonly Brush ActiveSourceBorder = new SolidColorBrush(Color.FromRgb(0, 151, 183));
+    private static readonly Brush ActiveSourceFill = new SolidColorBrush(Color.FromArgb(44, 0, 151, 183));
+    private static void SetSourceActive(Button button, bool active)
+    {
+        if (active == ReferenceEquals(button.Background, ActiveSourceFill)) return;
+        if (active)
+        {
+            button.Background = ActiveSourceFill;
+            button.BorderBrush = ActiveSourceBorder;
+            button.FontWeight = FontWeights.SemiBold;
+        }
+        else
+        {
+            button.ClearValue(Control.BackgroundProperty);
+            button.ClearValue(Control.BorderBrushProperty);
+            button.ClearValue(Control.FontWeightProperty);
+        }
+    }
+
+    private void BuildLayout(Button refresh, Button all, Button folder, Button axis)
     {
         StackPanel body = new() { Margin = new(0, 8, 8, 8) };
         analysisButton.FontWeight = FontWeights.SemiBold;
@@ -21,7 +40,10 @@ internal sealed partial class HistoryPage
         sourceState.TextWrapping = TextWrapping.NoWrap;
         sourceState.TextTrimming = TextTrimming.CharacterEllipsis;
         sourceState.Opacity = .85;
-        var primary = new ActionRow(Group(analysisButton, Group(loadButton, live)), sourceState)
+        var displayLabel = Ui.Text("伤害浮窗当前显示：");
+        displayLabel.VerticalAlignment = VerticalAlignment.Center;
+        displayLabel.Margin = new(0, 0, 2, 6);
+        var primary = new ActionRow(analysisButton, Group(displayLabel, Group(loadButton, liveButton), sourceState))
             { Margin = new(0, 14, 0, 6) };
         body.Children.Add(summary);
         body.Children.Add(primary);
@@ -160,7 +182,7 @@ internal sealed partial class HistoryPage
         foreach (var button in new[] { analysisButton, loadButton, exportButton, folder, renameButton, removeButton })
         {
             if (button == exportButton || button == removeButton) menu.Items.Add(new Separator());
-            var item = new MenuItem { Header = button.Content, InputGestureText = button == renameButton ? "F2" : "" };
+            var item = new MenuItem { Header = button == loadButton ? "在伤害浮窗显示选中记录" : button.Content, InputGestureText = button == renameButton ? "F2" : "" };
             item.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = button });
             item.Click += (_, _) => Invoke(button);
             menu.Items.Add(item);

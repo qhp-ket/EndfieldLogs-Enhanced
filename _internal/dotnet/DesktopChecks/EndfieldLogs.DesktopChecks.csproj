@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <TargetFramework>net10.0-windows10.0.19041.0</TargetFramework>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <WindowsSdkPackageVersion>10.0.19041.57</WindowsSdkPackageVersion>
+    <UseWPF>true</UseWPF>
+    <OutputType>Exe</OutputType>
+    <ApplicationManifest>../Desktop/app.manifest</ApplicationManifest>
+    <AssemblyName>EndfieldLogs.DesktopChecks</AssemblyName>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="../Desktop/EndfieldLogs.Desktop.csproj" />
+  </ItemGroup>
+  <Import Project="../Desktop/PortableHost.props" />
+</Project>

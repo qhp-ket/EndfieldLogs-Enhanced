@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Vision;
 using System.Net;
 using System.Net.Sockets;
 using System.Net.WebSockets;
@@ -18,28 +19,59 @@ public sealed class LoopbackWebSocketServer(int port, string browserToken, Func<
     {
         public readonly Channel<string> Messages = Channel.CreateBounded<string>(new BoundedChannelOptions(1024) { SingleReader = true });
         public readonly CancellationTokenSource Stop = new();
-        public readonly Channel<string> Visual = Channel.CreateBounded<string>(new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
-        public bool Combo;
-        public bool ReceiveCombo;
+        public readonly Channel<bool> Visual = Channel.CreateBounded<bool>(1);
+        public readonly Dictionary<string, string> Latest = [];
+        public HudModules Requested, Receive;
+        public void Offer(string type, string message)
+        {
+            if ((Receive & HudStreams.Module(type)) == 0) return;
+            Latest[type] = message;
+            Visual.Writer.TryWrite(true);
+        }
     }
     private readonly object gate = new(), eventGate = new();
     private readonly HashSet<Client> clients = [];
     private readonly List<BattleLogEvent> batch = [];
     private bool started;
-    private readonly OverlaySnapshotGate comboGate = new();
-    private string? latestCombo;
-    public bool HasComboSubscribers { get { lock (gate) return clients.Any(client => client.Combo); } }
+    private readonly HudMessageGate hudGate = new();
+    private readonly Dictionary<string, EvidenceObject> latest = [];
+    public HudModules RequestedHud
+    {
+        get
+        {
+            lock (gate)
+            {
+                var demand = HudModules.None;
+                foreach (var client in clients) demand |= client.Requested;
+                return demand;
+            }
+        }
+    }
+    public bool HasComboSubscribers => (RequestedHud & HudModules.Combo) != 0;
     public Uri? Endpoint { get; private set; }
 
     public void BroadcastHello() => Broadcast(JsonContract.Serialize(hello()));
-    public void PublishCombo(EvidenceObject message)
+    public void PublishCombo(EvidenceObject message) => PublishHud(message);
+    public void PublishHud(EvidenceObject message)
     {
         lock (gate)
         {
-            if (message.Get("snapshot") is not EvidenceObject snapshot || snapshot.Get("slots") is not EvidenceArray || !comboGate.Accept(message, "combo_snapshot", 2)) return;
-            latestCombo = TraceData.Json(message);
-            foreach (var client in clients.Where(client => client.ReceiveCombo)) client.Visual.Writer.TryWrite(latestCombo);
+            if (!hudGate.Accept(message, out var type)) return;
+            latest[type] = message;
+            string? json = null;
+            foreach (var client in clients)
+                if ((client.Receive & HudStreams.Module(type)) != 0)
+                    client.Offer(type, json ??= TraceData.Json(message));
         }
+    }
+    internal void RetainHud(HudModules active)
+    {
+        lock (gate)
+            foreach (var type in HudStreams.Names(~active))
+            {
+                latest.Remove(type);
+                foreach (var client in clients) client.Latest.Remove(type);
+            }
     }
 
     private void Broadcast(string message)
@@ -138,8 +170,11 @@ public sealed class LoopbackWebSocketServer(int port, string browserToken, Func<
                 using SemaphoreSlim sendGate = new(1, 1);
                 lock (gate)
                 {
-                    client.Combo = request.Combo; client.ReceiveCombo = request.ReceiveCombo; clients.Add(client);
-                    if (request.ReceiveCombo && latestCombo is not null) client.Visual.Writer.TryWrite(latestCombo);
+                    client.Requested = request.Extra | (request.Combo ? HudModules.Combo : HudModules.None);
+                    client.Receive = request.Extra | (request.ReceiveCombo ? HudModules.Combo : HudModules.None);
+                    clients.Add(client);
+                    foreach (var (type, message) in latest)
+                        if ((client.Receive & HudStreams.Module(type)) != 0) client.Offer(type, TraceData.Json(message));
                 }
                 async ValueTask Send(string message)
                 {
@@ -170,7 +205,12 @@ public sealed class LoopbackWebSocketServer(int port, string browserToken, Func<
                             await Send(PythonSortedJson.Serialize(analysis.Result.ToEvidence(), compact: true)).ConfigureAwait(false);
                         }
                         while (client.Messages.Reader.TryRead(out var message)) await Send(message).ConfigureAwait(false);
-                        while (client.Visual.Reader.TryRead(out var message)) await Send(message).ConfigureAwait(false);
+                        if (client.Visual.Reader.TryRead(out _))
+                        {
+                            string[] updates;
+                            lock (gate) { updates = client.Latest.Values.ToArray(); client.Latest.Clear(); }
+                            foreach (var update in updates) await Send(update).ConfigureAwait(false);
+                        }
                     }
                 }
                 async Task ReadLoop()

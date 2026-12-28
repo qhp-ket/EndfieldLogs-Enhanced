@@ -35,7 +35,11 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
         check = Ui.Button("检查更新", () => _ = CheckAsync(true));
         install = Ui.Button("一键更新", () => _ = coordinator.BeginAsync());
         local = Ui.Button("从本地安装…", SelectLocal);
-        cancel = Ui.Button("取消下载", coordinator.Cancel);
+        cancel = Ui.Button("取消下载", () =>
+        {
+            if (coordinator.Phase == UpdatePhase.Waiting) coordinator.InstallNextLaunch();
+            else coordinator.Cancel();
+        });
         download = Ui.Button("前往下载", () =>
         {
             if (Release is null) return;
@@ -81,10 +85,16 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
         cancel.Visibility = waiting || phase == UpdatePhase.Downloading ? Visibility.Visible : Visibility.Collapsed;
         (install.Content, cancel.Content) = phase switch
         {
-            UpdatePhase.Waiting => ("停止抓包并更新", "稍后安装"),
-            UpdatePhase.Deferred => ("继续安装", "放弃更新"),
+            UpdatePhase.Waiting => ("停止抓包并更新", "下次启动时安装"),
+            UpdatePhase.Deferred => ("立即安装", "放弃更新"),
             _ => (coordinator.Retry ? "重试更新" : "一键更新", "取消下载")
         };
+    }
+
+    internal Task ShutdownAsync()
+    {
+        coordinator.Changed -= Render;
+        return coordinator.ShutdownAsync();
     }
 
     public void Dispose()

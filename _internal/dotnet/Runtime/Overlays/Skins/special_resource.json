@@ -1,0 +1,53 @@
+{
+  "schema_version": 2,
+  "name": "特殊资源",
+  "settings": [
+    {
+      "key": "segment_width",
+      "label": "进度条宽度",
+      "type": "slider",
+      "min": 72,
+      "max": 240,
+      "default": 108
+    },
+    {
+      "key": "theme",
+      "label": "背景模式",
+      "type": "select",
+      "default": "transparent",
+      "legacy_field": "overlay_theme",
+      "options": [
+        {
+          "value": "endfield",
+          "label": "终末地"
+        },
+        {
+          "value": "light",
+          "label": "浅色"
+        },
+        {
+          "value": "dark",
+          "label": "深色"
+        },
+        {
+          "value": "transparent",
+          "label": "透明背景"
+        }
+      ]
+    }
+  ],
+  "window": {
+    "min_width": 152,
+    "min_height": 38,
+    "default_width": 338,
+    "default_height": 134
+  },
+  "modules": [
+    {
+      "type": "special_resource"
+    }
+  ],
+  "layout": {
+    "direction": "single"
+  }
+}

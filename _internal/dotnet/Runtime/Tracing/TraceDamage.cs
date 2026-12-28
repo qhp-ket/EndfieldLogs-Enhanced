@@ -7,9 +7,19 @@ namespace EndfieldLogs.Runtime.Tracing;
 
 public sealed partial class TraceBridge
 {
-    private string SourceSkill(EvidenceObject e, string prefix = "") => ResolveSkill(e.Get(prefix + "template_str_id"), e.Get(prefix + "template_int_id")) ?? Text(e.Get(prefix + "template_str_id"), "unknown");
-    private string? StructuredSource(EvidenceObject e, string prefix = "") => ResolveSkill(e.Get(prefix + "template_str_id"), e.Get(prefix + "template_int_id"))
-        ?? (Truth(e.Get(prefix + "template_str_id")) ? S(e.Get(prefix + "template_str_id")) : null);
+    private string SourceSkill(EvidenceObject e, string prefix = "") => StructuredSource(e, prefix) ?? "unknown";
+
+    private string? StructuredSource(EvidenceObject e, string prefix = "")
+    {
+        var label = e.Get(prefix + "template_str_id");
+        if (Truth(label)) return S(label);
+        var id = e.Get(prefix + "template_int_id");
+        // Skill and buff numbers overlap. Keep even unresolved buffs out of the numeric skill lookup.
+        if (Text(e.Get(prefix + "template_type")).Equals("Buff", StringComparison.OrdinalIgnoreCase))
+            return Int(id) is { Sign: >= 0 } number ? identities?.Buffs.GetValueOrDefault(I(number)) ?? "buff_" + I(number) : null;
+        return ResolveSkill(label, id);
+    }
+
     private void Atb(EvidenceObject e, long ts)
     {
         if (eventOutput is not null)

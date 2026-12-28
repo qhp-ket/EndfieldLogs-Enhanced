@@ -16,10 +16,27 @@ SPEC.loader.exec_module(portable)
 
 
 class DotnetPortableTests(unittest.TestCase):
+    def test_no_desktop_checks_in_publish(self):
+        app = self.stage / (portable.APP + '.dll')
+        app.write_bytes(b'EndfieldLogs.Desktop.Verification')
+        with self.assertRaises(ValueError):
+            portable.reject_desktop_checks(self.stage)
+        app.write_bytes('--benchmark-interface'.encode('utf-16-le'))
+        with self.assertRaises(ValueError):
+            portable.reject_desktop_checks(self.stage)
+        app.write_bytes(b'RawLogVerification')
+        portable.reject_desktop_checks(self.stage)
+        (self.stage / 'EndfieldLogs.DesktopChecks.dll').touch()
+        with self.assertRaises(ValueError):
+            portable.reject_desktop_checks(self.stage)
+
     def test_source_archive_keeps_wpf_style_dictionary(self):
         portable.copy_source(self.stage)
         resource = '_internal/dotnet/Desktop/Presentation/CompactControls.xaml'
         with zipfile.ZipFile(self.stage / portable.SOURCE) as bundle:
+            self.assertIn('_internal/dotnet/Desktop/PortableHost.props', bundle.namelist())
+            self.assertFalse(any('/DesktopChecks/' in path or '/Desktop/Verification/' in path
+                                 for path in bundle.namelist()))
             self.assertEqual(bundle.read(resource), (portable.ROOT / resource).read_bytes())
             self.assertFalse(any('/obj/' in name or '/bin/' in name for name in bundle.namelist()))
 

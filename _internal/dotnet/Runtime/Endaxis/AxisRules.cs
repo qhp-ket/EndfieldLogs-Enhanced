@@ -1,6 +1,7 @@
 using System.Text.Json;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Runtime.History;
 using static EndfieldLogs.Runtime.Endaxis.EndaxisExport;
 
 namespace EndfieldLogs.Runtime.Endaxis;
@@ -36,6 +37,17 @@ internal sealed class AxisRules(ResourceFiles resources)
     internal static AxisOperator? BySlug(string slug) => Operators.Value.FirstOrDefault(o => o.Slug == slug);
     internal static AxisOperator? ByKey(string key) => Operators.Value.FirstOrDefault(o => o.Key == Normalize(key));
     internal static string Normalize(string id) => id.Replace("chr_0002_endminm", "chr_0003_endminf", StringComparison.Ordinal);
+    // Only freshly exported scenarios use stage defaults. Imported projects own their resource rules.
+    private readonly Lazy<EvidenceObject> energy = new(() => EnergyObservations.Rules(resources));
+    internal (double Capacity, double Initial, double Recovery, double Finisher) ExportEnergy(EvidenceObject report)
+    {
+        var (stage, capacity) = EnergyObservations.StageRules(report, energy.Value);
+        var initial = Number(stage, "initial_value") ?? 200;
+        var recovery = Number(stage, "base_recovery_per_second")
+            ?? (Number(energy.Value, "base_recovery_per_second") ?? 8) * (Number(stage, "recovery_multiplier") ?? 1);
+        return (capacity, Math.Clamp(initial, 0, capacity), recovery, Number(stage, "finisher_recovery") ?? 100);
+    }
+
     private readonly Lazy<Dictionary<string, EvidenceObject>> gear = new(() =>
         Rows((resources.ReadRelative("data/local_tables/equip/pieces.json") as EvidenceObject)?.Get("entries"))
             .ToDictionary(r => Text(r, "itemId")));

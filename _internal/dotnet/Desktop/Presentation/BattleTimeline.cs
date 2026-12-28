@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Diagnostics;
 using System.Windows;
 using System.Windows.Input;
 using System.Windows.Controls;
@@ -31,7 +30,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
     private sealed record MarkDecoration(DrawingGroup Drawing, Rect Block, Rect Underline, Brush Fill, bool Buff, bool Fallback);
     private readonly Dictionary<TimelineMark, List<MarkDecoration>> decorations = [];
     internal int ContentRenderCount { get; private set; }
-    internal Action<double, long>? RenderMeasured { get; set; }
+    internal Action<bool>? RenderingChanged { get; set; }
     protected override int VisualChildrenCount => 1;
     protected override Visual GetVisualChild(int index) => index == 0 ? reference : throw new ArgumentOutOfRangeException(nameof(index));
     private readonly List<(Rect Bounds, TimelineMark Mark)> hitAreas = [];
@@ -241,9 +240,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
     }
     protected override void OnRender(DrawingContext dc)
     {
-        var measured = RenderMeasured;
-        var started = measured is null ? 0 : Stopwatch.GetTimestamp();
-        var allocated = measured is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+        RenderingChanged?.Invoke(true);
         ContentRenderCount++;
         base.OnRender(dc); decorations.Clear(); hitAreas.Clear(); inputHitAreas.Clear(); labelHitAreas.Clear(); inputSpans.Clear(); settingsAreas.Clear(); expandAreas.Clear(); labelText.Clear(); collectLabels = true; BuffChangeMarkers = 0; var lanes = Lanes(); var tracks = Tracks(); var ink = Ink;
         dc.DrawRectangle(CanvasBackground, null, new Rect(RenderSize));
@@ -347,7 +344,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
         DrawInputs(dc, inputs, lanes.Length, rowHeight, X);
         if (lanes.Length == 0 && !inputs.ExtraRow && ObservationRows == 0) Text(dc, "没有对应的施放或命中证据", new Point(12, Header + 8), ink);
         collectLabels = false; DrawPinnedLabels(dc, ticks, tracks, rowHeight); UpdateReference();
-        measured?.Invoke(Stopwatch.GetElapsedTime(started).TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - allocated);
+        RenderingChanged?.Invoke(false);
     }
     private void Hover(object sender, MouseEventArgs args)
     {

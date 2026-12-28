@@ -257,7 +257,9 @@ internal sealed class SettingsPage : DockPanel
         Example("诀", "附着提供者可分得普通腐蚀的部分减抗收益。提高上限和延长时间的收益归诀。");
         Example("弭弗、骏卫", "破防提供者可分得猛击、碎甲及碎甲后续增伤的部分贡献。");
         Example("洛茜、祀", "连携判定到附着消耗时，附着提供者可分得部分额外伤害。");
-        Example("别礼、伊冯", "别礼的斩击和伊冯的战技只分配消耗附着带来的额外伤害。");
+        Example("别礼、伊冯", "别礼斩击、伊冯战技只分附着带来的额外伤害。伊冯终结技消耗冻结时只分追加段。");
+        Example("弧光、狼卫", "弧光消耗导电、狼卫消耗导电或燃烧时，状态提供者可分得部分追加攻击伤害。");
+        Example("艾尔黛拉", "消耗腐蚀施加脆弱时，从脆弱收益中分配。冲撞本体和一潜强化归艾尔黛拉。");
         StackPanel content = new();
         var heading = Ui.Text("干员示例");
         heading.FontWeight = FontWeights.SemiBold;

@@ -7,11 +7,20 @@ namespace EndfieldLogs.Runtime.Vision;
 public sealed class VisionSlotTracker
 {
     private string state = "unknown";
-    private double? progress, remaining, lastValid, lastMovement, estimateAt, estimateProgress;
+    private double? progress, remaining, lastValid, lastMovement, estimateAt, estimateProgress, lowerAt;
+    private double lowerAmount;
     private long? lastFrame;
     private readonly List<(double Time, double Progress)> samples = [];
-    private bool held;
-    public void Invalid(double now) { samples.Clear(); held = lastValid is not null; }
+    private bool held, fixedRail, confirmedReady;
+    public void Invalid(double now) { samples.Clear(); lowerAt = null; held = lastValid is not null; }
+    // A whole panel can disappear into the pause menu. Without evidence that the game is
+    // still running, keep the last countdown rather than advancing it on the wall clock.
+    internal void PanelMissing(double now)
+    {
+        Invalid(now);
+        estimateAt = null;
+    }
+
     public EvidenceObject Feed(VisionObservation observation, double now, long frameId)
     {
         if (frameId == lastFrame)
@@ -19,38 +28,46 @@ public sealed class VisionSlotTracker
         lastFrame = frameId;
         if (!observation.Readable || observation.Progress is null && !observation.Empty && !observation.Dead)
         { Invalid(now); return Payload(now); }
+        // Grey / white near-full rails alternate during a switch. Require a stable drop before
+        // allowing another cooldown cycle. A predicted ready state never blocks an actual reading.
+        if ((fixedRail || observation.FixedRail) && confirmedReady && !observation.Ready && !observation.Empty && !observation.Dead &&
+            observation.Progress is double lower)
+        {
+            var corroborated = lower < .8 && now - lowerAt is > 0 and <= .45 && Math.Abs(lower - lowerAmount) < .15;
+            lowerAt = lower < .8 ? now : null; lowerAmount = lower;
+            if (!corroborated)
+            {
+                lastValid = now; held = false;
+                return Payload(now);
+            }
+        }
+        lowerAt = null;
         lastValid = now; held = false;
         var desired = observation.Empty ? "empty" : observation.Dead ? "dead" : observation.Ready ? "ready" : "cooldown";
-        if (desired != state) samples.Clear(); state = desired; var value = observation.Progress; var old = progress;
+        confirmedReady = desired == "ready";
+        if (desired != state) { samples.Clear(); fixedRail = false; }
+        fixedRail |= observation.FixedRail;
+        state = desired; var value = observation.Progress; var old = progress;
         if (value is not null && (old is null || Math.Abs(value.Value - old.Value) > .001)) lastMovement = now;
-        progress = value; remaining = estimateAt = estimateProgress = null;
+        var stationary = fixedRail && value == old && state == "cooldown";
+        progress = value;
+        if (!stationary) remaining = null;
+        estimateAt = estimateProgress = null;
         if (state != "cooldown" || value is null) samples.Clear();
         else
         {
             if (old is not null && (value < old - .015 || value - old > .2)) samples.Clear();
             samples.Add((now, value.Value)); if (samples.Count > 128) samples.RemoveAt(0);
             while (samples.Count > 0 && now - samples[0].Time > 3) samples.RemoveAt(0);
-            if (lastMovement is not null && now - lastMovement > .2) samples.Clear();
-            if (samples.Count > 0 && now - samples[0].Time >= .75)
+            if (ComboSpeed.Estimate(samples, now, value.Value, lastMovement, fixedRail) is double speed)
             {
-                var recent = samples.Where(p => now - p.Time <= .75).ToArray();
-                if (recent.Length > 1 && value - recent[0].Progress > .003)
-                {
-                    var slopes = samples.Zip(samples.Skip(1)).Where(p => p.Second.Time > p.First.Time && p.Second.Progress > p.First.Progress)
-                        .Select(p => (p.Second.Progress - p.First.Progress) / (p.Second.Time - p.First.Time)).ToArray();
-                    if (slopes.Length > 0)
-                    {
-                        var speed = Median(slopes); var spread = Median(slopes.Select(s => Math.Abs(s - speed)).ToArray());
-                        if (speed > .001 && spread < Math.Max(.002, speed * .3))
-                        { remaining = Math.Max(0, (1 - value.Value) / speed * 1000); estimateAt = now; estimateProgress = value; }
-                    }
-                }
+                remaining = Math.Max(0, (1 - value.Value) / speed * 1000);
+                estimateAt = now; estimateProgress = value;
             }
         }
         return Payload(now);
     }
-    private static double Median(double[] values)
-    { Array.Sort(values); var middle = values.Length / 2; return values.Length % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle]; }
+
     public EvidenceObject Payload(double now)
     {
         var stale = lastValid is null || now - lastValid > 1; var value = progress; var estimate = remaining;

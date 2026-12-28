@@ -12,9 +12,9 @@ public sealed record ControlSegment(double Start, double End, string Character, 
 /// <summary>Shared energy observations and explicit estimates. They never modify combat results.</summary>
 public static class EnergyObservations
 {
-    private static IEnumerable<EvidenceObject> Rows(EvidenceValue value) => value is EvidenceArray array ? array.Items.OfType<EvidenceObject>() : [];
-    private static string Text(EvidenceValue value) => value is EvidenceText text ? text.Value : "";
-    private static double? Number(EvidenceValue value) => value is EvidenceBoolean flag ? flag.Value ? 1 : 0
+    internal static IEnumerable<EvidenceObject> Rows(EvidenceValue value) => value is EvidenceArray array ? array.Items.OfType<EvidenceObject>() : [];
+    internal static string Text(EvidenceValue value) => value is EvidenceText text ? text.Value : "";
+    internal static double? Number(EvidenceValue value) => value is EvidenceBoolean flag ? flag.Value ? 1 : 0
         : SettingsData.Number(value, double.NaN) is var number && double.IsFinite(number) ? number : null;
     private static IReadOnlyList<EvidenceObject> Observations(EvidenceObject snapshot) => Rows(snapshot.Get("atb_events"))
         .Where(row => Number(row.Get("ts_ms_from_start")) is not null).Select(row =>
@@ -40,12 +40,26 @@ public static class EnergyObservations
         }
         return result;
     }
-    public static EnergySeries Build(EvidenceObject snapshot, EvidenceObject? rules = null)
+    internal static (EvidenceObject Stage, double Capacity) StageRules(EvidenceObject snapshot, EvidenceObject rules)
+    {
+        var id = snapshot.Get("battle") is EvidenceObject battle ? Text(battle.Get("dungeon_context_id")) : "";
+        var stage = (rules.Get("stages") as EvidenceObject)?.Get(id) as EvidenceObject ?? SettingsData.Empty();
+        var capacity = Number(stage.Get("capacity")) ?? Number(rules.Get("capacity"));
+        return (stage, capacity is > 0 ? capacity.Value : 300);
+    }
+
+    public static EnergySeries Build(EvidenceObject snapshot, EvidenceObject? rules = null) =>
+        Calculate(snapshot, rules, EnergyCurve.Changes(snapshot));
+
+    internal static EnergySeries Calculate(EvidenceObject snapshot, EvidenceObject? rules, EnergyChange[] changes)
     {
         if (snapshot.Get("axis_sp") is EvidenceArray)
         {
             var points = Rows(snapshot.Get("axis_sp")).ToArray();
             var cap = Number(snapshot.Get("axis_capacity"));
+            var readings = points.ToLookup(row => Number(row.Get("time_ms"))!.Value);
+            foreach (var group in changes.GroupBy(c => c.Time))
+                EnergyCurve.PlaceSteps(group.ToArray(), readings[group.Key], null, cap);
             var spans = points.Zip(points.Skip(1), (a, b) =>
             {
                 var start = Number(a.Get("time_ms"))!.Value;
@@ -58,19 +72,30 @@ public static class EnergyObservations
         }
         var samples = Observations(snapshot).Where(row => Number(row.Get("value")) is not null).Select(row =>
         { var values = row.Fields.ToDictionary(); values["value"] = new EvidenceReal(Number(row.Get("value"))!.Value); return new EvidenceObject(values); }).ToArray();
-        if (samples.Length == 0) return new([], [], null, null, ["没有技力锚点，无法推算初始值"]);
         rules ??= SettingsData.Empty();
-        var battle = snapshot.Get("battle") as EvidenceObject; var stageId = battle is null ? "" : Text(battle.Get("dungeon_context_id"));
-        var stage = (rules.Get("stages") as EvidenceObject)?.Get(stageId) as EvidenceObject ?? SettingsData.Empty();
-        var knownCapacity = Number(stage.Get("capacity")); if (knownCapacity < samples.Max(row => Number(row.Get("value"))!.Value)) knownCapacity = null;
+        var battle = snapshot.Get("battle") as EvidenceObject;
+        var (stage, limit) = StageRules(snapshot, rules);
+        double? knownCapacity = limit;
+        if (samples.Length == 0) return new([], [], knownCapacity, null, ["没有技力锚点，无法推算初始值"]);
+        // A higher observation contradicts the table but does not establish a new upper bound.
+        if (samples.Any(row => Number(row.Get("value")) > knownCapacity)) knownCapacity = null;
         var capacity = knownCapacity is > 0 ? knownCapacity.Value : double.PositiveInfinity;
-        List<(double Time, double Cost)> costs = []; List<(double Start, double End)> pauses = []; HashSet<string> missing = [];
+        var spent = changes.Where(c => c.Kind == "spent").ToLookup(c => c.Time);
+        Dictionary<double, double> costs = []; List<(double Start, double End)> pauses = []; HashSet<string> missing = [];
         foreach (var cast in Rows(snapshot.Get("casts")))
         {
             var stamp = Number(cast.Get("ts_ms_from_start")); if (stamp is null) continue;
             var skill = Text(cast.Get("skill_key")); var rule = (rules.Get("skills") as EvidenceObject)?.Get(skill) as EvidenceObject;
             if (rule is not null && Number(rule.Get("cost")) is { } cost)
-            { if (cost > 0) { costs.Add((stamp.Value, cost)); pauses.Add((stamp.Value, stamp.Value + 500)); } }
+            {
+                if (cost > 0 && cast.Get("energy_cost_waived") is not EvidenceBoolean { Value: true })
+                {
+                    pauses.Add((stamp.Value, stamp.Value + 500));
+                    // A recorded expense replaces the matching cast, not unrelated or pre-battle casts.
+                    if (!spent[stamp.Value].Any(c => c.Skill.Length == 0 || c.Skill == skill))
+                        costs[stamp.Value] = costs.GetValueOrDefault(stamp.Value) + cost;
+                }
+            }
             else if (skill.EndsWith("_normal_skill", StringComparison.Ordinal)) missing.Add("部分战技消耗未知");
             if (skill.EndsWith("_ultimate_skill", StringComparison.Ordinal))
             {
@@ -79,27 +104,9 @@ public static class EnergyObservations
             }
         }
         var end = Math.Max(battle is null ? 0 : Number(battle.Get("duration_ms")) ?? 0, Number(samples[^1].Get("time_ms"))!.Value);
-        List<EnergySegment> segments = []; var lastRecovery = Number(stage.Get("base_recovery_per_second"));
-        for (var index = 0; index < samples.Length; index++)
-        {
-            var point = samples[index]; var start = Number(point.Get("time_ms"))!.Value;
-            var stop = index + 1 < samples.Length ? Number(samples[index + 1].Get("time_ms"))!.Value : end;
-            var recovery = Number(point.Get("recovery_speed")); if (recovery is not null) lastRecovery = recovery; else recovery = lastRecovery;
-            if (stop <= start) continue;
-            if (recovery is null) { missing.Add("恢复速度未知的区间不补画；不套用普通关卡 8/s"); continue; }
-            SortedSet<double> boundaries = [start, stop]; Dictionary<double, double> deductions = [];
-            foreach (var (stamp, cost) in costs) if (start < stamp && stamp < stop) { boundaries.Add(stamp); deductions[stamp] = deductions.GetValueOrDefault(stamp) + cost; }
-            foreach (var (left, right) in pauses) { if (start < left && left < stop) boundaries.Add(left); if (start < right && right < stop) boundaries.Add(right); }
-            var value = Number(point.Get("value"))!.Value; var edges = boundaries.ToArray();
-            for (var edge = 0; edge + 1 < edges.Length; edge++)
-            {
-                var left = edges[edge]; var right = edges[edge + 1]; value = Math.Max(0, value - deductions.GetValueOrDefault(left));
-                var rate = pauses.Any(pause => pause.Start <= left && left < pause.End) ? 0 : recovery.Value;
-                var final = Math.Max(0, Math.Min(capacity, value + rate * (right - left) / 1000));
-                segments.Add(new(left, right, value, final, rate, capacity)); value = final;
-            }
-        }
-        if (knownCapacity is null) missing.Add("本关技力上限未知，未按普通关卡 300 截断；图形纵轴不是上限");
+        var segments = EnergyCurve.Integrate(samples, changes, costs, pauses, end, capacity,
+            Number(stage.Get("base_recovery_per_second")), missing);
+        if (knownCapacity is null) missing.Add("实测技力超过配置上限，保留原值；图形纵轴不是上限");
         if (Number(samples[0].Get("time_ms")) > 0) missing.Add("初始技力未知，不从普通关卡初始值补画");
         var notes = new[] { "实心点为实测；虚线为自然恢复及已知战技消耗推算，锚点到来即校正", "闪避、动态返还、脱战与恢复暂停可能缺失；推算不能当作精确实测" }.Concat(missing.Order(PythonDisplay.CodePointComparer)).ToArray();
         return new(samples, segments, knownCapacity, samples.Where(row => Number(row.Get("time_ms")) == 0).Select(row => Number(row.Get("value"))).FirstOrDefault(), notes);

@@ -1,0 +1,64 @@
+{
+  "schema_version": 2,
+  "name": "BUFF 倒计时",
+  "settings": [
+    {
+      "key": "scope",
+      "label": "生效范围",
+      "type": "select",
+      "default": "all",
+      "options": [
+        { "value": "all", "label": "全部效果" },
+        { "value": "team", "label": "仅全队生效" },
+        { "value": "active", "label": "仅主控生效" }
+      ]
+    },
+    {
+      "key": "max_rows",
+      "label": "最多显示",
+      "type": "slider",
+      "min": 1,
+      "max": 12,
+      "default": 5
+    },
+    {
+      "key": "theme",
+      "label": "背景模式",
+      "type": "select",
+      "default": "transparent",
+      "legacy_field": "overlay_theme",
+      "options": [
+        {
+          "value": "endfield",
+          "label": "终末地"
+        },
+        {
+          "value": "light",
+          "label": "浅色"
+        },
+        {
+          "value": "dark",
+          "label": "深色"
+        },
+        {
+          "value": "transparent",
+          "label": "透明背景"
+        }
+      ]
+    }
+  ],
+  "window": {
+    "min_width": 152,
+    "min_height": 38,
+    "default_width": 370,
+    "default_height": 204
+  },
+  "modules": [
+    {
+      "type": "buff_duration"
+    }
+  ],
+  "layout": {
+    "direction": "single"
+  }
+}

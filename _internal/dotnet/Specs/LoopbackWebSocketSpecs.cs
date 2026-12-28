@@ -4,6 +4,8 @@ using System.Text.Json.Nodes;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Models;
 using EndfieldLogs.Runtime.Realtime;
+using EndfieldLogs.Runtime.Vision;
+using EndfieldLogs.Runtime.Tracing;
 
 internal static class LoopbackWebSocketSpecs
 {
@@ -108,6 +110,31 @@ internal static class LoopbackWebSocketSpecs
             check(Read(visualAgain)["sequence"]!.GetValue<int>() == 1 && Volatile.Read(ref subscriptionCalls) == beforeVisual,
                 "A reconnecting visual client immediately receives the retained snapshot with no full report subscription");
             Wait(visualAgain.CloseAsync(WebSocketCloseStatus.NormalClosure, "", stop.Token));
+            using ClientWebSocket special = new();
+            Wait(special.ConnectAsync(new(endpoint, "?analysis=none&combo=0&ultimate_snapshot=1&resource_snapshot=1"), stop.Token));
+            check(Read(special)["type"]!.GetValue<string>() == "hello" &&
+                (server.RequestedHud & (HudModules.Ultimate | HudModules.Resources | HudModules.Buffs)) == (HudModules.Ultimate | HudModules.Resources),
+                "Native subscribers request visual topics individually without opting into timer or analysis output");
+            HudMailbox hud = new();
+            hud.Post(HudStreams.Buffs, TraceData.Make(("rows", Array.Empty<object>())));
+            hud.Post(HudStreams.Resources, TraceData.Make(("rows", Array.Empty<object>())));
+            hud.Post(HudStreams.Ultimate, TraceData.Make(("slots", Array.Empty<object>())));
+            foreach (var msg in hud.Drain()) server.PublishHud(msg);
+            var received = new[] { Read(special)["type"]!.GetValue<string>(), Read(special)["type"]!.GetValue<string>() };
+            check(received.ToHashSet().SetEquals([HudStreams.Resources, HudStreams.Ultimate]) &&
+                Volatile.Read(ref subscriptionCalls) == beforeVisual, "Two visual streams coexist on the socket without other data");
+            Wait(special.CloseAsync(WebSocketCloseStatus.NormalClosure, "", stop.Token));
+            server.RetainHud(HudModules.Ultimate);
+            using ClientWebSocket restored = new();
+            Wait(restored.ConnectAsync(new(endpoint, "?analysis=none&combo=0&resource_snapshot=1&buff_duration_snapshot=1&ultimate_snapshot=1"), stop.Token));
+            Read(restored);
+            var latest = Read(restored);
+            hud.Post(HudStreams.Buffs, TraceData.Make(("rows", new[] { TraceData.Make(("name", "new")) })));
+            server.PublishHud(hud.Drain().Single());
+            var fresh = Read(restored);
+            check(latest["type"]!.GetValue<string>() == HudStreams.Ultimate && fresh["type"]!.GetValue<string>() == HudStreams.Buffs &&
+                fresh["snapshot"]!["rows"]![0]!["name"]!.GetValue<string>() == "new", "A removed HUD subscription has no stale value to replay");
+            Wait(restored.CloseAsync(WebSocketCloseStatus.NormalClosure, "", stop.Token));
         }
         finally
         {

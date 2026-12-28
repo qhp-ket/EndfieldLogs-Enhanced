@@ -61,6 +61,8 @@ public sealed record OverlaySettings
     public bool Hidden { get; init; }
     public bool Locked { get; init; }
     public bool ClickThrough { get; init; }
+    public bool HideTitleBar { get; init; }
+    public bool Borderless { get; init; }
     public double Opacity { get; init; } = 1;
     public double Scale { get; init; } = 1;
     public double FontScale { get; init; } = 1;
@@ -68,12 +70,15 @@ public sealed record OverlaySettings
     public EvidenceObject TemplateSettings { get; init; } = SettingsData.Empty();
     public string BarMode { get; init; } = "rdps";
     public IReadOnlyList<string> VisibleColumns { get; init; } = ["damage", "damage_rate", "rdamage", "rdamage_rate"];
-    public string Theme { get; init; } = "light";
+    public string Theme { get; init; } = "transparent";
 }
 
 public sealed record ApplicationSettings
 {
     public required ServiceSettings Service { get; init; }
+    public bool LockAllOverlays { get; init; }
+    public bool ClickThroughAllOverlays { get; init; }
+    public bool HideAllOverlayTitles { get; init; }
     public IReadOnlyList<OverlaySettings> Overlays { get; init; } = [];
     public string ThemeMode { get; init; } = "system";
     public int FontPercent { get; init; } = 115;

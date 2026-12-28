@@ -54,7 +54,7 @@ internal sealed partial class BattleTimeline
         if (height >= 62 * fontScale) Text(dc, "100 点 = 1 格", new(6, top + 45 * fontScale), ink, 10);
         var maximum = energyMaximum ??= Energy.Samples.Select(row => EvidenceView.Number(row.Get("value")) ?? 0)
             .Concat(Energy.Segments.SelectMany(row => new[] { row.StartValue, row.EndValue }))
-            .Concat(energyChanges.SelectMany(row => new[] { row.Before ?? 0, row.After ?? 0 })).Append(1).Max();
+            .Concat(energyChanges.SelectMany(row => new[] { row.Before ?? 0, row.After ?? 0 })).Append(Energy.Capacity ?? 1).Max();
         double Y(double value) => top + height - 12 - value / maximum * Math.Max(1, height - 12 - 22 * fontScale);
         var grid = axisGridPen;
         for (var tick = 0; Energy.Samples.Count > 0 && tick <= 2; tick++)

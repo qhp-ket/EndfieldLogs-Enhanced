@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -14,8 +13,10 @@ namespace EndfieldLogs.Desktop.Overlays;
 /// <summary>Native layered HWND with on-demand Direct2D drawing. Desktop alpha stays outside the captured pixels.</summary>
 internal sealed class OverlayWindow
 {
-    internal readonly record struct RenderCost(double LayoutMs, double DrawSubmitMs, double PresentMs, long AllocatedBytes);
-    internal Action<RenderCost>? RenderMeasured { get; set; }
+    internal enum RenderStage { Layout, Draw, Present, Complete }
+    internal Action<RenderStage>? RenderStageChanged { get; set; }
+    internal event Action? ReturnLiveRequested;
+    private OverlayAction pressedAction;
     [DllImport("user32.dll", SetLastError = true)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowPos(nint hwnd, nint insertAfter, int x, int y, int width, int height, uint flags);
     [DllImport("user32.dll", CharSet = CharSet.Unicode)] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool SetWindowText(nint hwnd, string text);
     [DllImport("user32.dll")] [return: MarshalAs(UnmanagedType.Bool)] private static extern bool ValidateRect(nint hwnd, nint area);
@@ -30,6 +31,10 @@ internal sealed class OverlayWindow
     private ToolTip? tooltip;
     private readonly Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
     private DispatcherOperation? render;
+    private DispatcherTimer? pulseFrame;
+    private bool lockAll, throughAll, hideTitles;
+    internal bool Locked => lockAll || Entry.Locked;
+    internal bool ClickThrough => throughAll || Entry.ClickThrough;
     private DispatcherOperation? geometryCommit;
     private bool disposed, manipulating, fitting, shown, positioning, resizingInPlace;
     private double contentScale, dpi = 1;
@@ -82,13 +87,30 @@ internal sealed class OverlayWindow
             ApplyGeometry(entry.Geometry);
             QueueGeometryCommit();
         }
-        Canvas.ShowClose = !entry.ClickThrough; Canvas.Apply(entry, skin); ApplyDesktop(!entry.Hidden);
+        ApplyContent(); ApplyDesktop(!entry.Hidden);
         Fit(placeAtDefault: geometryChanged && entry.Geometry is null);
+    }
+    private void ApplyContent() => Canvas.Apply(hideTitles ? Entry with { HideTitleBar = true } : Entry, skin);
+    internal void ApplyInteraction(bool lockAll, bool throughAll, bool hideTitles = false)
+    {
+        if (this.lockAll == lockAll && this.throughAll == throughAll && this.hideTitles == hideTitles) return;
+        this.lockAll = lockAll; this.throughAll = throughAll;
+        if (this.hideTitles != hideTitles)
+        {
+            this.hideTitles = hideTitles;
+            ApplyContent();
+            Fit();
+        }
+        ApplyDesktop(DesktopVisible);
     }
     internal void ApplyDesktop(bool visible)
     {
-        DesktopVisible = visible; Canvas.ShowClose = !Entry.ClickThrough;
-        WindowInterop.ConfigureOverlay(Handle, Entry.ClickThrough || !visible);
+        if (DesktopVisible != visible) Canvas.ResetAnimation();
+        if (!visible || ClickThrough) pressedAction = OverlayAction.None;
+        DesktopVisible = visible;
+        var close = !ClickThrough && !Locked && !Canvas.HideTitleBar;
+        if (Canvas.ShowClose != close) { Canvas.ShowClose = close; QueueRender(); }
+        WindowInterop.ConfigureOverlay(Handle, ClickThrough || !visible);
         CloseTooltip();
         if (shown) Present();
     }
@@ -110,6 +132,16 @@ internal sealed class OverlayWindow
         var area = SystemParameters.WorkArea;
         left = Canvas.UidOnly ? area.Left + 12 : Math.Max(area.Left, area.Right - width - 24);
         top = Canvas.UidOnly ? area.Bottom - height - 10 : area.Top + 50;
+        if (Entry.SourceType == "builtin")
+        {
+            // Give opt-in HUD panels distinct starting positions. Never reposition a live panel on content changes.
+            if (Entry.SourceValue == "combo_skill") top = area.Bottom - height - 24;
+            if (Entry.SourceValue is "ultimate" or "special_resource") left = area.Left + 24;
+            if (Entry.SourceValue == "special_resource") top = area.Top + 306;
+            if (Entry.SourceValue == "buff_duration") { top = area.Top + 24; left = area.Left + (area.Width - width) / 2; }
+        }
+        top = Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - height));
+        left = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - width));
     }
     private void Fit() => Fit(placeAtDefault: false);
 
@@ -152,19 +184,25 @@ internal sealed class OverlayWindow
     }
     private void RenderSurface()
     {
-        var measured = RenderMeasured;
-        var started = measured is null ? 0 : Stopwatch.GetTimestamp();
-        var allocated = measured is null ? 0 : GC.GetAllocatedBytesForCurrentThread();
+        var animate = Canvas.Animating;
+        var stage = RenderStageChanged;
+        stage?.Invoke(RenderStage.Layout);
         Canvas.ArrangeSurface(new(width, height));
-        var layoutDone = measured is null ? 0 : Stopwatch.GetTimestamp();
+        stage?.Invoke(RenderStage.Draw);
         var pixelsX = Math.Max(1, (int)Math.Ceiling(width * dpi)); var pixelsY = Math.Max(1, (int)Math.Ceiling(height * dpi));
         graphics.Render(Canvas, pixelsX, pixelsY, dpi);
         Canvas.MarkPresented();
-        var drawDone = measured is null ? 0 : Stopwatch.GetTimestamp();
+        stage?.Invoke(RenderStage.Present);
         Present();
-        if (measured is not null) measured(new(Stopwatch.GetElapsedTime(started, layoutDone).TotalMilliseconds,
-            Stopwatch.GetElapsedTime(layoutDone, drawDone).TotalMilliseconds,
-            Stopwatch.GetElapsedTime(drawDone).TotalMilliseconds, GC.GetAllocatedBytesForCurrentThread() - allocated));
+        stage?.Invoke(RenderStage.Complete);
+        if (!animate) { pulseFrame?.Stop(); return; }
+        if (pulseFrame is null)
+        {
+            pulseFrame = new DispatcherTimer(DispatcherPriority.Render, dispatcher) { Interval = TimeSpan.FromMilliseconds(25) };
+            pulseFrame.Tick += (_, _) => { pulseFrame.Stop(); QueueRender(); };
+        }
+        // Request one trailing frame as well, so the last visible halo never remains on an idle window.
+        pulseFrame.Start();
     }
     private void Present()
     {
@@ -251,20 +289,33 @@ internal sealed class OverlayWindow
         var raw = (long)lParam;
         var screen = new Point((short)(raw & 0xffff), (short)((raw >> 16) & 0xffff));
         var point = new Point(screen.X / dpi - left, screen.Y / dpi - top);
-        if (message == 0x84 && DesktopVisible && !Entry.ClickThrough)
+        if (message == 0x84)
         {
             handled = true;
-            if (OverClose(point)) return 1;
-            if (Entry.Locked) return 1;
+            if (!DesktopVisible || ClickThrough) return -1;
+            if (OverClose(point) || Canvas.ActionAt(point) != OverlayAction.None) return 1;
+            if (Locked) return 1;
             var edgeLeft = point.X <= 6; var right = point.X >= width - 6; var edgeTop = point.Y <= 6; var bottom = point.Y >= height - 6;
             return edgeTop ? edgeLeft ? 13 : right ? 14 : 12 : bottom ? edgeLeft ? 16 : right ? 17 : 15 : edgeLeft ? 10 : right ? 11 : 2;
         }
-        if (message == 0x202)
+        if (message is 0x201 or 0x202 && DesktopVisible && !ClickThrough)
         {
             point = new(screen.X / dpi, screen.Y / dpi);
-            if (OverClose(point)) { Close(); handled = true; }
+            var action = Canvas.ActionAt(point);
+            var pressed = pressedAction;
+            pressedAction = message == 0x201 ? action : OverlayAction.None;
+            if (message == 0x202 && OverClose(point)) { Close(); handled = true; }
+            else if (action != OverlayAction.None)
+            {
+                handled = true;
+                if (message == 0x202 && pressed == action && action == OverlayAction.ReturnLive)
+                {
+                    CloseTooltip();
+                    ReturnLiveRequested?.Invoke();
+                }
+            }
         }
-        if ((message == 0x200 || message == 0xa0) && !manipulating && DesktopVisible && !Entry.ClickThrough)
+        if ((message == 0x200 || message == 0xa0) && !manipulating && DesktopVisible && !ClickThrough)
         {
             var tracking = new MouseTracking { Size = (uint)Marshal.SizeOf<MouseTracking>(), Window = hwnd, Flags = message == 0xa0 ? 0x12u : 2u }; TrackMouseEvent(ref tracking);
             if (message == 0x200) point = new(screen.X / dpi, screen.Y / dpi);
@@ -274,6 +325,7 @@ internal sealed class OverlayWindow
             if (!Equals(tooltip.Content, tip)) { tooltip.IsOpen = false; tooltip.Content = tip; }
             var location = PointToScreen(point); tooltip.HorizontalOffset = location.X / dpi + 12; tooltip.VerticalOffset = location.Y / dpi + 18; tooltip.IsOpen = true;
         }
+        if (message is 0x1f or 0x215 or 0x2a3) pressedAction = OverlayAction.None;
         if (message is 0x2a2 or 0x2a3) CloseTooltip();
         return 0;
     }
@@ -287,11 +339,11 @@ internal sealed class OverlayWindow
             Math.Max(minimumWidth / natural.Width, minimumHeight / natural.Height));
         return new(Math.Ceiling(natural.Width * scale), Math.Ceiling(natural.Height * scale));
     }
-    private bool OverClose(Point point) => !Entry.ClickThrough && point.X >= width - 34 && point.X <= width - 6 && point.Y is >= 6 and <= 34;
-    internal void Close() { if (disposed) return; Entry = Entry with { Hidden = true }; ApplyDesktop(false); changed(Entry); }
+    private bool OverClose(Point point) => DesktopVisible && Canvas.ShowClose && !ClickThrough && !Locked && point.X >= width - 34 && point.X <= width - 6 && point.Y >= 5 && Math.Abs(point.Y - Canvas.CloseY) <= 14;
+    internal void Close() { if (disposed || Locked || ClickThrough) return; Entry = Entry with { Hidden = true }; ApplyDesktop(false); changed(Entry); }
     internal void DisposeWindow()
     {
-        if (disposed) return; disposed = true; render?.Abort(); geometryCommit?.Abort(); CloseTooltip();
+        if (disposed) return; disposed = true; pulseFrame?.Stop(); render?.Abort(); geometryCommit?.Abort(); CloseTooltip();
         Canvas.Invalidated -= QueueRender; Canvas.NaturalSizeChanged -= Fit; graphics.Dispose(); source.Dispose();
     }
 }

@@ -216,13 +216,7 @@ public sealed class BuffInstanceState(PacketBuffCatalog catalog, IReadOnlyDictio
         if (!roots.TryGetValue(record.EventKey, out var root) || root.Get("lifeType") is not EvidenceText { Value: "Limited" or "Infinity" } mode) return;
         record.LifetimeMode = mode.Value;
         if (record.RawDurationMs is not null || mode.Value == "Infinity" || root.Get("duration") is not EvidenceObject duration) return;
-        var key = PacketBuffCatalog.Text(duration.Get("blackboardKey"));
-        var seconds = duration.Get("useBlackboardKey") switch
-        {
-            EvidenceBoolean { Value: true } when key.Length > 0 => record.BlackboardValues.TryGetValue(key, out var value) ? value : (double?)null,
-            EvidenceBoolean { Value: false } => BuffEvidence.OptionalFloat(duration.Get("value")),
-            _ => null,
-        };
+        var seconds = BuffLifetime.LimitedSeconds(duration, record.BlackboardValues);
         if (seconds is null || seconds < 0) return;
         record.RawDurationMs = new BigInteger(Math.Round(seconds.Value*1000, MidpointRounding.ToEven));
         record.RawDurationSource = duration.Get("useBlackboardKey") is EvidenceBoolean { Value: true } ? "official_duration_blackboard" : "official_duration_constant";

@@ -7,21 +7,32 @@ internal sealed class SiCombo
 {
     internal const string Actor = "chr_0036_jsspsi", Marker = "buff_" + Actor + "_combo_skill_layercount";
     private sealed record LayersAtTrigger(double Time, double End, Origin? Source);
+    private readonly Dictionary<(string Target, double EndLine), Origin> pendingEnds = [];
     private readonly Dictionary<(string Target, double End), Origin> fallback = [];
     private readonly List<Origin> spent = [];
     private double consumedAt;
     private LayersAtTrigger? pending, active;
     private (string Instance, double Time, Origin Source)? settled;
 
-    internal void Spent(double time, Origin layers)
+    private void Spent(double time, Origin layers)
     {
         if (time != consumedAt) spent.Clear();
         consumedAt = time;
         spent.Add(layers);
     }
 
-    // Older projections can contain a timestamp without an explicit buff_end line.
-    internal void RegisterFallback(string id, double end, Origin layers) => fallback[(id,end)] = layers;
+    // A conversion or absorption may have removed the original stack before
+    // buff_end. Keep its last observed owners, but only release them at that line.
+    internal void Track(string target, double end, double endLine, Origin layers)
+    {
+        if (endLine > 0) pendingEnds[(target, endLine)] = layers;
+        else fallback[(target, end)] = layers;
+    }
+
+    internal void Detach(string target, double time, double line)
+    {
+        if (pendingEnds.Remove((target, line), out var layers)) Spent(time, layers);
+    }
 
     internal void Observe(EvidenceObject row)
     {

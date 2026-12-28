@@ -64,6 +64,7 @@
 !/_development/docs/endaxis.md
 !/_development/docs/development-environment.md
 !/_development/docs/overlay-templates.md
+!/_development/docs/vision-hud.md
 !/_development/docs/portable-packaging.md
 !/_development/docs/licensing.md
 !/_development/docs/runtime-resources.md
@@ -71,6 +72,7 @@
 !/_development/docs/trace-jsonl.md
 /_development/tools/*
 !/_development/tools/build_axis_rules.py
+!/_development/tools/build_ultimate_rules.py
 !/_development/tools/verify_benchmark_identity.py
 !/_development/tools/dotnet_reference/
 /_development/tools/dotnet_reference/*
@@ -136,6 +138,7 @@
 !/_development/tools/audit_repository.py
 !/_development/tools/check_documentation.py
 !/_development/tools/build_dotnet_portable.py
+!/_development/tools/check_dotnet_portable.py
 !/_development/tools/portable_update.py
 !/_development/tools/release.py
 !/_development/tools/test_portable_upgrade.py

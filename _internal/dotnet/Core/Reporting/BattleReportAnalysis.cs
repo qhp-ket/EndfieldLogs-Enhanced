@@ -72,6 +72,7 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
             foreach (var player in projected.Participants)
                 if (player.Get("character_key") is EvidenceText key && player.Get("total_rd") is EvidenceReal total)
                     ((Dictionary<string, EvidenceValue>)player.Fields)["rdmg_sources"] = breakdown.Total(key.Value, total.Value).Export();
+        if (snapshot && computed != null) energy?.BindFreeCasts(prepared, projected.Participants);
         var display = computed is null || summary ? null : timeline?.BuildCore(computed.Hits, prepared.Sources,
             selected, projected.Participants, counters.Roster, computed.Windows, computed.Records, ownsInput, breakdown);
         if (computed is not null && display?.Windows is { } displayedWindows) computed = computed with { Windows = displayedWindows };

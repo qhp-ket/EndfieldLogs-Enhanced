@@ -42,6 +42,7 @@ public sealed class VisionPixels
 public sealed record VisionObservation(bool Readable = false, double? Progress = null, bool Ready = false, bool Consumed = false,
     bool Dead = false, bool Empty = false, double Confidence = 0, bool Partial = false, string Reason = "")
 {
+    internal bool FixedRail { get; init; }
     public EvidenceObject ToEvidence() => TraceData.Make(("readable", Readable), ("progress", Progress), ("ready", Ready), ("consumed", Consumed),
         ("dead", Dead), ("empty", Empty), ("confidence", Confidence), ("partial", Partial), ("reason", Reason));
 }

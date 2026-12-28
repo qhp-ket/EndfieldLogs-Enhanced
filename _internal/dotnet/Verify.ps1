@@ -131,7 +131,7 @@ New-Item -ItemType Directory -Path $stateDirectory -Force | Out-Null
 $receiptPath = Join-Path $stateDirectory 'build.json'
 $restorePath = Join-Path $stateDirectory 'restore.json'
 $projects = @('Core','Protocol','Native','Capture','Runtime','Specs','Tools')
-if ($full) { $projects += 'Desktop' }
+if ($full) { $projects += @('Desktop','DesktopChecks') }
 $report = [ordered]@{full=$full; suites=[ordered]@{}; specs=@{status='not_selected'; groups=@($Group)}; native=@{status='not_selected'}; fixtures=[ordered]@{}}
 $report.resource_manifest_sha256 = (Get-FileHash -LiteralPath (Join-Path $repoRoot '_internal/data/resource-manifest.json') -Algorithm SHA256).Hash.ToLowerInvariant()
 foreach ($name in $suites.Keys) {

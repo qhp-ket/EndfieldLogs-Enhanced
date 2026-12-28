@@ -28,7 +28,13 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
     private BitmapSource? image;
     private double scale = 1;
     private double drawingDpi = 1;
-    internal bool ShowClose { get; set; } = true;
+    internal bool Animating => modules.Exists(module => module.Animating);
+    internal void ResetAnimation() { foreach (var module in modules) module.ResetAnimation(); }
+    private bool closeAllowed = true;
+    internal bool HideTitleBar { get; private set; }
+    internal bool ShowClose { get => closeAllowed && !HideTitleBar; set => closeAllowed = value; }
+    internal double CloseY => modules.Count > 0 && modules[0] is HudOverlay ?
+        Math.Clamp(14 * scale, 10, 20) : 20;
     internal Size NaturalSize { get; private set; }
     internal bool Bars => modules.Count == 1 && modules[0] is ComboOverlay && declarations[0].Settings.Get("display_style") is EvidenceText { Value: "bars" };
     internal bool UidOnly => modules.Count == 1 && modules[0] is UidOverlay;
@@ -43,10 +49,17 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
     internal OverlayCanvas Apply(OverlaySettings entry, NativeSkin nextSkin)
     {
         skin = nextSkin; declarations = NativeSkins.ResolveModules(entry, skin);
+        HideTitleBar = entry.HideTitleBar;
         if (!modules.Select(module => module.Type).SequenceEqual(declarations.Select(module => module.Type)))
         {
             modules.Clear();
-            foreach (var declaration in declarations) modules.Add(declaration.Type switch { "damage" => new DamageOverlay(), "combo_skill" => new ComboOverlay(), _ => new UidOverlay() });
+            foreach (var declaration in declarations) modules.Add(declaration.Type switch
+            {
+                "damage" => new DamageOverlay(), "combo_skill" => new ComboOverlay(), "uid_mask" => new UidOverlay(),
+                "ultimate" => new UltimateOverlay(), "special_resource" => new ResourceOverlay(),
+                "buff_duration" => new BuffDurationOverlay(),
+                _ => throw new InvalidDataException("无法绘制此浮窗模块。"),
+            });
             measurements = modules.Select(_ => new ModuleMeasurement()).ToArray();
         }
         for (var index = 0; index < modules.Count; index++) modules[index].Configure(declarations[index].Settings, skin.Theme);
@@ -69,7 +82,7 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
         for (var index = 0; index < modules.Count; index++)
         {
             var module = modules[index]; if (module.Connected == connected) continue;
-            module.Connected = connected; measurements[index].Invalidate(); changed = true;
+            module.ResetAnimation(); module.Connected = connected; measurements[index].Invalidate(); changed = true;
         }
         if (changed) Relayout(invalidateAll: false);
     }
@@ -119,16 +132,22 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
         if (renderSize == size) return;
         renderSize = size; ArrangeModules(size);
     }
+    internal OverlayAction ActionAt(Point point)
+    {
+        var local = new Point(point.X / scale, point.Y / scale);
+        foreach (var (_, area, layout) in arranged)
+        {
+            if (!area.Contains(local)) continue;
+            Point relative = new(local.X - area.X, local.Y - area.Y);
+            foreach (var hit in layout.Hits)
+                if (hit.Action != OverlayAction.None && hit.Area.Contains(relative)) return hit.Action;
+        }
+        return OverlayAction.None;
+    }
     internal string TooltipAt(Point point)
     {
         var local = new Point(point.X / scale, point.Y / scale);
         return string.Join("\n", arranged.Where(item => item.Area.Contains(local)).Select(item => item.Layout.Tooltip(new(local.X - item.Area.X, local.Y - item.Area.Y))).Where(text => text.Length > 0));
-    }
-    internal DrawingGroup RecordDrawing()
-    {
-        DrawingGroup drawing = new();
-        using (var recorder = drawing.Open()) DrawContents(new WpfOverlayDrawContext(recorder));
-        return drawing;
     }
     internal void DrawContents(OverlayDrawContext context)
     {
@@ -140,7 +159,9 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
             var outer = new Rect(0, 0, ActualWidth / scale, ActualHeight / scale);
             var palette = new OverlayPalette(declarations[0].Settings, skin.Theme);
             var radius = OverlayDrawing.Parameter(skin.Theme, "radius", palette.Industrial ? 0 : 8);
-            context.DrawRoundedRectangle(palette["background"], OverlayDrawing.Pen(palette["border"], OverlayDrawing.Parameter(skin.Theme, "border_width", .7)), new(.5, .5, Math.Max(0, outer.Width - 1), Math.Max(0, outer.Height - 1)), radius, radius);
+            var frame = palette.Borderless ? null : OverlayDrawing.Pen(palette["border"], OverlayDrawing.Parameter(skin.Theme, "border_width", .7));
+            var bounds = frame is null ? outer : new Rect(.5, .5, Math.Max(0, outer.Width - 1), Math.Max(0, outer.Height - 1));
+            context.DrawRoundedRectangle(palette["background"], frame, bounds, radius, radius);
             if (image is not null) context.DrawImage(image, outer);
             foreach (var (module, area, layout) in arranged)
             {
@@ -151,11 +172,14 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
         context.Pop();
         if (ShowClose)
         {
-            var x = ActualWidth - 26;
-            context.DrawLine(OverlayDrawing.Pen(OverlayDrawing.Brush("#b0000000"), 3.5), new(x + 2, 14), new(x + 14, 26));
-            context.DrawLine(OverlayDrawing.Pen(OverlayDrawing.Brush("#b0000000"), 3.5), new(x + 14, 14), new(x + 2, 26));
-            context.DrawLine(OverlayDrawing.Pen(OverlayDrawing.Brush("#dcffffff"), 1.7), new(x + 2, 14), new(x + 14, 26));
-            context.DrawLine(OverlayDrawing.Pen(OverlayDrawing.Brush("#dcffffff"), 1.7), new(x + 14, 14), new(x + 2, 26));
+            var x = ActualWidth - 18; var y = CloseY;
+            void Cross(Pen pen)
+            {
+                context.DrawLine(pen, new(x - 6, y - 6), new(x + 6, y + 6));
+                context.DrawLine(pen, new(x + 6, y - 6), new(x - 6, y + 6));
+            }
+            Cross(OverlayDrawing.Pen(OverlayDrawing.Brush("#b0000000"), 3.5));
+            Cross(OverlayDrawing.Pen(OverlayDrawing.Brush("#dcffffff"), 1.7));
         }
     }
 }

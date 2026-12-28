@@ -2,6 +2,7 @@ using System.IO;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.Overlays;
+using EndfieldLogs.Runtime.Vision;
 
 namespace EndfieldLogs.Desktop.Overlays;
 
@@ -18,16 +19,29 @@ internal sealed class OverlayManager : IDisposable
     private readonly OverlayFeed feed = new();
     private OverlayGraphicsDevice? graphics;
     private bool closed;
+    private HudModules remote;
     private HashSet<string> requirements = new(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, OverlayWindow> Windows => windows;
     internal OverlayFeed Feed => feed;
     internal IReadOnlySet<string> Requirements => requirements;
     internal event Action<IReadOnlySet<string>>? RequirementsChanged;
     internal event Action? EntriesChanged;
+    internal event Action? ReturnLiveRequested;
+    internal event Action? DamageSourceChanged;
+    internal void RequestLive()
+    {
+        if (!closed && feed.Historical) ReturnLiveRequested?.Invoke();
+    }
     internal OverlayManager(SettingsStore settings, Action<string> diagnostic)
     {
         this.settings = settings; this.diagnostic = diagnostic; avatars = new(settings.Context.ApplicationRoot);
         feed.Changed += (_, message) => { foreach (var window in windows.Values) window.Canvas.Receive(message); };
+    }
+    internal void KeepRemote(HudModules requested)
+    {
+        remote = requested;
+        foreach (var stream in HudStreams.Names(~remote))
+            if (!requirements.Contains(stream)) feed.Forget(stream);
     }
     internal void Sync()
     {
@@ -49,18 +63,21 @@ internal sealed class OverlayManager : IDisposable
                 {
                     graphics ??= new();
                     window = new(entry, skin, avatars, SaveFromWindow, graphics); windows[entry.Id] = window;
+                    window.ReturnLiveRequested += RequestLive;
+                    window.ApplyInteraction(settings.Current.LockAllOverlays, settings.Current.ClickThroughAllOverlays, settings.Current.HideAllOverlayTitles);
                     window.Canvas.Receive(RecordingMessage(feed.Recording));
                     if (feed.Damage is not null) window.Canvas.Receive(feed.Damage);
-                    if (feed.Combo is not null) window.Canvas.Receive(feed.Combo);
+                    foreach (var message in feed.Hud) window.Canvas.Receive(message);
                     window.Show();
                 }
                 else
                 {
-                    window.Apply(entry, skin);
+                    window.ApplyInteraction(settings.Current.LockAllOverlays, settings.Current.ClickThroughAllOverlays, settings.Current.HideAllOverlayTitles);
+                    if (reload || window.Entry != entry) window.Apply(entry, skin);
                     if (reload)
                     {
                         if (feed.Damage is not null) window.Canvas.Receive(feed.Damage);
-                        if (feed.Combo is not null) window.Canvas.Receive(feed.Combo);
+                        foreach (var message in feed.Hud) window.Canvas.Receive(message);
                     }
                 }
                 window.ApplyDesktop(!entry.Hidden);
@@ -69,6 +86,8 @@ internal sealed class OverlayManager : IDisposable
             catch (Exception error) { Remove(entry.Id); diagnostic("悬浮窗「" + entry.Name + "」：" + error.Message); }
         }
         if (windows.Count == 0) { graphics?.Dispose(); graphics = null; }
+        foreach (var topic in requirements.Except(next))
+            if ((remote & HudStreams.Module(topic)) == 0) feed.Forget(topic);
         if (!requirements.SetEquals(next)) { requirements = next; RequirementsChanged?.Invoke(requirements); }
     }
     private void Remove(string id)
@@ -107,8 +126,15 @@ internal sealed class OverlayManager : IDisposable
         foreach (var key in new[] { "battle", "participants", "quality_summary", "snapshot_quality" })
             if (report.Fields.TryGetValue(key, out var value)) fields[key] = value;
         feed.ShowHistory(new(fields), label);
+        DamageSourceChanged?.Invoke();
     }
-    internal void ReturnLive() { if (!closed) feed.ReturnLive(); }
+    internal void ReturnLive()
+    {
+        if (closed) return;
+        var changed = feed.Historical;
+        feed.ReturnLive();
+        if (changed) DamageSourceChanged?.Invoke();
+    }
     public void Dispose()
     {
         if (closed) return; closed = true;

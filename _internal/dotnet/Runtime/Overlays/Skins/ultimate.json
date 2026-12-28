@@ -1,0 +1,85 @@
+{
+  "schema_version": 2,
+  "name": "终结技充能",
+  "settings": [
+    {
+      "key": "bar_height",
+      "label": "充能条高度",
+      "type": "slider",
+      "min": 56,
+      "max": 240,
+      "default": 112
+    },
+    {
+      "key": "bar_width",
+      "label": "充能条宽度",
+      "type": "slider",
+      "min": 10,
+      "max": 56,
+      "default": 24
+    },
+    {
+      "key": "slot_gap",
+      "label": "槽位间距",
+      "type": "slider",
+      "min": 2,
+      "max": 36,
+      "default": 12
+    },
+    {
+      "key": "portrait_size",
+      "label": "头像大小",
+      "type": "slider",
+      "min": 22,
+      "max": 92,
+      "default": 44
+    },
+    {
+      "key": "number_size",
+      "label": "充能字号",
+      "type": "slider",
+      "min": 12,
+      "max": 32,
+      "default": 18
+    },
+    {
+      "key": "theme",
+      "label": "背景模式",
+      "type": "select",
+      "default": "transparent",
+      "legacy_field": "overlay_theme",
+      "options": [
+        {
+          "value": "endfield",
+          "label": "终末地"
+        },
+        {
+          "value": "light",
+          "label": "浅色"
+        },
+        {
+          "value": "dark",
+          "label": "深色"
+        },
+        {
+          "value": "transparent",
+          "label": "透明背景"
+        }
+      ]
+    }
+  ],
+  "window": {
+    "min_width": 152,
+    "min_height": 38,
+    "default_width": 342,
+    "default_height": 212
+  },
+  "modules": [
+    {
+      "type": "ultimate"
+    }
+  ],
+  "layout": {
+    "direction": "single"
+  }
+}
