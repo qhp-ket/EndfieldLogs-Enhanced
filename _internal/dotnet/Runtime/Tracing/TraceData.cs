@@ -49,6 +49,12 @@ internal static partial class TraceData
         _ => null,
     };
     internal static BigInteger? Id(EvidenceValue value) => Int(value) is { IsZero: false } id ? id : null;
+    // Battle operations use integer ticks. Protobuf JSON can also carry the heartbeat's int64 as text.
+    internal static long? GameTick(object? value)
+    {
+        var tick = value is BigInteger raw ? raw : Int(value as EvidenceValue ?? Value(value));
+        return tick is { Sign: > 0 } ms && ms <= long.MaxValue ? (long)ms : null;
+    }
     internal static double? Float(EvidenceValue value) => value switch
     {
         EvidenceReal real => real.Value, EvidenceInteger integer => (double)integer.Value,

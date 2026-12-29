@@ -5,7 +5,8 @@ using System.Text;
 namespace EndfieldLogs.Runtime.Realtime;
 
 /// <summary>The restricted HTTP upgrade used by the loopback-only service; no HTTP content is served.</summary>
-public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Analysis = true, bool Combo = false, bool ReceiveCombo = true, HudModules Extra = HudModules.None)
+public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Analysis = true, bool Combo = false,
+    bool ReceiveCombo = true, HudModules Extra = HudModules.None, bool ResourceAttribution = false)
 {
     public string Accept => Convert.ToBase64String(SHA1.HashData(Encoding.ASCII.GetBytes(Key + "258EAFA5-E914-47DA-95CA-C5AB0DC85B11")));
 
@@ -60,6 +61,7 @@ public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Ana
         HudModules extra = HudModules.None;
         foreach (var (name, values) in parameters)
             if (values is ["1"]) extra |= HudStreams.Module(name) & ~HudModules.Combo;
-        return new(key, mode == "summary", mode != "none", combo, receiveCombo, extra);
+        return new(key, mode == "summary", mode != "none", combo, receiveCombo, extra,
+            mode == "summary" && parameters.TryGetValue(HudStreams.Attribution, out var resource) && resource is ["1"]);
     }
 }

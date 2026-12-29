@@ -77,8 +77,12 @@ internal static class StructuredBuffSpecs
             "Nonfinite observations retain keys and old export representation without becoming usable values");
         List<TraceEvent> events = []; List<string> fallback = [];
         TraceBridge bridge = new(fallback.Add, eventSink: events.Add);
-        bridge.Handle(E("""{"type":"BattleOpAddBuff","timestamp_ms":1000,"buff_inst_id":71,"str_id":"buff_test","src_inst_id":11,"target_inst_id":21,"seq_id":7,"assigned_items":{"blackboard":{"rate":{"float_value":1.23456789}}}}"""));
-        bridge.Handle(E("""{"type":"BattleOpFinishBuff","timestamp_ms":1200,"buff_inst_id":71}"""));
+        List<BuffChange> changes = [];
+        bridge.BuffChanged = changes.Add;
+        bridge.Handle(E("""{"type":"BattleOpAddBuff","timestamp_ms":1000,"client_tick_tms":600,"buff_inst_id":71,"str_id":"buff_test","src_inst_id":11,"target_inst_id":21,"seq_id":7,"assigned_items":{"blackboard":{"rate":{"float_value":1.23456789}}}}"""));
+        bridge.Handle(E("""{"type":"BattleOpFinishBuff","timestamp_ms":1200,"client_tick_tms":630,"buff_inst_id":71}"""));
+        check(changes is [{ ClientTick: 600, Timestamp: 1000 }, { ClientTick: 630, Timestamp: 1200, Ended: true }],
+            "Start and finish callbacks preserve their own game ticks separately from capture timestamps");
         check(events.Select(item => item.Type).SequenceEqual(["buff_start", "buff_blackboard", "buff_creation", "buff_end"])
             && events[0].Source.Get("operation_seq") is EvidenceInteger { Value: var sequence } && sequence == 7
             && ((EvidenceObject)((EvidenceArray)events[1].Data.Get("values")).Items[0]).Get("value") is EvidenceReal { Value: 1.23456789 },
@@ -93,6 +97,15 @@ internal static class StructuredBuffSpecs
         check(events[^1].Data.Get("template") is EvidenceNull && events[^1].Data.Get("template_status") is EvidenceText { Value: "unresolved" }
             && BuffLegacyExporter.Lines(events[^1], 0).Single().Contains("id=\"unknown_buff\" uid=72", StringComparison.Ordinal),
             "An unobserved template and an unresolved template stay distinct without text placeholders in the event");
+        changes.Clear();
+        for (var i = 0; i < 2; i++)
+            bridge.Handle(E($$"""
+                {"type":"BattleOpAddBuff","timestamp_ms":2400,"client_tick_tms":1000,"seq_id":{{10+i}},
+                 "buff_inst_id":4294967295,"str_id":"buff_common_energy_shard_attached_pulse","target_inst_id":21,"src_inst_id":11}
+                """));
+        bridge.FlushPending();
+        check(changes.Count == 2 && changes.All(c => c.Instance == uint.MaxValue && c.TargetId == 21 && c.ClientTick == 1000),
+            "Two attachment applications with identical placeholder data reach the HUD separately");
         Packets(check);
         Auxiliary(check);
     }

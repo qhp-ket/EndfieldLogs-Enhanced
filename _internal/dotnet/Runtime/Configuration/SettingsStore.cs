@@ -9,8 +9,16 @@ public sealed class SettingsStore(ApplicationSettings current, SettingsCodec cod
     public void Update(Func<ApplicationSettings, ApplicationSettings> update, bool save = true)
     {
         if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("设置只能在所属线程提交");
-        Current = update(Current); if (save) Save();
+        var next = update(Current);
+        if (save) codec.Save(next, path);
+        Current = next;
     }
+
+    public void ResetOverlays() => Update(settings => settings with
+    {
+        Overlays = SettingsCodec.DefaultOverlays(), OverlayRestoreIds = []
+    });
+
     public void Save()
     {
         if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("设置只能在所属线程提交");

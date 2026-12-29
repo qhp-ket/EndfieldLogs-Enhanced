@@ -4,6 +4,7 @@ using System.Text.Json;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Tracing;
+using EndfieldLogs.Desktop.Overlays;
 using EndfieldLogs.Runtime.History;
 using EndfieldLogs.Runtime.Capture;
 using EndfieldLogs.Runtime.Vision;
@@ -20,8 +21,12 @@ internal static class HudBuffReplay
     {
         var resources = new ResourceFiles(Path.Combine(ProductApplication.ResolveRoot(), "_internal"));
         var timers = BuffDurations.Load(resources);
-        int starts = 0, ends = 0, samples = 0, withEffects = 0, peak = 0, unknown = 0, duplicates = 0;
+        LiveBuffInstances instances = new();
+        int peakTimers = 0, shared = 0;
+        int starts = 0, ends = 0, switches = 0, samples = 0, withEffects = 0, peak = 0, unknown = 0, duplicates = 0;
+        Dictionary<string, int> layered = [], tied = [];
         var names = new Dictionary<string, int>();
+        Dictionary<string, int> expiring = [], attachmentRows = [];
         Dictionary<string, int> teamLabels = [], activeLabels = [];
         HudClock clock = new();
         VisionMember[] team = [];
@@ -48,53 +53,72 @@ internal static class HudBuffReplay
         };
         bridge.BuffChanged = change =>
         {
-            change = change with { Timestamp = clock.Time(change.Timestamp) };
-            if (change.Values is null) ends++; else starts++;
+            if (change.Enabled.HasValue) switches++;
+            else if (change.Ended) ends++;
+            else starts++;
             var start = Stopwatch.GetTimestamp();
-            timers.Observe(change);
+            if (instances.Observe(clock.Stamp(change)) is { } updated) timers.Observe(updated);
             observedTicks += Stopwatch.GetTimestamp() - start;
-            if (next > change.Timestamp) return;
-            next = change.Timestamp + 100;
-            start = Stopwatch.GetTimestamp();
-            var snapshot = timers.Snapshot(change.Timestamp, team, front);
-            var rows = TraceData.Rows(snapshot.Get("rows")).ToArray();
-            foreach (var row in TraceData.Rows(snapshot.Get("team_rows")))
-            {
-                var label = TraceData.Text(row.Get("name"));
-                teamLabels[label] = teamLabels.GetValueOrDefault(label) + 1;
-            }
-            foreach (var row in TraceData.Rows(snapshot.Get("active_rows")))
-            {
-                if (front == null || TraceData.Text(row.Get("target")) != TimelineSkills.CharacterName(front))
-                    throw new InvalidDataException("主控筛选包含了其他干员的效果");
-                var label = TraceData.Text(row.Get("name"));
-                activeLabels[label] = activeLabels.GetValueOrDefault(label) + 1;
-            }
+        };
+        void Sample(long timestamp)
+        {
+            if (clock.Paused || next > timestamp) return;
+            next = timestamp + 100;
+            var start = Stopwatch.GetTimestamp();
+            var snapshot = timers.Snapshot(clock.BuffTime(timestamp), team, front);
+            var rows = BuffRows.Select(snapshot, "all", 12);
+            var partyRows = BuffRows.Select(snapshot, "team", 12);
+            var controlled = BuffRows.Select(snapshot, "active", 12);
             snapshotTicks += Stopwatch.GetTimestamp() - start;
+            foreach (var (scope, visible) in new[] { ("all", rows), ("team", partyRows), ("active", controlled) })
+                foreach (var item in visible.Take(5).Where(r => r.Remaining <= 3 && r.Target == "敌方"))
+                {
+                    var key = scope + " · " + item.Name;
+                    expiring[key] = expiring.GetValueOrDefault(key) + 1;
+                }
+            peakTimers = Math.Max(peakTimers, TraceData.Rows(snapshot.Get("rows")).Count());
+            foreach (var row in partyRows)
+            {
+                teamLabels[row.Name] = teamLabels.GetValueOrDefault(row.Name) + 1;
+                if (row.Target == "敌方") shared++;
+            }
+            foreach (var row in controlled)
+            {
+                if (row.Target != "敌方" && (front == null || row.Target != TimelineSkills.CharacterName(front)))
+                    throw new InvalidDataException("主控筛选包含了其他干员的效果");
+                activeLabels[row.Name] = activeLabels.GetValueOrDefault(row.Name) + 1;
+            }
             samples++;
             if (rows.Length > 0) withEffects++;
             peak = Math.Max(peak, rows.Length);
             var last = 0d;
-            var found = new HashSet<(string Label, string Source, double Remaining)>();
+            var found = new HashSet<(string Label, string Source, int Layer, double Remaining, double Duration)>();
+            foreach (var group in rows.Where(r => r.Layer > 0).GroupBy(r => (r.Name, r.Source, r.Code)))
+            {
+                if (group.Select(r => r.Layer).Distinct().Count() < 2) continue;
+                var label = group.Key.Name;
+                layered[label] = layered.GetValueOrDefault(label) + 1;
+                if (group.GroupBy(r => r.Remaining).Any(g => g.Select(r => r.Layer).Distinct().Count() > 1))
+                    tied[label] = tied.GetValueOrDefault(label) + 1;
+            }
             foreach (var row in rows.Take(5))
             {
-                var name = TraceData.Text(row.Get("name"));
-                var actor = TraceData.Text(row.Get("source"));
-                var seconds = TraceData.Float(row.Get("remaining")) ?? 0;
-                if (name.Length == 0 || seconds <= 0 || seconds < last)
+                if (row.Name.Length == 0 || row.Remaining <= 0 || row.Remaining < last)
                     throw new InvalidDataException("计时效果缺少名称、已过期或顺序错误");
-                names[name] = names.GetValueOrDefault(name) + 1;
-                var key = TraceData.Text(row.Get("code")) + " · " + name;
+                names[row.Name] = names.GetValueOrDefault(row.Name) + 1;
+                if (row.LayerCount > 0) attachmentRows[row.DisplayName] = attachmentRows.GetValueOrDefault(row.DisplayName) + 1;
+                var key = row.Code + " · " + row.Name;
                 effects[key] = effects.GetValueOrDefault(key) + 1;
-                if (actor == "未知来源") unknown++;
-                if (!found.Add((name, actor, seconds))) duplicates++;
-                last = seconds;
+                if (row.Source == "未知来源") unknown++;
+                if (!found.Add((row.DisplayName, row.Source, row.Layer, row.Remaining, row.Duration))) duplicates++;
+                last = row.Remaining;
             }
-        };
+        }
         foreach (var raw in SessionVolumes.ReadLines(SessionVolumes.Resolve(source, default), default))
             if (EvidenceJson.Parse(raw) is EvidenceObject e)
             {
-                switch (TraceData.Text(e.Get("type")))
+                var type = TraceData.Text(e.Get("type"));
+                switch (type)
                 {
                     case "SC_SELF_SCENE_INFO":
                         team = VisionMember.SceneMembers(e);
@@ -117,6 +141,12 @@ internal static class HudBuffReplay
                 }
                 control.Handle(e);
                 bridge.Handle(e);
+                if (TraceData.Int(e.Get("timestamp_ms")) is { } time)
+                {
+                    if (TraceData.GameTick(e.Get(HudClock.TickField(type))) is long tick)
+                        clock.ObserveTick((long)time, tick);
+                    Sample((long)time);
+                }
                 if (expected.Count != 0) throw new InvalidDataException("启用计时后缺少战斗事件");
             }
         control.EndCaptureSession();
@@ -125,8 +155,8 @@ internal static class HudBuffReplay
         if (TraceData.Rows(timers.Snapshot(long.MaxValue).Get("rows")).Any()) throw new InvalidDataException("计时结束后仍有残留");
         File.WriteAllText(output, JsonSerializer.Serialize(new
         {
-            starts, ends, samples, withEffects, peak, unknown, duplicates, matchedEvents,
-            teamLabels, activeLabels, pauses, resumes, casts, secondary,
+            starts, ends, switches, samples, withEffects, peak, peakTimers, unknown, duplicates, matchedEvents, layered, tied, shared,
+            teamLabels, activeLabels, expiring, attachmentRows, pauses, resumes, casts, secondary,
             observeMs = observedTicks * 1000d / Stopwatch.Frequency, snapshotMs = snapshotTicks * 1000d / Stopwatch.Frequency,
             labels = names.OrderByDescending(v => v.Value).ToDictionary(),
             effects = effects.OrderByDescending(v => v.Value).ToDictionary(),

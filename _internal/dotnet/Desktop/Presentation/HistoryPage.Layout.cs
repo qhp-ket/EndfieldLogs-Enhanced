@@ -43,7 +43,7 @@ internal sealed partial class HistoryPage
         var displayLabel = Ui.Text("伤害浮窗当前显示：");
         displayLabel.VerticalAlignment = VerticalAlignment.Center;
         displayLabel.Margin = new(0, 0, 2, 6);
-        var primary = new ActionRow(analysisButton, Group(displayLabel, Group(loadButton, liveButton), sourceState))
+        var primary = new ActionRow(Group(analysisButton, resourceDetails), Group(displayLabel, Group(loadButton, liveButton), sourceState))
             { Margin = new(0, 14, 0, 6) };
         body.Children.Add(summary);
         body.Children.Add(primary);
@@ -64,9 +64,9 @@ internal sealed partial class HistoryPage
         display.SelectionChanged += (_, _) => table.SetRecordLayout(display.SelectedIndex == 0);
         AutomationProperties.SetName(display, "记录显示方式");
 
-        Icon(folder, "M2,6 L2,4 9,4 11,7 21,7 21,10 M2,6 L2,20 19,20 22,10 5,10 2,20");
-        Icon(renameButton, "M4,16 L16,4 Q18,2 20,4 Q22,6 20,8 L8,20 3,21 Z M14,6 L18,10");
-        Icon(removeButton, "M3,6 H21 M9,6 V3 H15 V6 M5,6 L6,20 Q6,21 7,21 H17 Q18,21 18,20 L19,6 M10,10 V17 M14,10 V17");
+        Ui.Icon(folder, "M2,6 L2,4 9,4 11,7 21,7 21,10 M2,6 L2,20 19,20 22,10 5,10 2,20");
+        Ui.EditIcon(renameButton);
+        Ui.RemoveIcon(removeButton);
         fileName.TextWrapping = TextWrapping.NoWrap;
         fileName.TextTrimming = TextTrimming.CharacterEllipsis;
         fileName.VerticalAlignment = VerticalAlignment.Center;
@@ -118,53 +118,6 @@ internal sealed partial class HistoryPage
         return group;
     }
 
-    private static void Icon(Button button, string shape)
-    {
-        AutomationProperties.SetName(button, (string)button.Content);
-        button.Padding = new(7, 6, 7, 6);
-        button.Margin = new(0, 0, 6, 6);
-        FrameworkElementFactory glyph = new(typeof(System.Windows.Shapes.Path));
-        glyph.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse(shape));
-        glyph.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.6);
-        glyph.SetValue(System.Windows.Shapes.Shape.StrokeLineJoinProperty, PenLineJoin.Round);
-        glyph.SetValue(System.Windows.Shapes.Shape.StretchProperty, Stretch.Uniform);
-        glyph.SetValue(WidthProperty, 17d);
-        glyph.SetValue(HeightProperty, 17d);
-        glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Button.Foreground))
-            { RelativeSource = new(RelativeSourceMode.FindAncestor, typeof(Button), 1) });
-        button.ContentTemplate = new() { VisualTree = glyph };
-    }
-
-    // 两组操作优先靠两端排列。空间不足时整组换行，再允许组内按钮换行。
-    private sealed class ActionRow : Panel
-    {
-        private readonly UIElement left, right;
-        private bool stacked;
-        internal ActionRow(UIElement left, UIElement right)
-        {
-            this.left = left; this.right = right;
-            Children.Add(left); Children.Add(right);
-        }
-        protected override Size MeasureOverride(Size available)
-        {
-            left.Measure(available);
-            right.Measure(available);
-            var a = left.DesiredSize; var b = right.DesiredSize;
-            stacked = a.Width + b.Width + 8 > available.Width;
-            return stacked ? new(Math.Max(a.Width, b.Width), a.Height + b.Height)
-                : new(a.Width + b.Width + 8, Math.Max(a.Height, b.Height));
-        }
-
-        protected override Size ArrangeOverride(Size size)
-        {
-            var a = left.DesiredSize; var b = right.DesiredSize;
-            left.Arrange(new Rect(0, 0, a.Width, stacked ? a.Height : size.Height));
-            right.Arrange(new Rect(stacked ? 0 : size.Width - b.Width, stacked ? a.Height : 0,
-                b.Width, stacked ? b.Height : size.Height));
-            return size;
-        }
-    }
-
     private static void Invoke(Button button)
     {
         if (button.IsEnabled) button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -183,6 +136,7 @@ internal sealed partial class HistoryPage
         {
             if (button == exportButton || button == removeButton) menu.Items.Add(new Separator());
             var item = new MenuItem { Header = button == loadButton ? "在伤害浮窗显示选中记录" : button.Content, InputGestureText = button == renameButton ? "F2" : "" };
+            if (button == removeButton) item.SetBinding(Control.ForegroundProperty, new Binding(nameof(Control.Foreground)) { Source = button });
             item.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = button });
             item.Click += (_, _) => Invoke(button);
             menu.Items.Add(item);

@@ -26,11 +26,12 @@ internal sealed class CaptureHud(Func<BuffDurations> loadTimers, TimeProvider? t
     private VisionMember[] team = [];
     private string? controlId;
     private EvidenceObject? lastTimers;
+    private readonly LiveBuffInstances instances = new();
     private Dictionary<BigInteger, BuffChange> waiting = [];
     private Dictionary<BigInteger, BuffChange> draining = [];
     private Task<BuffDurations>? loading;
     private int generation, activeGeneration = -1;
-    private bool overflow;
+    private bool resync = true;
     private volatile HudModules demand;
     private int bagRows, bagBlocks, bagValues, entities, entityBlocks, observations, deltas;
 
@@ -40,7 +41,7 @@ internal sealed class CaptureHud(Func<BuffDurations> loadTimers, TimeProvider? t
         {
             if ((modules & HudModules.Buffs) == 0 && (demand & HudModules.Buffs) != 0)
             {
-                generation++; waiting.Clear(); overflow = false; lastTimers = null;
+                generation++; waiting.Clear(); resync = true; lastTimers = null;
                 if (loading?.IsCompleted == true) loading = null;
             }
             if ((modules & HudModules.Buffs) != 0) loading ??= Task.Run(loadTimers);
@@ -53,7 +54,7 @@ internal sealed class CaptureHud(Func<BuffDurations> loadTimers, TimeProvider? t
     {
         lock (gate)
         {
-            generation++; waiting.Clear(); overflow = false; samples.Clear(); modifiers.Clear(); potentials.Clear();
+            generation++; instances.Clear(); waiting.Clear(); resync = true; samples.Clear(); modifiers.Clear(); potentials.Clear();
             clock.Reset(); efficiency.Reset(); controlId = null; team = []; lastTimers = null; casts.Clear();
             bagRows = bagBlocks = bagValues = entities = entityBlocks = observations = deltas = 0;
         }
@@ -61,6 +62,8 @@ internal sealed class CaptureHud(Func<BuffDurations> loadTimers, TimeProvider? t
 
     public void Observe(BattleLogEvent value)
     {
+        if (value.Payload.TryGetValue(HudClock.TickField(value.EventType), out var raw) && TraceData.GameTick(raw) is long tick)
+            lock (gate) clock.ObserveTick(value.TimestampMs, tick);
         switch (value.EventType)
         {
             case "SC_GAME_TIME_FREEZE_START_RSP":
@@ -130,25 +133,18 @@ internal sealed class CaptureHud(Func<BuffDurations> loadTimers, TimeProvider? t
     {
         // Keep cost modifiers even when the overlay is opened after a stage has started.
         const string costChange = "buff_cc_chr_ult_sp_cost_increase_instance";
-        if ((demand & HudModules.Buffs) == 0 && change.Values is not null && change.Template != costChange) return;
         lock (gate)
         {
-            if (change.Values is null) modifiers.Remove(change.Instance);
-            else if (change.Template == costChange && modifiers.Count < 128) modifiers.Add(change.Instance);
-            if ((demand & HudModules.Buffs) == 0) return;
-            change = change with { Timestamp = clock.Time(change.Timestamp) };
-            if (waiting.TryGetValue(change.Instance, out var previous))
+            if (change.Ended) modifiers.Remove(change.Instance);
+            else if (change.Instance != uint.MaxValue && change.Template == costChange && modifiers.Count < 128) modifiers.Add(change.Instance);
+            var update = instances.Observe(clock.Stamp(change));
+            if (resync || update is null) return;
+            if (waiting.Count >= 512)
             {
-                if (previous.Timestamp > change.Timestamp) return;
+                // Bound the handoff, not the set of live instances. Rebuild it on the next poll.
+                waiting.Clear(); resync = true;
             }
-            else if (waiting.Count >= 512)
-            {
-                // An end must never be dropped while its start is still displayed.
-                waiting.Clear(); overflow = true;
-            }
-            // TraceBridge can update a blackboard after publishing it. Keep the snapshot independent.
-            waiting[change.Instance] = change.Values is null ? change :
-                change with { Values = new Dictionary<string, double>(change.Values, StringComparer.Ordinal) };
+            else waiting[update.Value.Instance] = update.Value;
         }
     }
 
@@ -156,25 +152,27 @@ internal sealed class CaptureHud(Func<BuffDurations> loadTimers, TimeProvider? t
     public EvidenceObject? Timers(string? visualId = null)
     {
         if ((demand & HudModules.Buffs) == 0) return null;
-        int version; bool lost; BuffDurations timers;
+        int version; bool rebuild; BuffDurations timers;
         long now; VisionMember[] squad; string? active;
         lock (gate)
         {
             if (loading is not { IsCompletedSuccessfully: true })
                 return TraceData.Make(("rows", Array.Empty<object>()), ("status", loading?.IsFaulted == true ? "效果数据不可用" : "读取效果数据…"));
             if (clock.Paused && lastTimers is not null) return lastTimers;
-            now = clock.Time(Now);
+            now = clock.BuffTime(Now);
             squad = team;
             if (visualId != null && squad.Any(m => m.BattleId == visualId)) controlId = visualId;
             active = controlId == null ? null : squad.FirstOrDefault(m => m.BattleId == controlId)?.CharacterKey;
-            version = generation; lost = overflow; overflow = false;
+            version = generation; rebuild = resync; resync = false;
             timers = loading.Result;
+            if (rebuild)
+                foreach (var start in instances.Enabled) waiting[start.Instance] = start;
             (waiting, draining) = (draining, waiting);
         }
         try
         {
-            if (lost || activeGeneration != version) { timers.Clear(); activeGeneration = version; }
-            foreach (var item in draining.Values) timers.Observe(item);
+            if (rebuild || activeGeneration != version) { timers.Clear(); activeGeneration = version; }
+            foreach (var change in draining.Values) timers.Observe(change);
             var result = timers.Snapshot(now, squad, active);
             lock (gate) return version == generation ? lastTimers = result : null;
         }

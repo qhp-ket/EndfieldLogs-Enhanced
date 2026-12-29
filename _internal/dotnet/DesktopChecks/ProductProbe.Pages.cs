@@ -37,7 +37,7 @@ internal static partial class ProductProbe
             history.ImportFilesAsync([path]).GetAwaiter().GetResult(); history.Drain();
             Check("history_fixture_indexes", history.Records.Count == 1);
             var requests = 0; var returnedLive = 0; var summary = new BattleSummaryView();
-            HistoryPage page = new(history, task => { requests++; task.GetAwaiter().GetResult(); }, message => throw new InvalidOperationException(message), () => { returnedLive++; history.ReturnLive(); }, summary);
+            HistoryPage page = new(history, task => { requests++; task.GetAwaiter().GetResult(); }, message => throw new InvalidOperationException(message), () => { returnedLive++; history.ReturnLive(); }, summary, settings: settings);
             Button FindButton(FrameworkElement root, string text) => Descendants<Button>(root).Single(button => Equals(button.Content, text));
             void Layout(FrameworkElement content, string theme, double width, double height, int font = 100)
             {
@@ -52,6 +52,16 @@ internal static partial class ProductProbe
                 bitmap.Render(backdrop); bitmap.Render(content);
                 PngBitmapEncoder png = new(); png.Frames.Add(BitmapFrame.Create(bitmap)); using var file = File.Create(Path.ChangeExtension(output, "." + name + ".png")); png.Save(file);
             }
+            Layout(page, "light", 940, 720);
+            var timelineResources = Descendants<CheckBox>(page).Single(box => Equals(box.Content, "附着伤害贡献"));
+            Check("history_resource_light", Equals(host.Foreground, timelineResources.Foreground) && timelineResources.IsChecked == false);
+            Layout(page, "dark", 520, 720);
+            Check("history_resource_dark", Equals(host.Foreground, timelineResources.Foreground));
+            timelineResources.IsChecked = true;
+            timelineResources.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("history_resource_waits_for_open", requests == 0 && codec.Load().TimelineResourceAttribution);
+            timelineResources.IsChecked = false;
+            timelineResources.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Layout(page, "light", 940, 720);
             Check("history_empty_selection_disables_mutating_actions", !FindButton(page, "选中记录").IsEnabled && !FindButton(page, "重命名文件…").IsEnabled);
             var axisRequests = 0;
@@ -143,7 +153,7 @@ internal static partial class ProductProbe
             Check("resource_options_collapsed", weights.Length == 2 && weights.Append(kaitian).All(c => c.IsChecked == true && ((Panel)c.Parent).Visibility == Visibility.Collapsed));
             gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check("resource_options_expand", weights.Append(kaitian).All(c => ((Panel)c.Parent).Visibility == Visibility.Visible));
-            var master = Descendants<CheckBox>(settingsPage).Single(c => c.Content as string == "计算附着伤害贡献");
+            Check("resource_no_global_switch", !Descendants<CheckBox>(settingsPage).Any(c => c.Content as string == "计算附着伤害贡献"));
             var oldPath = settings.Current.Service.LogDirectory;
             var pathBox = Descendants<TextBox>(settingsPage).First(box => box.Text == oldPath);
             pathBox.Text = "unsaved";
@@ -152,12 +162,12 @@ internal static partial class ProductProbe
                 box.IsChecked = !box.IsChecked;
                 box.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             }
-            Click(master); Click(weights[0]);
-            Check("resource_immediate_without_other_edits", resourceChanges == 2 && settings.Current.Service.ResourceAttribution &&
+            Click(weights[0]);
+            Check("resource_immediate_without_other_edits", resourceChanges == 1 &&
                 !settings.Current.Service.ResourceWeights.IncludeReactionTrigger && settings.Current.Service.LogDirectory == oldPath &&
                 codec.Load().Service == settings.Current.Service);
             Click(kaitian);
-            Check("kaitian_immediate", resourceChanges == 3 &&
+            Check("kaitian_immediate", resourceChanges == 2 &&
                 settings.Current.Service.ResourceWeights is { IncludeMifuKaitian: false, IncludeReactionTrigger: false, IncludeSkillConverter: true } &&
                 codec.Load().Service == settings.Current.Service);
             var share = Descendants<ResourceShareEditor>(settingsPage).Single();
@@ -167,22 +177,22 @@ internal static partial class ProductProbe
             void CommitPercent() => percentage.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, percentage, null)
                 { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
             percentage.Text = "37";
-            Check("resource_share_preview", slider.Value == 37 && resourceChanges == 3);
+            Check("resource_share_preview", slider.Value == 37 && resourceChanges == 2);
             CommitPercent();
-            Check("resource_share_entry", codec.Load().Service.ResourceWeights.AttackerPercent == 37 && resourceChanges == 4);
+            Check("resource_share_entry", codec.Load().Service.ResourceWeights.AttackerPercent == 37 && resourceChanges == 3);
             slider.RaiseEvent(new DragStartedEventArgs(0, 0) { RoutedEvent = Thumb.DragStartedEvent });
             slider.Value = 60;
             slider.Value = 100;
-            Check("resource_share_drag_preview", percentage.Text == "100" && resourceChanges == 4);
+            Check("resource_share_drag_preview", percentage.Text == "100" && resourceChanges == 3);
             slider.RaiseEvent(new DragCompletedEventArgs(0, 0, false) { RoutedEvent = Thumb.DragCompletedEvent });
-            Check("resource_share_drag_once", codec.Load().Service.ResourceWeights.AttackerPercent == 100 && resourceChanges == 5);
+            Check("resource_share_drag_once", codec.Load().Service.ResourceWeights.AttackerPercent == 100 && resourceChanges == 4);
             percentage.Text = "abc";
             CommitPercent();
-            Check("resource_share_invalid", percentage.Text == "100" && resourceChanges == 5);
+            Check("resource_share_invalid", percentage.Text == "100" && resourceChanges == 4);
             slider.Value = 0;
             Check("resource_share_zero", percentage.Text == "0" && codec.Load().Service.ResourceWeights.AttackerPercent == 0);
             slider.Value = 50;
-            Click(kaitian); Click(weights[0]); Click(master);
+            Click(kaitian); Click(weights[0]);
             pathBox.Text = oldPath;
             Layout(settingsPage, "dark", 940, 960);
             Check("resource_share_width", slider.ActualWidth > 100);
@@ -247,7 +257,11 @@ internal static partial class ProductProbe
                 Save(page, theme + "-history-table");
                 display.SelectedIndex = 0;
                 page.UpdateLayout();
+                var historyRemoveColor = ((SolidColorBrush)FindButton(page, "从列表移除选中记录").Foreground).Color;
                 Layout(overlayPage, theme, 1040, 900); Save(overlayPage, theme + "-overlays", 1040, 900);
+                var removeColor = (SolidColorBrush)FindButton(overlayPage, "移除选中浮窗").Foreground;
+                Check(theme + "_red_remove_icons", removeColor.Color.R > removeColor.Color.G + 80 &&
+                    historyRemoveColor == removeColor.Color);
                 Check(theme + "_overlay_geometry_read_only", Descendants<TextBox>(overlayPage).Length == 1);
                 var toggles = Descendants<CheckBox>(overlayPage);
                 Check(theme + "_overlay_state_group", toggles.Any(box => Equals(box.Content, "启用")) && toggles.Any(box => Equals(box.Content, "显示浮窗"))
@@ -280,6 +294,7 @@ internal static partial class ProductProbe
                 Check(theme + "_overlay_setting_changes_allocate_no_windows", overlays.Windows.Count == 0);
             }
             CheckHudControls(codec, Check, Layout, Save);
+            CheckOverlayEditor(codec, Check, Layout, Save);
             Layout(page, "light", 940, 720);
             FindButton(page, "实时日志").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); page.UpdateState();
             Check("history_return_live_action", returnedLive == 1 && history.DisplayedKey is null);

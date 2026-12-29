@@ -111,5 +111,4 @@ public sealed partial class LiveBattleEngine
         }
     }
 
-    private EvidenceObject? CopySnapshot() => cached is null ? null : (EvidenceObject)BuffEvidence.Clone(cached);
 }

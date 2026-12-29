@@ -40,6 +40,11 @@ internal static class LoopbackWebSocketSpecs
     public static void Run(Action<bool, string> check)
     {
         var native = LoopbackWebSocketRequest.Parse(Request(), Token, out var status);
+        check(LoopbackWebSocketRequest.Parse(Request("/ws?analysis=summary&resource_attribution=1"), Token, out _) is
+            { Summary: true, ResourceAttribution: true } &&
+            LoopbackWebSocketRequest.Parse(Request("/ws?analysis=none&resource_attribution=1"), Token, out _) is { ResourceAttribution: false } &&
+            LoopbackWebSocketRequest.Parse(Request("/ws?analysis=summary&resource_attribution=1&resource_attribution=1"), Token, out _) is { ResourceAttribution: false },
+            "Only an explicit, unambiguous compact subscription can request the alternate participant projection");
         check(status == 101 && native is { Summary: false, Accept: "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" },
             "The loopback upgrade accepts native clients and matches the RFC 6455 handshake example");
         check(LoopbackWebSocketRequest.Parse(Request("/?analysis=summary", "Origin: https://example.invalid\r\n"), Token, out status) is null && status == 403,
@@ -61,7 +66,7 @@ internal static class LoopbackWebSocketSpecs
             return new(new Dictionary<string, EvidenceValue> { ["value"] = new EvidenceInteger(100) });
         }, new(Summary: compact)), TimeSpan.Zero, TimeSpan.Zero);
         var subscriptionCalls = 0;
-        LoopbackWebSocketServer server = new(0, Token, compact => { Interlocked.Increment(ref subscriptionCalls); return streams.Subscribe(compact); },
+        LoopbackWebSocketServer server = new(0, Token, (compact, resources) => { Interlocked.Increment(ref subscriptionCalls); return streams.Subscribe(compact, resources); },
             () => new() { ["type"] = "hello", ["schema_version"] = 2, ["state"] = "live" });
         using CancellationTokenSource stop = new();
         var analyses = streams.RunAsync(stop.Token); var transport = server.RunAsync(stop.Token);

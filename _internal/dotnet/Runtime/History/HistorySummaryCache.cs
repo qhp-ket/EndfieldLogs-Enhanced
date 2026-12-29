@@ -5,7 +5,8 @@ using EndfieldLogs.Runtime.Tracing;
 
 namespace EndfieldLogs.Runtime.History;
 
-internal sealed record HistoryProfile(ResourceFiles Files, TimeZoneInfo Zone, ResourceWeights? Weights);
+internal sealed record HistoryProfile(ResourceFiles Files, TimeZoneInfo Zone, ResourceWeights? Weights,
+    bool RetainResourceEvidence = false);
 
 /// <summary>Owner-thread MRU of detached overlay summaries. Never holds hit evidence or an analyzer.</summary>
 internal sealed class HistorySummaryCache
@@ -59,7 +60,8 @@ internal sealed class HistorySummaryCache
 
     public static EvidenceObject Project(EvidenceObject snapshot)
     {
-        var fields = snapshot.Fields.Where(pair => pair.Key is "battle" or "participants" or "snapshot_quality" or "quality_summary").ToDictionary();
+        var fields = snapshot.Fields.Where(pair => pair.Key is "battle" or "participants" or "resource_participants" or "resource_policy" or
+            "snapshot_quality" or "quality_summary").ToDictionary();
         if (snapshot.Get("rdps_preflight") is EvidenceObject preflight)
             fields["rdps_preflight"] = new EvidenceObject(new Dictionary<string, EvidenceValue> { ["ok"] = preflight.Get("ok") });
         return (EvidenceObject)EvidenceJson.Clone(new EvidenceObject(fields));

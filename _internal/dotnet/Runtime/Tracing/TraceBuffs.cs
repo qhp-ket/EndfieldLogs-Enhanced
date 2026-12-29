@@ -6,7 +6,13 @@ using static EndfieldLogs.Runtime.Tracing.TraceData;
 namespace EndfieldLogs.Runtime.Tracing;
 
 internal readonly record struct BuffChange(long Timestamp, BigInteger Instance, string Template, string Target,
-    string Source, IReadOnlyDictionary<string, double>? Values, BigInteger? TargetId = null);
+    string Source, IReadOnlyDictionary<string, double>? Values, BigInteger? TargetId = null, bool? Enabled = null,
+    long? ClientTick = null, int Applications = 0)
+{
+    internal bool Ended => Values is null && Enabled is null;
+    internal static BuffChange Toggle(long time, BigInteger id, bool enabled, long? tick = null) =>
+        new(time, id, "", "", "", null, Enabled: enabled, ClientTick: tick);
+}
 
 public sealed partial class TraceBridge
 {
@@ -62,9 +68,14 @@ public sealed partial class TraceBridge
         BigInteger? targetId, BigInteger? srcId, EvidenceObject e, EvidenceObject? detail = null)
     {
         if (targetId is not null || srcId is not null) buffActors[uid] = (targetId, srcId);
+        var values = AssignedValues(assigned); var keys = AssignedKeys(assigned);
+        // The shared placeholder can occur repeatedly with identical values, even in one packet.
+        // Forward each explicitly named application before the trace's per-UID merge.
+        if (uid == uint.MaxValue && (detail is null || Id(detail.Get("buff_num_id")) != null ||
+            Template(detail.Get("buff_id")) != null))
+            BuffChanged?.Invoke(new(ts, uid, buff, owner, src, values, targetId, ClientTick: GameTick(e.Get("client_tick_tms"))));
         var previous = buffIds.GetValueOrDefault(uid) ?? "";
         if (previous.Length > 0 && previous != buff && !PreferBuff(previous, buff)) buff = previous;
-        var values = AssignedValues(assigned); var keys = AssignedKeys(assigned);
         var unchanged = previous.Length > 0 && previous == buff;
         var previousValues = buffValues.GetValueOrDefault(uid) ?? new(StringComparer.Ordinal);
         var additional = values.Any(pair => !previousValues.TryGetValue(pair.Key, out var existing) || existing != pair.Value);
@@ -77,7 +88,8 @@ public sealed partial class TraceBridge
         buffIds[uid] = buff; buffValues[uid] = values; buffKeys[uid] = keys;
         if (!unchanged || additional)
         {
-            BuffChanged?.Invoke(new(ts, uid, buff, owner, src, values, targetId));
+            if (uid != uint.MaxValue)
+                BuffChanged?.Invoke(new(ts, uid, buff, owner, src, values, targetId, ClientTick: GameTick(e.Get("client_tick_tms"))));
             if (startTs is not null && startTs != ts) FlushStarts(); startTs = ts;
             if (!pendingStarts.TryGetValue(uid, out var pending) || PreferBuff(pending.Buff, buff)) pendingStarts[uid] = (buff, owner, src, assigned, e);
         }
@@ -134,7 +146,7 @@ public sealed partial class TraceBridge
             EmitStructured(ts, "buff_end", new(fields), origin ?? Make());
         }
         else Line(ts, $"BUFF_END #{buffSeq} id=\"{buffIds.GetValueOrDefault(uid) ?? ""}\" uid={uid}");
-        BuffChanged?.Invoke(new(ts, uid, "", "", "", null));
+        BuffChanged?.Invoke(new(ts, uid, "", "", "", null, ClientTick: GameTick(origin?.Get("client_tick_tms"))));
         buffIds.Remove(uid); buffActors.Remove(uid); buffValues.Remove(uid); buffKeys.Remove(uid);
     }
     private void FinishBuffs(EvidenceValue value, long ts, EvidenceObject? origin = null)
@@ -192,6 +204,8 @@ public sealed partial class TraceBridge
     {
         foreach (var (uid, enabled) in Obj(e.Get("states")).Fields)
         {
+            if (BuffChanged is { } changed && enabled is EvidenceBoolean state && BigInteger.TryParse(uid, out var instance))
+                changed(BuffChange.Toggle(ts, instance, state.Value, GameTick(e.Get("client_tick_tms"))));
             var observation = Make(("schemaVersion", 1), ("buffUid", uid), ("enabled", enabled),
                 ("ownerId", e.Get("owner_id") is EvidenceNull ? null : S(e.Get("owner_id"))), ("operationSeq", e.Get("seq_id")),
                 ("clientTickMs", e.Get("client_tick_tms")), ("generation", e.Get("generation")));

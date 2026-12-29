@@ -35,6 +35,7 @@ internal static class StandaloneOverlays
         internal Host(SettingsStore settings)
         {
             this.settings = settings; Title = "Endfield Logs · 独立悬浮窗"; Width = 900; Height = 720;
+            Ui.ApplyAppearance(this, settings.Current.ThemeMode, settings.Current.FontPercent);
             manager = new(settings, text => status.Text = text); DockPanel root = new() { Margin = new(12) };
             DockPanel.SetDock(status, Dock.Bottom); root.Children.Add(status); root.Children.Add(new OverlaysPage(settings, manager, text => status.Text = text)); Content = root;
             timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => Poll(), Dispatcher);

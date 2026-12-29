@@ -1,6 +1,8 @@
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Realtime;
+using EndfieldLogs.Core.Reporting;
+using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Tracing;
 using EndfieldLogs.Runtime.Realtime;
 using EndfieldLogs.Runtime.Tracing;
@@ -234,14 +236,13 @@ internal static class LiveEventSessionSpecs
     private static void ResourceRefresh(Action<bool, string> check)
     {
         using ManualResetEventSlim entered = new(), release = new();
-        using var streams = new LiveAnalysisStreams((compact, read) => Session(() =>
+        var ingested = 0;
+        using var streams = new LiveAnalysisStreams((compact, read) => Session(() => (batch, _, _, _) =>
         {
             var mode = read();
-            return (batch, _, _, _) =>
-            {
-                if (mode is { IncludeReactionTrigger: false }) { entered.Set(); Wait(release); }
-                return Value(batch.Events.Count + (mode == null ? 0 : mode.IncludeSkillConverter ? 10 : 20));
-            };
+            ingested += batch.Events.Count;
+            if (mode is { IncludeReactionTrigger: false }) { entered.Set(); Wait(release); }
+            return Value(batch.AfterEvidenceIndex + batch.Events.Count + (mode == null ? 0 : mode.IncludeSkillConverter ? 10 : 20));
         }, new(Summary: compact)), null, TimeSpan.Zero, TimeSpan.Zero);
         using var sub = streams.Subscribe();
         sub.TryRead(out _);
@@ -254,13 +255,12 @@ internal static class LiveEventSessionSpecs
         sub.TryRead(out var enabled);
         check(Count(before?.Snapshot)==3 && Count(enabled?.Snapshot)==13 && before!.StreamId==enabled!.StreamId
             && before.Sequence+1==enabled.Sequence && streams.State().ClosedByOfficialTimerEnd,
-            "An idle overlay replays the closed battle immediately without a reset or another hit");
+            "An idle overlay reprojects the closed battle immediately without a reset or another hit");
         streams.SetResourceAttribution(new(true,false));
         Complete(streams.FlushPendingAsync());
         sub.TryRead(out var adjusted);
         check(Count(adjusted?.Snapshot)==23 && streams.State(false).Calculations==0,
             "Weight changes retain evidence while unsubscribed full analysis remains idle");
-        var calls = streams.State().Calculations;
         streams.SetResourceAttribution(new(false,false));
         var oldWork = streams.FlushPendingAsync();
         Wait(entered);
@@ -279,13 +279,13 @@ internal static class LiveEventSessionSpecs
         Complete(streams.FlushPendingAsync());
         sub.TryRead(out var restored);
         check(Count(restored?.Snapshot) == 13 && restored!.Sequence > disabled!.Sequence
-            && streams.State().Calculations == calls + 1 && streams.State(false).Calculations == 0,
+            && ingested == 3 && streams.State(false).Calculations == 0 && streams.State().DiscardedResults == 1,
             "Returning to either completed policy publishes a fresh sequence without replay or full calculation");
         streams.FeedEvent(Event(4, Start + 500, "battle_result", "{}"));
         streams.SetResourceAttribution(null);
         Complete(streams.FlushPendingAsync());
         sub.TryRead(out var changed);
-        check(Count(changed?.Snapshot) == 4 && streams.State().Calculations == calls + 2,
+        check(Count(changed?.Snapshot) == 4 && ingested == 4,
             "New evidence invalidates every cached policy even when a toggle precedes publication");
         streams.Reset();
         Complete(streams.FlushPendingAsync()); sub.TryRead(out _);
@@ -293,16 +293,15 @@ internal static class LiveEventSessionSpecs
         streams.SetResourceAttribution(new());
         Complete(streams.FlushPendingAsync());
         sub.TryRead(out var fresh);
-        check(Count(fresh?.Snapshot) == 11 && streams.State().Calculations == calls + 3,
+        check(Count(fresh?.Snapshot) == 11 && ingested == 5,
             "Reset cannot leak the previous battle into a new policy selection");
-        var prior = streams.State().Calculations;
         foreach (var percent in new[] { 25, 75, 25, 50 })
         {
             streams.SetResourceAttribution(new(AttackerPercent:percent));
             Complete(streams.FlushPendingAsync());
             sub.TryRead(out _);
         }
-        check(streams.State().Calculations == prior + 2, "Distinct percentages recalculate once and reuse their own summaries");
+        check(ingested == 5, "Changing percentages never consumes prior events a second time");
     }
 
     private static void SharedEventOwnership(Action<bool, string> check)
@@ -360,6 +359,7 @@ internal static class LiveEventSessionSpecs
         var directory = Directory.CreateTempSubdirectory("endfield-event-session-");
         try
         {
+            SharedAllocations(new(directory.FullName), check);
             foreach (var compact in new[] { true, false })
             {
                 ResourceFiles resources = new(directory.FullName);
@@ -385,5 +385,68 @@ internal static class LiveEventSessionSpecs
             }
         }
         finally { directory.Delete(recursive: true); }
+    }
+
+    private static void SharedAllocations(ResourceFiles files, Action<bool, string> check)
+    {
+        LiveBattleEngine? engine = null;
+        using var streams = new LiveAnalysisStreams((compact, read) => Session(() =>
+        {
+            engine = new(BattleIngestionResources.Load(files, true), BattleReportAnalysis.Load(files, TimeZoneInfo.Utc,
+                retainResourceEvidence: true), new(2026, 10, 29), TimeZoneInfo.Utc, read);
+            return engine.SnapshotEvents;
+        }, new(Summary: compact)), null, TimeSpan.Zero, TimeSpan.Zero);
+        using var common = streams.Subscribe();
+        void Publish() => Complete(streams.FlushPendingAsync());
+        EvidenceObject Snapshot() => streams.Current().Snapshot ?? throw new InvalidOperationException(streams.State().LastError);
+        Publish();
+        streams.FeedEvents([Timer(1, Start, "start"), Damage(2, Start + 100), Damage(3, Start + 1100)]);
+        Publish();
+        var original = Snapshot().Get("participants");
+        check(engine?.Diagnostics is { ReportBuilds: 1, ResourceCalculations: 0 } &&
+            Snapshot().Get("resource_participants") is EvidenceNull, "No experimental consumer means no resource pass");
+        using var remote = streams.Subscribe(includeResources: true);
+        Publish();
+        var selected = Snapshot().Get("resource_participants");
+        check(selected is EvidenceArray && EvidenceJson.PythonEquals(original, Snapshot().Get("participants")) &&
+            engine!.Diagnostics is { ReportBuilds: 1, ResourceCalculations: 1, TraceReplays: 0 },
+            "An experimental socket keeps ordinary totals and derives its own from the current ledger");
+        streams.SetResourceAttribution(new());
+        using var second = streams.Subscribe(includeResources: true);
+        Publish(); remote.Dispose(); second.Dispose(); Publish();
+        check(engine!.Diagnostics.ResourceCalculations == 1 && Snapshot().Get("resource_participants") is EvidenceArray,
+            "Additional consumers share the same projection and leaving sockets do not cancel local demand");
+        streams.SetResourceAttribution(null); Publish();
+        check(Snapshot().Get("resource_participants") is EvidenceNull, "The last experimental consumer removes the alternate view");
+        streams.SetResourceAttribution(new()); Publish();
+        check(engine.Diagnostics is { ResourceCalculations: 1, ReportBuilds: 1, IngestedLines: 3, TraceReplays: 0 } &&
+            EvidenceJson.PythonEquals(selected, Snapshot().Get("resource_participants")),
+            "Toggling off and on reuses ordinary evidence and the most recent experimental totals");
+        streams.SetResourceAttribution(null); Publish();
+        streams.FeedEvent(Damage(4, Start + 1200)); Publish();
+        check(engine.Diagnostics is { ResourceCalculations: 1, ReportBuilds: 2, IngestedLines: 4 },
+            "Further hits only run ordinary allocation after the last consumer leaves");
+        streams.SetResourceAttribution(new()); Publish();
+        streams.SetResourceAttribution(new(AttackerPercent: 25)); Publish();
+        check(engine.Diagnostics is { ResourceCalculations: 3, ReportBuilds: 2, IngestedLines: 4, TraceReplays: 0 } &&
+            streams.State(false).Calculations == 0, "New evidence and actual rule changes invalidate the projection, never the ordinary report");
+        streams.FeedEvent(Timer(5, Start + 3100, "end")); Publish();
+        var closed = engine.Diagnostics;
+        for (var i = 0; i < 10; ++i)
+            streams.FeedEvent(Event(6 + i, Start + 4100 + i * 1000, "clock_tick", """{"source":"GAME_CLOCK_TICK"}"""));
+        streams.SetResourceAttribution(null); Publish();
+        streams.SetResourceAttribution(new(AttackerPercent: 25)); Publish();
+        check(engine.Diagnostics.ReportBuilds == closed.ReportBuilds &&
+            engine.Diagnostics.ResourceCalculations == closed.ResourceCalculations &&
+            engine.Diagnostics.IngestedLines == closed.IngestedLines && streams.State().LineCount == 15 &&
+            Snapshot().Get("resource_participants") is EvidenceArray,
+            "Post-battle ticks retain their evidence indices without invalidating the cached view on toggle");
+        streams.FeedEvent(Timer(16, Start + 15000, "end", official: false)); Publish();
+        check(engine.Diagnostics is { IngestedLines: 16, TraceReplays: 0 },
+            "A later packet consumes the deferred ticks in their original positions exactly once");
+        streams.FeedEvents([Timer(17, Start + 16000, "start"), Damage(18, Start + 16100)]); Publish();
+        check(streams.State() is { HitCount: 1, OfficialTimerActive: true } &&
+            engine.Diagnostics is { ReportBuilds: 1, ResourceCalculations: 1, IngestedLines: 2 },
+            "The next timer starts independent ordinary evidence and experimental totals");
     }
 }

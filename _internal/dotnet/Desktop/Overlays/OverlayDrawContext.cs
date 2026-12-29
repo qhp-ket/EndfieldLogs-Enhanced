@@ -16,6 +16,7 @@ internal abstract class OverlayDrawContext
     internal abstract void DrawDrawing(Drawing drawing);
     internal abstract void DrawText(FormattedText text, Drawing drawing, Point origin, Pen? edge);
     internal abstract void PushTransform(Transform transform);
+    internal abstract void PushOpacity(double opacity);
     internal abstract void PushClip(Geometry clip);
     internal virtual void PushScale(double scale) => PushTransform(new ScaleTransform(scale, scale));
     internal virtual void PushTranslation(double x, double y) => PushTransform(new TranslateTransform(x, y));

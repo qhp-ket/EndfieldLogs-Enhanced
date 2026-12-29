@@ -15,14 +15,28 @@ internal static class SettingsCases
             if (reference["valid"]?.GetValue<bool>() != true) return reference;
             var result = reference.DeepClone().AsObject();
             if (name is "builtin-damage" or "builtin-combo_skill")
-                result["settings"]!.AsArray().Single(s => s!["key"]!.GetValue<string>() == "theme")!["default"] = "transparent";
-            if (config.Get("settings") is EvidenceObject values && !values.Fields.ContainsKey("theme") &&
-                (config.Get("change") as EvidenceObject)?.Get("key") is not EvidenceText { Value: "theme" } &&
-                result["settings"]!.AsArray().Any(s => s!["legacy_field"]?.GetValue<string>() == "overlay_theme"))
             {
-                result["values"]!["theme"] = "transparent";
-                foreach (var module in result["module_settings"]!.AsArray())
-                    if (module!["settings"]!["theme"]?.GetValue<string>() == "light") module["settings"]!["theme"] = "transparent";
+                var theme = name == "builtin-damage" ? "endfield" : "transparent";
+                result["settings"]!.AsArray().Single(s => s!["key"]!.GetValue<string>() == "theme")!["default"] = theme;
+                result["values"]!["theme"] = theme;
+                result["module_settings"]![0]!["settings"]!["theme"] = theme;
+            }
+            if (name == "builtin-damage")
+            {
+                // The fixed column widths and variable row count changed the built-in window only.
+                var window = result["window"]!.AsObject();
+                window["default_width"] = 576;
+                window["default_height"] = 412;
+                window["min_width"] = 256;
+                window["min_height"] = 44;
+            }
+            if (name is "builtin-uid_mask" or "values-uid_mask")
+            {
+                if (name == "builtin-uid_mask") result["name"] = "UID 遮挡";
+                var declarations = result["settings"]!.AsArray();
+                declarations.Remove(declarations.Single(s => s!["key"]!.GetValue<string>() == "shape"));
+                result["values"]!.AsObject().Remove("shape");
+                result["module_settings"]![0]!["settings"]!.AsObject().Remove("shape");
             }
             return result;
         }
@@ -31,16 +45,24 @@ internal static class SettingsCases
         var upgraded = reference.DeepClone().AsObject();
         var payload = upgraded["payload"]!.AsObject();
         var rows = payload["overlays"]!.AsArray();
-        payload["overlay_defaults_version"] = 2;
+        payload["overlay_defaults_version"] = 3;
         foreach (var row in rows)
         {
             row!["hide_title_bar"] = row["source_value"]!.GetValue<string>() != "damage";
             row["borderless"] = row["source_value"]!.GetValue<string>() == "combo_skill";
-            if (row["id"]!.GetValue<string>().StartsWith("$generated-", StringComparison.Ordinal))
-                row["overlay_theme"] = "transparent";
+            if (row["source_value"]!.GetValue<string>() == "combo_skill" &&
+                row["name"]!.GetValue<string>() is "连携 CD（图像识别）" or "连携cd监控") row["name"] = "连携 CD";
+            var id = row["id"]!.GetValue<string>();
+            var type = row["source_value"]!.GetValue<string>();
+            var saved = (config.Get("overlays") as EvidenceArray)?.Items.OfType<EvidenceObject>()
+                .FirstOrDefault(entry => entry.Get("id") is EvidenceText key && key.Value == id);
+            if (type == "uid_mask" && id.StartsWith("$generated-", StringComparison.Ordinal)) row["name"] = "UID 遮挡";
+            if (saved?.Fields.ContainsKey("overlay_theme") != true)
+                row["overlay_theme"] = type == "damage" ? "endfield" : "transparent";
+            if (type == "uid_mask") row["opacity"] = 1.0;
+            else if (saved?.Get("opacity") is not (EvidenceInteger or EvidenceReal or EvidenceText)) row["opacity"] = .8;
         }
         // Legacy fixtures always have one of each original type. New entries precede the UID mask.
-        if (rows[2]!["id"]!.GetValue<string>() == "$generated-2") rows[2]!["id"] = "$generated-5";
         var hidden = config.Get("overlays_visible") is EvidenceBoolean { Value: false } && !config.Fields.ContainsKey("overlay_restore_ids");
         var at = 2;
         foreach (var (type, title) in new[] { ("ultimate", "终结技充能"), ("special_resource", "特殊资源"), ("buff_duration", "BUFF 倒计时") })
@@ -50,10 +72,26 @@ internal static class SettingsCases
             {
                 ["id"] = id, ["name"] = title, ["source_type"] = "builtin", ["source_value"] = type,
                 ["enabled"] = false, ["hidden"] = hidden, ["locked"] = false, ["click_through"] = false, ["hide_title_bar"] = true, ["borderless"] = true,
-                ["opacity"] = 1.0, ["scale"] = 1.0, ["font_scale"] = 1.0, ["template_settings"] = new JsonObject(),
+                ["opacity"] = .8, ["scale"] = 1.0, ["font_scale"] = 1.0, ["template_settings"] = new JsonObject(),
                 ["bar_mode"] = "rdps", ["visible_columns"] = new JsonArray("damage", "damage_rate", "rdamage", "rdamage_rate"),
                 ["overlay_theme"] = "transparent", ["geometry"] = null,
             });
+        }
+        var comparison = rows[3]!.DeepClone().AsObject();
+        comparison["name"] = "伤害统计-实验性算法";
+        comparison["source_value"] = "damage";
+        comparison["overlay_theme"] = "endfield";
+        comparison["enabled"] = rows[0]!["enabled"]!.GetValue<bool>();
+        comparison["hidden"] = rows[0]!["hidden"]!.GetValue<bool>();
+        comparison["hide_title_bar"] = false;
+        comparison["borderless"] = false;
+        rows.Insert(1, comparison);
+        for (var i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i]!;
+            row["resource_attribution"] = i == 1;
+            if (row["id"]!.GetValue<string>().StartsWith("$generated-", StringComparison.Ordinal))
+                row["id"] = "$generated-" + i;
         }
         if (hidden) payload["overlay_restore_ids"] = new JsonArray(rows.Where(r => r!["hidden"]!.GetValue<bool>())
             .Select(r => r!["id"]!.DeepClone()).ToArray());
@@ -74,7 +112,7 @@ internal static class SettingsCases
                 {
                     var name = test["name"]!.GetValue<string>();
                     var skin = name.StartsWith("builtin-", StringComparison.Ordinal) ? NativeSkins.Builtin(name[8..]) : NativeSkins.Parse(config.Get("data"));
-                    OverlaySettings entry = new() { TemplateSettings = (EvidenceObject)config.Get("settings") };
+                    OverlaySettings entry = new() { TemplateSettings = (EvidenceObject)config.Get("settings"), Theme = skin.DefaultTheme };
                     if (config.Get("change") is EvidenceObject change)
                         entry = NativeSkins.WithValue(entry, skin, ((EvidenceText)change.Get("key")).Value, change.Get("value"));
                     actual = new JsonObject
@@ -154,19 +192,12 @@ internal static class SettingsCases
                 comparable["payload"]!.AsObject().Remove("battle_font_percent");
             }
             var expected = test["expected"];
-            if (skins && test["name"]?.GetValue<string>() == "builtin-combo_skill" &&
-                expected?["values"] is JsonObject defaults && !defaults.ContainsKey("art_style"))
+            if (skins && test["name"]?.GetValue<string>() == "builtin-combo_skill" && expected is not null)
             {
-                // Extend the frozen Python schema with the exact new field. Compare the entire resolved skin.
+                // The title and layout label are shorter than in the frozen Python skin.
                 expected = expected.DeepClone();
-                var fields = expected["settings"]!.AsArray();
-                fields[0]!["label"] = "布局";
-                fields.Insert(1, JsonNode.Parse("""
-                    {"key":"art_style","label":"美术风格","type":"select","default":"classic",
-                     "options":[{"value":"classic","label":"经典"},{"value":"contrast","label":"实战增强"},{"value":"game","label":"游戏风格"}]}
-                    """));
-                expected["values"]!["art_style"] = "classic";
-                expected["module_settings"]![0]!["settings"]!["art_style"] = "classic";
+                expected["name"] = "连携 CD";
+                expected["settings"]![0]!["label"] = "布局";
             }
             if (expected is JsonObject reference)
                 expected = WithHudDefaults(reference, config, test["name"]!.GetValue<string>(), skins);

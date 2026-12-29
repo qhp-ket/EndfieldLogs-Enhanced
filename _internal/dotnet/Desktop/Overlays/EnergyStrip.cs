@@ -13,7 +13,7 @@ internal sealed record EnergyStrip(EnergyTotals Totals, string Label, string Tip
         if (EnergyTotals.Read(player) is not { } totals || totals is { Spent: 0, Recovered: 0, Refunded: 0 }) return null;
         var name = metric == "total_rd" ? "rDMG" : "DMG";
         var ratio = totals.Efficiency(OverlayDrawing.Number(player.Get(metric)));
-        var value = ratio is { } n ? OverlayDrawing.Format(new EvidenceReal(n), compact: true) : "—";
+        var value = DamageNumbers.Amount(ratio);
         var label = $"净 {totals.Net:0.##} 格   {name}/格 {value}";
         var tip = $"{totals.Details}\n{name} / 净技力消耗  {ratio?.ToString("N2") ?? "—"}"
             + "\n上条黄色为消耗，下条黄绿色为返还、绿色为恢复。最长一段的长刻度为一格，短刻度为半格。";

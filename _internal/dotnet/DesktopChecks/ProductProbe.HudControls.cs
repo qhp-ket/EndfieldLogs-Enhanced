@@ -47,10 +47,23 @@ internal static partial class ProductProbe
                     live!.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     check("damage_source_return_live", !manager.Feed.Historical && live.Visibility == Visibility.Collapsed);
                 }
-                else check("mask_has_no_damage_source", live == null);
+                else
+                {
+                    check("mask_has_no_damage_source", live == null);
+                    check("mask_fixed_black_rectangle",
+                        !Descendants<CheckBox>(page).Any(c => c.Content is "隐藏关闭按钮" or "隐藏标题栏") &&
+                        !Descendants<Slider>(page).Any() && !Descendants<ComboBox>(page).Any() &&
+                        Descendants<CheckBox>(page).Any(c => c.Content is "鼠标穿透"));
+                    save(page, "hud-uid_mask", 940, 720);
+                }
                 continue;
             }
             check(modules[i] + "_borderless_by_default", frame?.IsChecked == true);
+            if (modules[i] == "combo_skill")
+            {
+                var labels = Descendants<TextBlock>(page).Select(text => text.Text).ToArray();
+                check("combo_layout_without_art_style", labels.Contains("布局") && !labels.Contains("美术风格"));
+            }
             save(page, "hud-" + modules[i], 940, 720);
             if (modules[i] == "buff_duration")
             {

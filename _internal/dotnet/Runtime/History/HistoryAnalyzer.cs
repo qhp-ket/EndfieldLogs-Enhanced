@@ -13,11 +13,13 @@ namespace EndfieldLogs.Runtime.History;
 
 /// <summary>On-demand bounded replay through the production ingestion and canonical report pipeline.</summary>
 public sealed partial class HistoryAnalyzer(ResourceFiles files, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
-        ResourceWeights? weights = null)
+    ResourceWeights? weights = null, bool retainResourceEvidence = false)
 {
-    internal HistoryProfile Profile { get; } = new(files, timeZone ?? TimeZoneInfo.Local, resourceAttribution ? weights ?? new() : null);
+    internal HistoryProfile Profile { get; } = new(files, timeZone ?? TimeZoneInfo.Local,
+        resourceAttribution ? weights ?? new() : null, retainResourceEvidence);
     private sealed record Resources(BattleIngestionResources Ingestion, Lazy<BattleReportAnalysis> Analysis, SkillResourceCatalog Identities);
-    private readonly Lazy<Resources> resources = new(() => new(BattleIngestionResources.Load(files, resourceAttribution), new(() => BattleReportAnalysis.Load(files, timeZone, resourceAttribution, weights)), new(files)));
+    private readonly Lazy<Resources> resources = new(() => new(BattleIngestionResources.Load(files, resourceAttribution || retainResourceEvidence),
+        new(() => BattleReportAnalysis.Load(files, timeZone, resourceAttribution, weights, retainResourceEvidence)), new(files)));
     private static readonly UTF8Encoding Utf8 = new(false, true);
     public Task<EvidenceObject> AnalyzeAsync(HistoryRecord record, CancellationToken cancellationToken = default) =>
         Task.Run(() => Analyze(record, cancellationToken), cancellationToken);

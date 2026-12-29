@@ -38,6 +38,39 @@ internal static class TimedBuffNames
         return null;
     }
 
+    internal static string? Attachment(string code) => code switch
+    {
+        "buff_physical_no_guard" => "破防",
+        "buff_common_energy_shard_attached_pulse" => "电磁附着",
+        "buff_common_energy_shard_attached_fire" => "灼热附着",
+        "buff_common_energy_shard_attached_cryst" => "寒冷附着",
+        "buff_common_energy_shard_attached_natural" => "自然附着",
+        _ => null,
+    };
+
+    // Match the actual debuff, including reactions with a different attachment element.
+    private static string? Debuff(string code) => code switch
+    {
+        "buff_physical_do_fracture" => "碎甲",
+        "buff_common_pulse_pulse_conduct_triggered_do" or "buff_common_pulse_triggered" or
+        "buff_common_pulse_fire_triggered" or "buff_common_pulse_cryst_triggered" or
+        "buff_common_pulse_natural_triggered" => "导电",
+        "buff_common_natural_natural_corrupt_do" or "buff_common_natural_fire_triggered" or
+        "buff_common_natural_cryst_triggered" or "buff_common_natural_pulse_triggered" => "腐蚀",
+        _ => null,
+    };
+
+    // Shared against that target, still subject to the effect's damage-type conditions.
+    // An attachment, control effect or personal trigger on an enemy is not sufficient.
+    public static bool AmplifiesIncomingDamage(string code, string? tags)
+    {
+        if (Debuff(code) != null || code.StartsWith("buff_common_affixes_vulnerable_", StringComparison.Ordinal) ||
+            code is "buff_wpn_funnel_0016_will_atk" or "buff_chr_0031_mifu_vulnerablephysic_comboskill" or
+                "buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid") return true;
+        return tags?.Split('/', StringSplitOptions.TrimEntries).Any(tag =>
+            tag is "脆弱" or "物理脆弱" or "易伤" or "承伤易伤" or "减抗" or "碎甲" or "导电" or "腐蚀") == true;
+    }
+
     public static string? Known(string key) => key switch
     {
         "buff_equipsuit_critsuitatk_01" => "攻击提升",
@@ -47,13 +80,11 @@ internal static class TimedBuffNames
         "buff_equipsuit_fninflict_01_poisedamageadd" => "自然增伤",
         "buff_equipsuit_combosuit_01_adddamage" => "全队增伤",
         "buff_wpn_funnel_0016_will_atk" => "法术易伤",
+        "buff_chr_0031_mifu_vulnerablephysic_comboskill" or
+        "buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid" => "物理脆弱",
         "buff_common_affixes_vulnerable_physical" => "物理脆弱",
         "buff_common_affixes_vulnerable_spell" => "法术脆弱",
         "buff_chr_0037_minghe_thundertrigger" => "殷雷",
-        "buff_common_energy_shard_attached_pulse" => "电磁附着",
-        "buff_common_energy_shard_attached_fire" => "灼热附着",
-        "buff_common_energy_shard_attached_cryst" => "寒冷附着",
-        "buff_common_energy_shard_attached_natural" => "自然附着",
         "buff_common_affixes_vulnerable_crystal" => "寒冷脆弱",
         "buff_common_affixes_vulnerable_fire" => "灼热脆弱",
         "buff_common_affixes_vulnerable_natural" => "自然脆弱",
@@ -62,6 +93,6 @@ internal static class TimedBuffNames
         "buff_common_affixes_enhance_crystal" or "buff_common_affixes_enhance_crystal_default_child" => "寒冷增幅",
         "buff_common_affixes_enhance_pulse" or "buff_common_affixes_enhance_pulse_default_child" => "电磁增幅",
         "buff_common_affixes_enhance_natural" or "buff_common_affixes_enhance_natural_default_child" => "自然增幅",
-        _ => null,
+        _ => Attachment(key) ?? Debuff(key),
     };
 }

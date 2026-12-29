@@ -3,6 +3,7 @@ using System.Text;
 using System.Threading.Channels;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Reporting;
 using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.History;
 using EndfieldLogs.Runtime.Realtime;
@@ -156,6 +157,7 @@ internal static partial class HistorySpecs
             check(SHA256.HashData(File.ReadAllBytes(path)).SequenceEqual(hash), "History analysis leaves original signed trace bytes unchanged");
             var context = new SettingsContext(root);
             var store = new SettingsStore(new() { Service = ServiceSettings.Default(context) }, new(context));
+            SharedHistory(store, files, catalog, path, rows[1], check);
             using var controller = new HistoryController(store, new(Path.Combine(root, "reload-index"), catalog), analyzer);
             Wait(controller.ImportFilesAsync([path]));
             controller.Drain();
@@ -272,6 +274,60 @@ internal static partial class HistorySpecs
             check(failed, "Cancelled selection stops before resource loading or canonical history calculation");
         }
         finally { folder.Delete(recursive: true); }
+    }
+
+    private static void SharedHistory(SettingsStore store, ResourceFiles files, HistoryCatalog catalog, string path,
+        HistoryRecord row, Action<bool, string> check)
+    {
+        var directory = Path.Combine(files.InternalRoot, "shared-history");
+        HistoryController Open()
+        {
+            var controller = new HistoryController(store, new(directory, catalog), new HistoryAnalyzer(files, TimeZoneInfo.Utc,
+                retainResourceEvidence: true));
+            Wait(controller.ImportFilesAsync([path]));
+            controller.Drain();
+            controller.Select([row.Key]);
+            return controller;
+        }
+        var weights = store.Current.Service.ResourceWeights;
+        using (var first = Open())
+        {
+            Wait(first.LoadAsync([row.Key], openDetails: true));
+            var notification = first.Drain().Single();
+            var ordinary = first.ReadOnlySnapshot()!;
+            check(notification.OpenDetails && !notification.ResourceDetails && ordinary.Get("_resource_input") is EvidenceNull
+                && first.ReadSummarySnapshot()!.Get("resource_participants") is EvidenceNull,
+                "An ordinary history request stores the facts but does not project an experimental report");
+            Wait(first.SetResourceDemand(weights));
+            check(!first.Drain().Single().OpenDetails && HistoryContributions.Matches(first.ReadSummarySnapshot()!, weights)
+                && ReferenceEquals(first.ReadOnlySnapshot()!.Get("timeline_events"), ordinary.Get("timeline_events")),
+                "An experimental overlay shares the displayed timeline and never opens a new window");
+            Wait(first.SetResourceDemand(null));
+            Wait(first.SetResourceDemand(weights));
+            check(first.Drain().Count == 0 && !first.Busy, "Re-enabling a cached overlay schedules no work");
+            Wait(first.SetResourceDemand(null));
+        }
+        using var reopened = Open();
+        Wait(reopened.LoadAsync([row.Key], openDetails: true, resourceDetails: true));
+        var opened = reopened.Drain().Single();
+        var alternate = reopened.ReadOnlySnapshot(opened.ResourceDetails)!;
+        check(opened is { OpenDetails:true, ResourceDetails:true } && reopened.DiskCacheHits == 1 &&
+            alternate.Get("resource_attribution_enabled") is EvidenceBoolean { Value: true } &&
+            reopened.ReadOnlySnapshot()!.Get("resource_attribution_enabled") is EvidenceNull,
+            "A restarted client selects either timeline from a single cached report");
+        var oldTimeline = reopened.ReadOnlySnapshot()!.Get("timeline_events");
+        check(EvidenceJson.PythonEquals(reopened.ReadSnapshot()!, reopened.ReadOnlySnapshot()!),
+            "Editable history reads omit private projection evidence and cached alternate totals");
+        var changed = weights with { AttackerPercent = 15 };
+        Wait(reopened.SetResourceDemand(changed)); reopened.Drain();
+        check(HistoryContributions.Matches(reopened.ReadSummarySnapshot()!, changed) &&
+            ReferenceEquals(reopened.ReadOnlySnapshot()!.Get("timeline_events"), oldTimeline) &&
+            Directory.EnumerateFiles(directory, "*.report", SearchOption.AllDirectories).Count() == 1,
+            "Changing the fraction replaces just one sparse projection and keeps one file for this battle");
+        reopened.ReleaseDetails();
+        Wait(reopened.SetResourceDemand(weights)); reopened.Drain();
+        check(reopened.DiskCacheHits == 2 && HistoryContributions.Matches(reopened.ReadSummarySnapshot()!, weights),
+            "When only a summary is resident, new weights reuse the cached evidence on disk");
     }
 
     public static void Controller(Action<bool, string> check)

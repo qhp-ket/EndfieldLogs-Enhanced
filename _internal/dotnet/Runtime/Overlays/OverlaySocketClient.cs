@@ -28,6 +28,7 @@ public sealed class OverlaySocketClient : IAsyncDisposable
         subscriptions ??= new HashSet<string>(["analysis_summary", "combo_snapshot"], StringComparer.Ordinal);
         endpoint = new($"ws://127.0.0.1:{port}/ws?analysis=" + (subscriptions.Contains("analysis_summary") ? "summary" : "none")
             + (subscriptions.Contains("combo_snapshot") ? "&combo=1" : "&combo=0")
+            + (subscriptions.Contains(HudStreams.Attribution) ? "&" + HudStreams.Attribution + "=1" : "")
             + string.Concat(HudStreams.Names(HudStreams.Requested(subscriptions) & ~HudModules.Combo).Select(type => "&" + type + "=1"))
             + (token.Length > 0 ? "&access_token=" + Uri.EscapeDataString(token) : ""));
         this.reconnectDelay = reconnectDelay ?? TimeSpan.FromSeconds(1.5);

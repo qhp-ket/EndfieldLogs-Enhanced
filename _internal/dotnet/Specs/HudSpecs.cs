@@ -21,6 +21,8 @@ internal static class HudSpecs
         Readings(check);
         Subscriptions(check);
         Durations(check);
+        LogicalBuffTime(check);
+        SharedAttachments(check);
         PauseAndCasts(check);
     }
 
@@ -323,33 +325,49 @@ internal static class HudSpecs
             HideAllOverlayTitles = true,
         }));
         check(original.Overlays.Select(e => e.SourceValue).SequenceEqual(
-                ["damage", "combo_skill", "ultimate", "special_resource", "buff_duration", "uid_mask"]) &&
-            original.Overlays.All(e => e.Theme == "transparent") && original.Overlays.Where(e => e.Enabled)
-                .Select(e => e.SourceValue).SequenceEqual(["damage", "uid_mask"]),
-            "All six windows are pre-configured in order without silently starting additional services");
+                ["damage", "damage", "combo_skill", "ultimate", "special_resource", "buff_duration", "uid_mask"]) &&
+            original.Overlays.All(e => e.Opacity == (e.SourceValue == "uid_mask" ? 1 : .8)) && original.Overlays.Where(e => e.Enabled)
+                .Select(e => e.SourceValue).SequenceEqual(["damage", "damage", "uid_mask"]),
+            "Seven ordered defaults use 80% opacity except for the solid UID mask and enable only damage and masking");
         foreach (var entry in original.Overlays.Where(e => e.SourceValue != "uid_mask"))
-            check(NativeSkins.ResolveModules(entry, NativeSkins.Builtin(entry.SourceValue)).Single().Settings.Get("theme")
-                is EvidenceText { Value: "transparent" }, "The effective background of each new monitor is transparent");
+        {
+            var theme = entry.SourceValue == "damage" ? "endfield" : "transparent";
+            var added = SettingsCodec.NewBuiltin(entry.SourceValue);
+            var skin = NativeSkins.Builtin(entry.SourceValue);
+            check(entry.Theme == theme && added.Theme == theme && added.Opacity == .8 &&
+                NativeSkins.ResolveModules(entry, skin).Single().Settings.Get("theme") is EvidenceText effective && effective.Value == theme,
+                "Only damage defaults to the Endfield theme in initial, added and rendered instances");
+        }
         check(original.Overlays.Where(e => e.Borderless).Select(e => e.SourceValue)
                 .SequenceEqual(["combo_skill", "ultimate", "special_resource", "buff_duration"]),
             "Only information overlays are borderless by default");
         check(original.Overlays.All(e => e.HideTitleBar == (e.SourceValue != "damage")) &&
               SettingsCodec.NewBuiltin("combo_skill").HideTitleBar && !SettingsCodec.NewBuiltin("damage").HideTitleBar,
             "Only damage has a title by default, including later additions");
+        var renamed = codec.Decode(Object("""
+            {"overlay_defaults_version":2,"overlays":[
+                {"source_value":"combo_skill","name":"连携 CD（图像识别）"},
+                {"source_value":"combo_skill","name":"我的连携（图像识别）"}]}
+            """));
+        check(original.Overlays[2].Name == "连携 CD" && SettingsCodec.NewBuiltin("combo_skill").Name == "连携 CD" &&
+            renamed.Overlays.Select(e => e.Name).SequenceEqual(["连携 CD", "我的连携（图像识别）"]),
+            "Only the original built-in combo title is shortened on upgrade");
         check(!original.ClickThroughAllOverlays && !original.LockAllOverlays && !original.HideAllOverlayTitles &&
             config.LockAllOverlays && config.ClickThroughAllOverlays && config.HideAllOverlayTitles &&
-            config.Overlays.Count == 9 && config.Overlays.All(e => !e.Locked && !e.ClickThrough) &&
+            config.Overlays.Count == 10 && config.Overlays.All(e => !e.Locked && !e.ClickThrough) &&
             config.Overlays.Select(e => e.HideTitleBar).SequenceEqual(original.Overlays.Concat(entries).Select(e => e.HideTitleBar)),
             "Global overrides do not rewrite local settings or merge instances");
         var legacy = codec.Decode(Object("""
             {"overlays":[{"id":"saved","source_value":"damage","locked":true,"overlay_theme":"endfield"},
                 {"id":"existing","source_value":"ultimate","hidden":true,"overlay_theme":"light"},
-                {"id":"other","source_value":"combo_skill","enabled":true,"template_settings":{"theme":"dark"}}]}
+                {"id":"other","source_value":"combo_skill","enabled":true,"template_settings":{"theme":"dark","display_style":"bars","art_style":"classic"}}]}
             """));
-        check(legacy.Overlays.Count == 6 && legacy.Overlays[0].Theme == "endfield" &&
-            legacy.Overlays[0].Locked && !legacy.Overlays[0].HideTitleBar && legacy.Overlays[1] is { Id: "existing", Hidden: true, Theme: "dark", HideTitleBar: true, Borderless: true } &&
-            legacy.Overlays[2] is { Id: "other", Enabled: true, Borderless: true } &&
-            legacy.Overlays[2].TemplateSettings.Get("theme") is EvidenceText { Value: "dark" },
+        check(legacy.Overlays.Count == 7 && legacy.Overlays[0].Theme == "endfield" &&
+            legacy.Overlays[0].Locked && !legacy.Overlays[0].HideTitleBar && legacy.Overlays[2] is { Id: "existing", Hidden: true, Theme: "dark", HideTitleBar: true, Borderless: true } &&
+            legacy.Overlays[3] is { Id: "other", Enabled: true, Borderless: true } &&
+            legacy.Overlays[3].TemplateSettings.Get("theme") is EvidenceText { Value: "dark" } &&
+            legacy.Overlays[3].TemplateSettings.Get("display_style") is EvidenceText { Value: "bars" } &&
+            legacy.Overlays[3].TemplateSettings.Get("art_style") is EvidenceNull,
             "Existing operator choices survive the one-time addition, including old implicit dark gauges");
         var buff = legacy.Overlays.Single(x => x.SourceValue == "buff_duration");
         var scoped = NativeSkins.WithValue(buff, NativeSkins.Builtin("buff_duration"), "scope", new EvidenceText("active"));
@@ -389,24 +407,107 @@ internal static class HudSpecs
         check(feed.Hud.Count() == 2 && feed.Historical, "Disabling one subscription preserves all others");
     }
 
+    private static void LogicalBuffTime(Action<bool, string> check)
+    {
+        const string fracture = "buff_physical_do_fracture";
+        var root = Object("""{"lifeType":"Limited","duration":{"useBlackboardKey":true,"blackboardKey":"duration"}}""");
+        var wall = new ManualTime(1000);
+        var hud = new CaptureHud(() => new(new Dictionary<string, EvidenceObject> { [fracture] = root },
+            new Dictionary<string, string>()), wall);
+        void Observe(string type, string field, object value) =>
+            hud.Observe(new("s", wall.Milliseconds, type, new Dictionary<string, object?> { [field] = value }));
+        double? Left() => TraceData.Float(TraceData.Rows(hud.Timers()!.Get("rows"))
+            .SingleOrDefault()?.Get("remaining") ?? EvidenceNull.Value);
+        Observe("GAME_CLOCK_TICK", "tick_ms", 50_200);
+        // Start notifications can be batched behind a later operation from the same packet.
+        var start = new BuffChange(1000, 71, fracture, "eny_0001_test", "chr_0029_pograni",
+            new Dictionary<string, double> { ["duration"] = 30 }, ClientTick: 50_000);
+        hud.Buff(start);
+        hud.Request(HudModules.Buffs);
+        check(SpinWait.SpinUntil(() => Left() == 29.8, 3000), "A buffered buff retains its own logical start tick");
+        wall.Milliseconds += 40_000;
+        Observe("BattleOpUpdateAtbInfo", "client_tick_tms", 77_250L);
+        check(Left() == 2.75, "Slow motion does not expire a thirty-second fracture after forty real seconds");
+        Observe("CS_PING", "logical_ts", "77900");
+        Observe("GAME_CLOCK_TICK", "tick_ms", 77_800);
+        wall.Milliseconds += 500;
+        check(Left() == 2.1, "Heartbeat advances sparse samples and older operation ticks never rewind the display");
+        Observe("SC_GAME_TIME_FREEZE_START_RSP", "in_time_freeze", true);
+        wall.Milliseconds += 30_000;
+        Observe("CS_PING", "logical_ts", "77900");
+        Observe("SC_GAME_TIME_FREEZE_END_RSP", "in_time_freeze", false);
+        Observe("GAME_CLOCK_TICK", "tick_ms", 79_800);
+        check(Left() == .2, "The observed game clock already excludes pauses");
+        Observe("GAME_CLOCK_TICK", "tick_ms", 80_000);
+        check(Left() == null, "The countdown ends at the confirmed game-time boundary");
+        hud.Reset();
+        hud.Buff(start with { Timestamp = wall.Milliseconds, ClientTick = 100 });
+        Observe("GAME_CLOCK_TICK", "tick_ms", 2100);
+        check(Left() == 28, "A new session may restart the client clock at a much lower value");
+        hud.Buff(new(wall.Milliseconds, 71, "", "", "", null, ClientTick: 2100));
+        check(Left() == null, "An observed early end overrides the remaining game duration");
+    }
+
+    private static void SharedAttachments(Action<bool, string> check)
+    {
+        const string guard = "buff_physical_no_guard";
+        var root = Object("""
+            {"lifeType":"Limited","duration":{"useBlackboardKey":true,"blackboardKey":"duration"},
+             "stackingSettings":{"stackingType":"EnhanceAndRefresh","maxStackCnt":4}}
+            """);
+        var hud = new CaptureHud(() => new(new Dictionary<string, EvidenceObject> { [guard] = root },
+            new Dictionary<string, string>()), new ManualTime(1000));
+        hud.Request(HudModules.Buffs);
+        check(SpinWait.SpinUntil(() => hud.Timers()?.Get("party") is EvidenceArray, 3000), "Attachment catalog ready");
+        EvidenceObject[] Rows() => TraceData.Rows(hud.Timers()!.Get("rows")).ToArray();
+        void Apply(long uid, int target, long tick) => hud.Buff(new(1000, uid, guard, "eny_0001_test", "chr_0005_chen",
+            uid == uint.MaxValue ? new Dictionary<string, double>() : new Dictionary<string, double> { ["duration"] = 20 },
+            target, ClientTick: tick));
+        Apply(70, 10, 1000);
+        Apply(71, 20, 1000);
+        Apply(uint.MaxValue, 10, 2000);
+        Apply(uint.MaxValue, 20, 3000);
+        var shared = Rows();
+        check(shared.Length == 2 && shared.All(row => TraceData.Int(row.Get("layer_count")) == 2)
+            && shared.Select(row => TraceData.Float(row.Get("remaining"))).Order().SequenceEqual([19d, 20d]),
+            "Same-poll refreshes for two enemies retain both UIDs and separate shared durations");
+        Apply(uint.MaxValue, 10, 4000);
+        hud.Buff(new(1000, 70, "", "", "", null, ClientTick: 4000));
+        check(Rows() is [var one] && TraceData.Float(one.Get("remaining")) == 19,
+            "Consumption supersedes a refresh queued for the same UID");
+        hud.Request(HudModules.None);
+        Apply(uint.MaxValue, 20, 5000);
+        hud.Request(HudModules.Buffs);
+        check(SpinWait.SpinUntil(() => Rows() is [var row] && TraceData.Int(row.Get("layer_count")) == 3 &&
+            TraceData.Float(row.Get("remaining")) == 20, 3000), "Reopening recovers the current layer count and refreshed clock");
+    }
+
     private static void CheckLiveTimers(Action<bool, string> check, Func<BuffDurations> load,
         BuffChange effect, VisionMember[] duo)
     {
         var clock = new ManualTime(1500);
         var hud = new CaptureHud(load, clock);
-        hud.Request(HudModules.Buffs);
         hud.Read([duo[0] with { BattleId = "101" }, duo[1] with { BattleId = "202" }]);
         void Observe(string name, string key, object value) =>
             hud.Observe(new("s", clock.Milliseconds, name, new Dictionary<string, object?> { [key] = value }));
         Observe("BattleOpUpdateAtbInfo", "owner_id", "101");
         hud.Buff(effect);
-        check(SpinWait.SpinUntil(() => hud.Timers()?.Get("active_rows") is EvidenceArray, 3000),
-            "The first buff survives asynchronous loading of the duration catalog");
+        hud.Buff(BuffChange.Toggle(1100, effect.Instance, true));
+        check(hud.Timers() == null, "No countdown snapshots are projected without a subscriber");
+        hud.Request(HudModules.Buffs);
+        check(SpinWait.SpinUntil(() => hud.Timers()?.Get("party") is EvidenceArray, 3000),
+            "A late subscriber receives already-active effects after loading the catalog");
         var before = hud.Timers()!;
         static double? Left(EvidenceObject state) =>
-            TraceData.Float(TraceData.Rows(state.Get("active_rows")).SingleOrDefault()?.Get("remaining") ?? EvidenceNull.Value);
-        check(Left(before) == 9.5 && !TraceData.Rows(before.Get("team_rows")).Any(),
+            TraceData.Float(TraceData.Rows(state.Get("rows")).SingleOrDefault(x =>
+                TraceData.Text(x.Get("target_key")) == TraceData.Text(state.Get("controlled")))?.Get("remaining") ?? EvidenceNull.Value);
+        check(Left(before) == 9.5 && TraceData.Rows(before.Get("rows")).Count() == 1,
             "A personal countdown follows the controlled actor in the absence of vision");
+        hud.Buff(BuffChange.Toggle(1500, effect.Instance, false));
+        check(Left(hud.Timers()!) == null, "Suppression takes effect before the lifetime ends");
+        hud.Buff(BuffChange.Toggle(1500, effect.Instance, true));
+        before = hud.Timers()!;
+        check(Left(before) == 9.5, "A switch does not start a new lifetime");
         Observe("SC_GAME_TIME_FREEZE_START_RSP", "in_time_freeze", true);
         clock.Milliseconds += 60_000;
         hud.Buff(effect with { Instance = 2, Timestamp = clock.Milliseconds, Target = duo[1].CharacterKey });
@@ -417,8 +518,12 @@ internal static class HudSpecs
         clock.Milliseconds += 9600;
         Observe("BattleOpUpdateAtbInfo", "owner_id", 101);
         var switched = hud.Timers()!;
-        check(Left(switched) == null && TraceData.Rows(switched.Get("rows")).Count() == 1 &&
-              !TraceData.Rows(switched.Get("team_rows")).Any(), "A later control event cannot revive an expired effect");
+        check(Left(switched) == null && TraceData.Rows(switched.Get("rows")).Count() == 1,
+            "A later control event cannot revive an expired effect");
+        hud.Request(HudModules.None);
+        hud.Request(HudModules.Buffs);
+        check(SpinWait.SpinUntil(() => hud.Timers("202") is { } state && Left(state) == .4, 3000),
+            "Closing and reopening the last window neither loses nor restarts a live countdown");
         clock.Milliseconds += 400;
         check(!TraceData.Rows(hud.Timers()!.Get("rows")).Any(), "A deferred effect runs for exactly its unpaused duration");
     }
@@ -438,29 +543,24 @@ internal static class HudSpecs
         timers.Observe(first with { Template = "buff_test_b", Instance = 2 });
         timers.Observe(first with { Template = "buff_test_c", Instance = 3 });
         timers.Observe(first with { Template = "buff_test_b", Instance = 4, Values = new Dictionary<string, double> { ["t"] = 3 } });
-        var rows = TraceData.Rows(timers.Snapshot(1500).Get("rows")).ToArray();
+        var rows = TraceData.Rows(timers.Snapshot(1500).Get("rows")).OrderBy(x => TraceData.Float(x.Get("remaining"))).ToArray();
         check(rows.Length == 2 && rows[0].Get("name") is EvidenceText { Value: "集中" } &&
             rows[0].Get("remaining") is EvidenceReal { Value: 2.5 } &&
             rows[1].Get("source") is EvidenceText { Value: "佩丽卡" } && rows[1].Get("target") is EvidenceText { Value: "莱万汀" },
-            "Only finite, named effects with a resolved duration appear, earliest first with source and target");
+            "Finite timers retain their duration, source and individual target");
         timers.Observe(first with { Instance = 5, Target = "chr_0037_minghe" });
         VisionMember[] duo = [new(0, first.Target, "莱万汀"), new(1, "chr_0037_minghe", "明河")];
         CheckLiveTimers(check, () => new(roots, names), first, duo);
         var both = timers.Snapshot(1550, duo, duo[1].CharacterKey);
-        check(TraceData.Rows(both.Get("team_rows")).Single().Get("name") is EvidenceText { Value: "攻击提升" } &&
-            TraceData.Rows(both.Get("active_rows")).Single().Get("target") is EvidenceText { Value: "明河" },
-            "Team scope checks recipients; controlled scope excludes another operator's personal buff");
-        var switched = timers.Snapshot(1550, duo, first.Target);
-        check(TraceData.Rows(switched.Get("active_rows")).Count() == 2 &&
-            !TraceData.Rows(timers.Snapshot(1550, duo).Get("active_rows")).Any(),
-            "Control changes filter existing effects without inferring control from the leader");
         var party = TraceData.Rows(both.Get("rows")).ToArray();
-        check(party.Length == 2 && TraceData.Text(party[1].Get("target")) == "莱万汀、明河",
-            "One simultaneous party effect occupies a single row with all its targets");
+        check(party.Length == 3 && party.Count(x => TraceData.Text(x.Get("name")) == "攻击提升") == 2 &&
+            TraceData.Text(both.Get("controlled")) == duo[1].CharacterKey && TraceData.Items(both.Get("party")).Count() == 2,
+            "The backend retains all recipients and reports the party and the controlled actor separately");
+        check(EvidenceJson.PythonEquals(both.Get("rows"), timers.Snapshot(1550, duo, first.Target).Get("rows")) &&
+            timers.Snapshot(1550, duo).Get("controlled") is EvidenceNull,
+            "A control switch never filters the raw timer snapshot or guesses the leader");
         timers.Observe(first with { Timestamp = 1560, Instance = 5, Values = null });
-        check(!TraceData.Rows(timers.Snapshot(1570, duo).Get("team_rows")).Any(),
-            "Losing coverage of one teammate removes the effect from team scope");
-        check(TraceData.Text(TraceData.Rows(timers.Snapshot(1570).Get("rows")).Last().Get("target")) == "莱万汀",
+        check(TraceData.Rows(timers.Snapshot(1570).Get("rows")).All(x => TraceData.Text(x.Get("target")) == "莱万汀"),
             "An early end for a single party member leaves the other target intact");
         timers.Observe(first with { Timestamp = 1600, Values = null });
         timers.Observe(first with { Timestamp = 900, Instance = 4, Values = null });
@@ -471,19 +571,9 @@ internal static class HudSpecs
         for (var instance = 1; instance <= 512; instance++) timers.Observe(first with { Instance = instance });
         timers.Observe(first with { Template = "buff_test_b", Instance = 513, Values = new Dictionary<string, double> { ["t"] = 2 } });
         timers.Observe(first with { Instance = 514, Timestamp = 1200 });
-        check(TraceData.Rows(timers.Snapshot(1500).Get("rows")).First().Get("name") is EvidenceText { Value: "集中" },
-            "A full countdown cache preserves the nearest expiry even as more long effects arrive");
-        timers.Clear();
-        for (var i = 1; i <= 14; ++i)
-            timers.Observe(first with { Template = "buff_test_b", Instance = i, TargetId = i,
-                Values = new Dictionary<string, double> { ["t"] = 2 + i / 10d } });
-        timers.Observe(first with { Instance = 15 });
-        timers.Observe(first with { Instance = 16, Target = duo[1].CharacterKey });
-        var crowded = timers.Snapshot(1500, duo, duo[1].CharacterKey);
-        check(TraceData.Rows(crowded.Get("rows")).Count() == 12 &&
-              TraceData.Rows(crowded.Get("team_rows")).Single().Get("name") is EvidenceText { Value: "攻击提升" } &&
-              TraceData.Rows(crowded.Get("active_rows")).Single().Get("name") is EvidenceText { Value: "攻击提升" },
-            "Team and main operator filters run before truncating a busy list of personal effects");
+        var crowded = TraceData.Rows(timers.Snapshot(1500, duo, duo[1].CharacterKey).Get("rows")).ToArray();
+        check(crowded.Length == 514 && crowded.Count(x => TraceData.Text(x.Get("name")) == "集中") == 1,
+            "No display limit or transfer queue limit truncates the underlying timers");
         var local = Directory.CreateTempSubdirectory("EndfieldLogs-timed-buffs-");
         try
         {
@@ -500,6 +590,7 @@ internal static class HudSpecs
         CaptureHud observer = new(new ResourceFiles(Path.GetTempPath()));
         observer.Bag("chr_0004_pelica", 0, false, null);
         observer.Buff(first with { Template = "buff_cc_chr_ult_sp_cost_increase_instance" });
+        observer.Buff(BuffChange.Toggle(1100, first.Instance, true));
         observer.Request(HudModules.Ultimate);
         VisionMember[] squad = [new(1, "chr_0004_pelica", "佩丽卡")];
         check(observer.Read(squad).CostChanged && squad[0].Potential == 0 && observer.Timers() is null,

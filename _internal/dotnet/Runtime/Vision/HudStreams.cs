@@ -8,6 +8,8 @@ public enum HudModules { None = 0, Combo = 1, Ultimate = 2, Resources = 4, Buffs
 
 public static class HudStreams
 {
+    // A modifier on analysis_summary, not an additional snapshot channel.
+    public const string Attribution = "resource_attribution";
     public const string Combo = "combo_snapshot", Ultimate = "ultimate_snapshot",
         Resources = "resource_snapshot", Buffs = "buff_duration_snapshot";
 

@@ -19,6 +19,7 @@ internal sealed class WpfOverlayDrawContext(DrawingContext context) : OverlayDra
         context.DrawText(text, origin);
     }
     internal override void PushTransform(Transform transform) => context.PushTransform(transform);
+    internal override void PushOpacity(double opacity) => context.PushOpacity(opacity);
     internal override void PushClip(Geometry clip) => context.PushClip(clip);
     internal override void Pop() => context.Pop();
 }

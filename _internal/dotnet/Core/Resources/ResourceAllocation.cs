@@ -44,7 +44,7 @@ internal static class ResourceAllocation
     // Project after the ordinary cache. Late consumption evidence can revise a previously
     // cached hit without changing its baseline or paying twice on the next live snapshot.
     internal static DamageShareResult Apply(DamageShareResult ordinary, IReadOnlyList<EvidenceObject> records, IReadOnlyList<EvidenceObject>? signals = null,
-        ResourceWeights? weights = null, ContributionSources? sources = null)
+        ResourceWeights? weights = null, ContributionSources? sources = null, bool totalsOnly = false)
     {
         var providerShare = (weights ?? ResourceWeights.Default).ProviderShare;
         if (providerShare == 0) return ordinary;
@@ -67,11 +67,11 @@ internal static class ResourceAllocation
         foreach (var row in signals ?? []) events.Add((Number(row, "line_no"), row, false));
         var ordered = events.OrderBy(e => e.Line).ToArray();
         var cursor = 0;
-        var hits = ordinary.Hits.ToArray();
+        var hits = totalsOnly ? null : ordinary.Hits.ToArray();
         Dictionary<string, double>? totals = null;
-        foreach (var index in Enumerable.Range(0, hits.Length).OrderBy(i => Number(hits[i].Evidence, "line_no")))
+        foreach (var index in Enumerable.Range(0, ordinary.Hits.Count).OrderBy(i => Number(ordinary.Hits[i].Evidence, "line_no")))
         {
-            var hit = hits[index].Evidence;
+            var hit = ordinary.Hits[index].Evidence;
             while (cursor < ordered.Length && ordered[cursor].Line < Number(hit, "line_no"))
             {
                 var (_, row, end) = ordered[cursor++];
@@ -94,7 +94,7 @@ internal static class ResourceAllocation
             if (hit.Get("rdps_contributions") is not EvidenceObject shares || Number(shares, actor) <= 0) continue;
             var available = Number(shares, actor);
             var changes = new Dictionary<string, double>(StringComparer.Ordinal);
-            var audit = new List<EvidenceValue>();
+            var audit = totalsOnly ? null : new List<EvidenceValue>();
             List<(string Payer, string Owner, double Amount)>? splits = null;
             void Split(string payer, Origin source, double amount, int line)
             {
@@ -111,7 +111,7 @@ internal static class ResourceAllocation
                     if (owner == payer) continue;
                     changes[owner] = changes.GetValueOrDefault(owner) + credit;
                     changes[payer] = changes.GetValueOrDefault(payer) - credit;
-                    audit.Add(BuffEvidence.Object(("from", new EvidenceText(payer)), ("to", new EvidenceText(owner)),
+                    audit?.Add(BuffEvidence.Object(("from", new EvidenceText(payer)), ("to", new EvidenceText(owner)),
                         ("value", new EvidenceReal(credit)), ("status_line", new EvidenceInteger(line))));
                 }
             }
@@ -148,12 +148,13 @@ internal static class ResourceAllocation
                 foreach (var split in splits) sources!.Record(index, actor, split.Payer, split.Owner, split.Amount);
             if (changes.Count == 0) continue;
             totals ??= new(ordinary.Totals, StringComparer.Ordinal);
-            var adjusted = new Dictionary<string, EvidenceValue>(shares.Fields);
+            var adjusted = totalsOnly ? null : new Dictionary<string, EvidenceValue>(shares.Fields);
             foreach (var (owner, credit) in changes)
             {
-                adjusted[owner] = new EvidenceReal(Number(shares, owner) + credit);
+                if (adjusted != null) adjusted[owner] = new EvidenceReal(Number(shares, owner) + credit);
                 totals[owner] = totals.GetValueOrDefault(owner) + credit;
             }
+            if (adjusted is null || hits is null || audit is null) continue;
             var fields = new Dictionary<string, EvidenceValue>(hit.Fields)
             {
                 ["rdps_contributions"] = new EvidenceObject(adjusted),
@@ -161,6 +162,6 @@ internal static class ResourceAllocation
             };
             hits[index] = hits[index] with { Evidence = new(fields) };
         }
-        return totals == null ? ordinary : ordinary with { Hits = hits, Totals = totals };
+        return totals == null ? ordinary : ordinary with { Hits = hits ?? ordinary.Hits, Totals = totals };
     }
 }

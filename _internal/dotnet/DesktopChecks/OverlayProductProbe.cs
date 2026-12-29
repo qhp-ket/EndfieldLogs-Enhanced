@@ -136,7 +136,7 @@ internal static partial class OverlayProductProbe
                 manager.Receive(Summary("live-b", 0, 500)); manager.Receive(Summary("live-a", 3, 999));
                 Check("retired_stream_rejected", ((manager.Feed.Damage?.Get("snapshot") as EvidenceObject)?.Get("battle") as EvidenceObject)?.Get("total_damage") is EvidenceInteger { Value: var newest } && newest == 500);
                 manager.Update("damage", entry => entry with { TemplateSettings = new(entry.TemplateSettings.Fields.ToDictionary(pair => pair.Key, pair => pair.Value)) });
-                Check("combo_four_semantic_states", combo.Canvas.Arranged.Single().Layout.Hits.Take(4).Select(hit => hit.Text).Zip(new[] { "CD 就绪", "≈12.5s", "阵亡", "空位" }).All(pair => pair.First.Contains(pair.Second, StringComparison.Ordinal)));
+                Check("combo_four_semantic_states", combo.Canvas.Arranged.Single().Layout.Hits.Take(4).Select(hit => hit.Text).Zip(new[] { "CD 就绪", "≈12.50s", "阵亡", "空位" }).All(pair => pair.First.Contains(pair.Second, StringComparison.Ordinal) && !pair.First.Contains('%')));
                 foreach (var window in manager.Windows.Values) window.UpdateLayout();
                 var comboArea = combo.Canvas.Arranged.Single().Layout.Hits[0].Area;
                 var comboScale = combo.Canvas.ActualHeight / combo.Canvas.NaturalSize.Height;

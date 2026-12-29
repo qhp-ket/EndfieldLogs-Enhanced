@@ -30,14 +30,16 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
     private double drawingDpi = 1;
     internal bool Animating => modules.Exists(module => module.Animating);
     internal void ResetAnimation() { foreach (var module in modules) module.ResetAnimation(); }
-    private bool closeAllowed = true;
+    private bool closeAllowed = true, maskOverClose, mixedMask;
+    private double contentOpacity = 1;
     internal bool HideTitleBar { get; private set; }
-    internal bool ShowClose { get => closeAllowed && !HideTitleBar; set => closeAllowed = value; }
+    internal bool ShowClose { get => closeAllowed && !HideTitleBar && !maskOverClose; set => closeAllowed = value; }
     internal double CloseY => modules.Count > 0 && modules[0] is HudOverlay ?
         Math.Clamp(14 * scale, 10, 20) : 20;
     internal Size NaturalSize { get; private set; }
     internal bool Bars => modules.Count == 1 && modules[0] is ComboOverlay && declarations[0].Settings.Get("display_style") is EvidenceText { Value: "bars" };
-    internal bool UidOnly => modules.Count == 1 && modules[0] is UidOverlay;
+    internal bool UidOnly { get; private set; }
+    internal double WindowOpacity { get; private set; }
     internal int LayoutRevision { get; private set; }
     internal int PaintRevision { get; private set; }
     internal void MarkPresented() => PaintRevision = LayoutRevision;
@@ -49,7 +51,12 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
     internal OverlayCanvas Apply(OverlaySettings entry, NativeSkin nextSkin)
     {
         skin = nextSkin; declarations = NativeSkins.ResolveModules(entry, skin);
-        HideTitleBar = entry.HideTitleBar;
+        UidOnly = skin.UidOnly;
+        HideTitleBar = UidOnly || entry.HideTitleBar;
+        // Window alpha affects every pixel. Only mixed skins need a content layer behind the solid masks.
+        mixedMask = !UidOnly && skin.HasUidMask;
+        WindowOpacity = UidOnly || mixedMask ? 1 : entry.Opacity;
+        contentOpacity = mixedMask ? entry.Opacity : 1;
         if (!modules.Select(module => module.Type).SequenceEqual(declarations.Select(module => module.Type)))
         {
             modules.Clear();
@@ -62,7 +69,11 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
             });
             measurements = modules.Select(_ => new ModuleMeasurement()).ToArray();
         }
-        for (var index = 0; index < modules.Count; index++) modules[index].Configure(declarations[index].Settings, skin.Theme);
+        for (var index = 0; index < modules.Count; index++)
+        {
+            if (modules[index] is DamageOverlay damage) damage.ResourceAttribution = entry.ResourceAttribution;
+            modules[index].Configure(declarations[index].Settings, skin.Theme);
+        }
         image = skin.Theme.Get("image") is EvidenceText path && skin.Path is not null ? AvatarCache.Load(Path.Combine(Path.GetDirectoryName(skin.Path)!, path.Value)) : null;
         Relayout(); return this;
     }
@@ -120,12 +131,22 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
         var padding = OverlayDrawing.Parameter(skin.Theme, "padding", 0); var gap = OverlayDrawing.Parameter(skin.Theme, "spacing", 8);
         var horizontal = skin.Layout.Get("direction") is EvidenceText { Value: "horizontal" }; var x = padding; var y = padding;
         arranged.Clear();
+        maskOverClose = false;
         for (var index = 0; index < modules.Count; index++)
         {
             var layout = measured[index];
-            arranged.Add((modules[index], new(x, y, layout.Size.Width, layout.Size.Height), layout));
+            var area = new Rect(x, y, layout.Size.Width, layout.Size.Height);
+            arranged.Add((modules[index], area, layout));
+            if (mixedMask && modules[index] is UidOverlay)
+                maskOverClose |= MaskBounds(area).IntersectsWith(new Rect(ActualWidth - 34, CloseY - 14, 28, 28));
             if (horizontal) x += layout.Size.Width + gap; else y += layout.Size.Height + gap;
         }
+    }
+    private Rect MaskBounds(Rect area)
+    {
+        var pixels = scale * drawingDpi;
+        return new(new Point(Math.Floor(area.Left * pixels) / drawingDpi, Math.Floor(area.Top * pixels) / drawingDpi),
+            new Point(Math.Ceiling(area.Right * pixels) / drawingDpi, Math.Ceiling(area.Bottom * pixels) / drawingDpi));
     }
     internal void ArrangeSurface(Size size)
     {
@@ -152,6 +173,7 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
     internal void DrawContents(OverlayDrawContext context)
     {
         if (arranged.Count == 0) return;
+        if (contentOpacity < 1) context.PushOpacity(contentOpacity);
         context.PushScale(scale); var dpi = drawingDpi;
         if (UidOnly) modules[0].Draw(context, new(0, 0, ActualWidth / scale, ActualHeight / scale), arranged[0].Layout, dpi, avatars, dpi * scale);
         else
@@ -165,6 +187,7 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
             if (image is not null) context.DrawImage(image, outer);
             foreach (var (module, area, layout) in arranged)
             {
+                if (module is UidOverlay) continue;
                 context.PushTranslation(area.X, area.Y); context.PushClip(new Rect(new Point(), area.Size));
                 module.Draw(context, new(new Point(), area.Size), layout, dpi, avatars, dpi * scale); context.Pop(); context.Pop();
             }
@@ -181,5 +204,9 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
             Cross(OverlayDrawing.Pen(OverlayDrawing.Brush("#b0000000"), 3.5));
             Cross(OverlayDrawing.Pen(OverlayDrawing.Brush("#dcffffff"), 1.7));
         }
+        if (contentOpacity < 1) context.Pop();
+        if (mixedMask)
+            foreach (var (module, area, layout) in arranged)
+                if (module is UidOverlay) module.Draw(context, MaskBounds(area), layout, dpi, avatars, dpi);
     }
 }

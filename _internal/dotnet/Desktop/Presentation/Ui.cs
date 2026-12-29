@@ -1,4 +1,5 @@
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -21,6 +22,7 @@ internal static class Ui
         window.Resources["PageButtonBackground"] = new SolidColorBrush(dark ? Color.FromRgb(51, 51, 51) : Colors.White);
         window.Resources["PageButtonBorder"] = new SolidColorBrush(dark ? Color.FromRgb(68, 68, 68) : Color.FromRgb(220, 220, 220));
         window.Resources["PageButtonForeground"] = palette.Ink;
+        window.Resources["PageRemoveForeground"] = new SolidColorBrush(dark ? Color.FromRgb(255, 132, 132) : Color.FromRgb(191, 44, 54));
         window.Resources["PageDisabledForeground"] = new SolidColorBrush(dark ? Color.FromRgb(135, 135, 135) : Color.FromRgb(145, 145, 145));
         return dark;
     }
@@ -69,6 +71,28 @@ internal static class Ui
         if (size is { } value) label.SetBinding(TextBlock.FontSizeProperty, new Binding(nameof(Control.FontSize))
         { RelativeSource = new(RelativeSourceMode.FindAncestor, typeof(Window), 1), Converter = new FontSizeRatio(value / 13), FallbackValue = value });
         return label;
+    }
+    internal static void EditIcon(Button button) => Icon(button, "M4,16 L16,4 Q18,2 20,4 Q22,6 20,8 L8,20 3,21 Z M14,6 L18,10");
+    internal static void RemoveIcon(Button button)
+    {
+        Icon(button, "M3,6 H21 M9,6 V3 H15 V6 M5,6 L6,20 Q6,21 7,21 H17 Q18,21 18,20 L19,6 M10,10 V17 M14,10 V17");
+        button.SetResourceReference(Control.ForegroundProperty, "PageRemoveForeground");
+    }
+    internal static void Icon(Button button, string shape)
+    {
+        AutomationProperties.SetName(button, (string)button.Content);
+        button.Padding = new(7, 6, 7, 6);
+        button.Margin = new(0, 0, 6, 6);
+        FrameworkElementFactory glyph = new(typeof(System.Windows.Shapes.Path));
+        glyph.SetValue(System.Windows.Shapes.Path.DataProperty, Geometry.Parse(shape));
+        glyph.SetValue(System.Windows.Shapes.Shape.StrokeThicknessProperty, 1.6);
+        glyph.SetValue(System.Windows.Shapes.Shape.StrokeLineJoinProperty, PenLineJoin.Round);
+        glyph.SetValue(System.Windows.Shapes.Shape.StretchProperty, Stretch.Uniform);
+        glyph.SetValue(FrameworkElement.WidthProperty, 17d);
+        glyph.SetValue(FrameworkElement.HeightProperty, 17d);
+        glyph.SetBinding(System.Windows.Shapes.Shape.StrokeProperty, new Binding(nameof(Control.Foreground))
+            { RelativeSource = new(RelativeSourceMode.FindAncestor, typeof(Button), 1) });
+        button.ContentTemplate = new() { VisualTree = glyph };
     }
     private sealed class FontSizeRatio(double ratio) : IValueConverter
     {

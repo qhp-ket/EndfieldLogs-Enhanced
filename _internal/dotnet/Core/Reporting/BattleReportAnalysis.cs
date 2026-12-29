@@ -30,12 +30,12 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
     ReportTimeline? timeline = null, BattleLoadoutResolver? loadouts = null, ReportExport? export = null, TeamEnergyAccounting? energy = null)
 {
     public static BattleReportAnalysis Load(ResourceFiles files, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
-        ResourceWeights? weights = null)
+        ResourceWeights? weights = null, bool retainResourceEvidence = false)
     {
         var identities = new SkillResourceCatalog(files).CreateIdentityCatalog();
         DisplayNameCatalog names = new(files, new(files), identities);
         var loadouts = BattleLoadoutResolver.Load(files);
-        return new(ReportLifecycle.Load(files), ReportCalculation.Load(files, resourceAttribution, weights), new(names.Character), ReportTimeline.Load(files), loadouts,
+        return new(ReportLifecycle.Load(files), ReportCalculation.Load(files, resourceAttribution, weights, retainResourceEvidence), new(names.Character), ReportTimeline.Load(files), loadouts,
             new(loadouts, names.Enemy, new ContractTagCatalog(files).Payload, timeZone), new(files, identities));
     }
 
@@ -74,7 +74,8 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
                     ((Dictionary<string, EvidenceValue>)player.Fields)["rdmg_sources"] = breakdown.Total(key.Value, total.Value).Export();
         if (snapshot && computed != null) energy?.BindFreeCasts(prepared, projected.Participants);
         var display = computed is null || summary ? null : timeline?.BuildCore(computed.Hits, prepared.Sources,
-            selected, projected.Participants, counters.Roster, computed.Windows, computed.Records, ownsInput, breakdown);
+            selected, projected.Participants, counters.Roster, computed.Windows, computed.Records, ownsInput, breakdown,
+            snapshot && computed.Evidence != null);
         if (computed is not null && display?.Windows is { } displayedWindows) computed = computed with { Windows = displayedWindows };
         if (computed is not null && includeDebug) computed = calculation.WithDebug(computed);
         return new(selected, prepared.Sources, computed, projected, display, input.Metadata);
@@ -107,7 +108,9 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         cancellationToken.ThrowIfCancellationRequested();
         if (report is null) return null;
         var projection = Realtime.LiveReportProjection.OverlayOwned(report);
-        if (energy != null) projection = energy.Attach(projection, result, summary: false);
+        projection = CompleteSnapshot(projection, result, summary: false);
+        if (result.Calculation?.Evidence is { } evidence)
+            projection = HistoryContributions.AttachEvidence(projection, evidence);
         // Transfer private report containers, detach protected descendants and convert
         // wide/nonfinite numbers. Neither stream state nor resource objects escape.
         return (EndfieldLogs.Core.Compatibility.EvidenceObject)SnapshotQuality.JsonEvidenceOwned(projection);
@@ -125,14 +128,20 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         var result = AnalyzeCore(input, traceText, false, cancellationToken, cache, summary, ownsInput, snapshot: true);
         if (summary)
         {
+            if (cache != null) cache.ResourceEvidence = result.Calculation?.Evidence;
             var compact = export.BuildSummary(result, cache?.Maxima ?? Realtime.LiveReportProjection.MaximaFromHits(result.Calculation?.Hits ?? []));
             cancellationToken.ThrowIfCancellationRequested();
-            return compact is null ? null : energy?.Attach(compact, result, summary: true) ?? compact;
+            return compact is null ? null : CompleteSnapshot(compact, result, summary: true);
         }
         var report = export.Build(result, traceText, "live-overlay.log", allowEmpty: true);
         cancellationToken.ThrowIfCancellationRequested();
         if (report is null) return null;
         var projection = Realtime.LiveReportProjection.Overlay(report);
-        return energy?.Attach(projection, result, summary: false) ?? projection;
+        return CompleteSnapshot(projection, result, summary: false);
+    }
+
+    private EvidenceObject CompleteSnapshot(EvidenceObject snapshot, BattleReportAnalysisResult result, bool summary)
+    {
+        return energy?.Attach(snapshot, result, summary) ?? snapshot;
     }
 }

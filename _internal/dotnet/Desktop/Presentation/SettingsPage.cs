@@ -132,8 +132,10 @@ internal sealed class SettingsPage : DockPanel
 
         StackPanel experiment = new();
         StackPanel resourceRow = new() { Orientation = Orientation.Horizontal };
-        StackPanel details = new() { Visibility = Visibility.Collapsed, Margin = new(25, 4, 0, 0) };
-        Check("resource", "计算附着伤害贡献", service.ResourceAttribution, resourceRow);
+        StackPanel details = new() { Visibility = Visibility.Collapsed, Margin = new(0, 4, 0, 0) };
+        var heading = Ui.Text("附着伤害贡献");
+        heading.VerticalAlignment = VerticalAlignment.Center;
+        resourceRow.Children.Add(heading);
         var gear = Ui.Button("\uE713", () =>
             details.Visibility = details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
         gear.FontFamily = new("Segoe MDL2 Assets");
@@ -143,8 +145,8 @@ internal sealed class SettingsPage : DockPanel
         System.Windows.Automation.AutomationProperties.SetName(gear, "附着伤害贡献详细设置");
         resourceRow.Children.Add(gear);
         experiment.Children.Add(resourceRow);
-        var example = Ui.Text("例如，弭弗的猛击消耗陈千语施加的破防时，陈千语会分得部分贡献。调整后伤害浮窗自动刷新。", 12);
-        example.Margin = new(25, 2, 0, 4);
+        var example = Ui.Text("在各伤害浮窗或战斗时间轴旁单独勾选。下方规则共用，调整后自动刷新已启用的伤害浮窗。\n例如，弭弗的猛击消耗陈千语施加的破防时，陈千语会分得部分贡献。", 12);
+        example.Margin = new(0, 2, 0, 4);
         example.Opacity = .8;
         experiment.Children.Add(example);
         resourceShare = new(service.ResourceWeights.AttackerPercent, () => CommitResourceOptions(resourceChanged ?? changed));
@@ -165,7 +167,7 @@ internal sealed class SettingsPage : DockPanel
         details.Children.Add(ResourceExamples());
         experiment.Children.Add(details);
         Card("实验性选项", experiment);
-        foreach (var key in new[] { "resource", "reaction_trigger", "skill_converter", "mifu_kaitian" })
+        foreach (var key in new[] { "reaction_trigger", "skill_converter", "mifu_kaitian" })
             checks[key].Click += (_, _) => CommitResourceOptions(resourceChanged ?? changed);
 
         StackPanel keys = new();
@@ -211,7 +213,6 @@ internal sealed class SettingsPage : DockPanel
         {
             settings.Update(current => current with { Service = current.Service with
             {
-                ResourceAttribution = checks["resource"].IsChecked == true,
                 ResourceWeights = new(checks["reaction_trigger"].IsChecked == true, checks["skill_converter"].IsChecked == true,
                     checks["mifu_kaitian"].IsChecked == true, resourceShare.Percent),
             } });
@@ -219,7 +220,6 @@ internal sealed class SettingsPage : DockPanel
         catch (Exception error)
         {
             settings.Update(_ => previous, save: false);
-            checks["resource"].IsChecked = previous.Service.ResourceAttribution;
             checks["reaction_trigger"].IsChecked = previous.Service.ResourceWeights.IncludeReactionTrigger;
             checks["skill_converter"].IsChecked = previous.Service.ResourceWeights.IncludeSkillConverter;
             checks["mifu_kaitian"].IsChecked = previous.Service.ResourceWeights.IncludeMifuKaitian;

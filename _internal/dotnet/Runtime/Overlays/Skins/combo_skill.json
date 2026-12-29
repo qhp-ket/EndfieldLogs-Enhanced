@@ -1,6 +1,6 @@
 {
   "schema_version": 2,
-  "name": "连携 CD（图像识别）",
+  "name": "连携 CD",
   "settings": [
     {
       "key": "display_style",
@@ -15,26 +15,6 @@
         {
           "value": "bars",
           "label": "四行进度条"
-        }
-      ]
-    },
-    {
-      "key": "art_style",
-      "label": "美术风格",
-      "type": "select",
-      "default": "classic",
-      "options": [
-        {
-          "value": "classic",
-          "label": "经典"
-        },
-        {
-          "value": "contrast",
-          "label": "实战增强"
-        },
-        {
-          "value": "game",
-          "label": "游戏风格"
         }
       ]
     },

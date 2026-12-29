@@ -151,12 +151,8 @@ internal static class OverlayDrawing
         if (color.IsFrozen) pens[key] = result;
         return result;
     }
-    internal static string Format(EvidenceValue? value, int digits = 0, bool compact = false)
-    {
-        var number = Number(value);
-        return number is null ? "—" : compact && Math.Abs(number.Value) >= 1_000_000 ? (number / 1_000_000)?.ToString("N2", CultureInfo.CurrentCulture) + "M"
-            : number.Value.ToString("N" + digits, CultureInfo.CurrentCulture);
-    }
+    internal static string Format(EvidenceValue? value, int digits = 0) =>
+        Number(value)?.ToString("N" + digits, CultureInfo.CurrentCulture) ?? "—";
     internal static string Clock(EvidenceValue? value)
     {
         if (Number(value) is not { } number) return "—";

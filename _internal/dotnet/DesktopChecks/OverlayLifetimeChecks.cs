@@ -88,6 +88,20 @@ internal static class OverlayLifetimeChecks
             manager.Windows["damage"].UpdateLayout();
             InputUntouched("resumed");
             var damage = manager.Windows["damage"];
+            var comparison = SettingsCodec.DefaultOverlays()[1] with { Hidden = true };
+            store.Update(current => current with { Overlays = [.. current.Overlays, comparison] });
+            manager.Sync();
+            var alternate = manager.Windows[comparison.Id];
+            Check("experimental_default_starts_separately", Math.Abs(damage.Left - alternate.Left) > 10 ||
+                Math.Abs(damage.Top - alternate.Top) > 10);
+            Check("experimental_hidden_obs_subscription", manager.Requirements.SetEquals(["analysis_summary", "resource_attribution"]));
+            manager.Update("damage", entry => entry with { ResourceAttribution = true });
+            manager.Update(comparison.Id, entry => entry with { Enabled = false });
+            Check("experimental_one_remaining", manager.Requirements.SetEquals(["analysis_summary", "resource_attribution"]));
+            manager.Update("damage", entry => entry with { ResourceAttribution = false });
+            Check("last_experimental_window_leaves", manager.Requirements.SetEquals(["analysis_summary"]));
+            store.Update(current => current with { Overlays = current.Overlays.Where(entry => entry.Id != comparison.Id).ToArray() });
+            manager.Sync();
             Check("damage_native_bounds_available", WindowInterop.GetWindowRect(damage.Handle, out var initial));
             var dpi = WindowInterop.GetDpiForWindow(damage.Handle) / 96d;
             var area = OverlayScreen.WorkArea(damage.Handle, dpi);
@@ -111,6 +125,23 @@ internal static class OverlayLifetimeChecks
             Check("auto_grow_keeps_top_left", damage.Width > smallerWidth
                 && WindowInterop.GetWindowRect(damage.Handle, out var larger) && larger.Left == x && larger.Top == y
                 && damage.Entry.Geometry is { } saved && saved.X == anchor.X && saved.Y == anchor.Y);
+            const double zoom = .731;
+            damage.Width = damage.Canvas.NaturalSize.Width * zoom;
+            damage.CommitGeometry();
+            var resized = damage.Entry.Geometry;
+            var roster = HudSamples.Damage();
+            var shorter = OverlayProductProbe.Summary("lifetime", 2);
+            for (var cycle = 0; cycle < 5; cycle++)
+            {
+                damage.Canvas.Receive(roster); damage.CommitGeometry();
+                damage.Canvas.Receive(shorter); damage.CommitGeometry();
+            }
+            Check("roster_changes_keep_zoom_and_origin", resized == damage.Entry.Geometry &&
+                Math.Abs((OverlayDrawing.Number(damage.Entry.TemplateSettings.Get("_damage_window_scale")) ?? 0) - zoom) < 1e-8);
+            manager.Update("damage", entry => entry with { Geometry = null, TemplateSettings = EvidenceView.Empty() });
+            var preset = OverlayPlacement.Default(damage.Entry, SystemParameters.WorkArea)!.Value;
+            Check("reset_repositions_damage", Math.Abs(damage.Left - preset.Left) < 1 &&
+                Math.Abs(damage.Top - preset.Top) < 1);
             InputUntouched("resized");
             CheckInteraction(resumed, Check);
             store.Update(s => s with { LockAllOverlays = true, ClickThroughAllOverlays = true });

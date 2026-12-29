@@ -32,13 +32,12 @@ public sealed record ServiceSettings
     public required string DebugDirectory { get; init; }
     public required string RsaKeyPath { get; init; }
     public required string NameIndexPath { get; init; }
-    public bool ResourceAttribution { get; init; }
     public ResourceWeights ResourceWeights { get; init; } = new();
     public bool MergeMultiPhaseEnemyBattles { get; init; }
 
     public GameCaptureOptions ToCaptureOptions() => new(GameExecutable, NativeGameDirectory, RsaKeyPath,
         LogDirectory, NpcapDevice, MergeMultiPhaseEnemyBattles, DebugDirectory: DebugEnabled ? DebugDirectory : null,
-        WebSocketPort: WebSocketPort, BrowserToken: BrowserToken, NameIndexPath: NameIndexPath, TraceFormat: TraceFormat, ResourceAttribution: ResourceAttribution,
+        WebSocketPort: WebSocketPort, BrowserToken: BrowserToken, NameIndexPath: NameIndexPath, TraceFormat: TraceFormat,
         ResourceWeights: ResourceWeights);
 
     public static ServiceSettings Default(SettingsContext context) => new()
@@ -53,6 +52,7 @@ public sealed record ServiceSettings
 public sealed record OverlayGeometry(int X, int Y, int Width, int Height);
 public sealed record OverlaySettings
 {
+    public const double DefaultOpacity = .8;
     public string Id { get; init; } = Guid.NewGuid().ToString();
     public string Name { get; init; } = "伤害统计";
     public string SourceType { get; init; } = "builtin";
@@ -63,12 +63,13 @@ public sealed record OverlaySettings
     public bool ClickThrough { get; init; }
     public bool HideTitleBar { get; init; }
     public bool Borderless { get; init; }
-    public double Opacity { get; init; } = 1;
+    public double Opacity { get; init; } = DefaultOpacity;
     public double Scale { get; init; } = 1;
     public double FontScale { get; init; } = 1;
     public OverlayGeometry? Geometry { get; init; }
     public EvidenceObject TemplateSettings { get; init; } = SettingsData.Empty();
     public string BarMode { get; init; } = "rdps";
+    public bool ResourceAttribution { get; init; }
     public IReadOnlyList<string> VisibleColumns { get; init; } = ["damage", "damage_rate", "rdamage", "rdamage_rate"];
     public string Theme { get; init; } = "transparent";
 }
@@ -80,6 +81,7 @@ public sealed record ApplicationSettings
     public bool ClickThroughAllOverlays { get; init; }
     public bool HideAllOverlayTitles { get; init; }
     public IReadOnlyList<OverlaySettings> Overlays { get; init; } = [];
+    public bool TimelineResourceAttribution { get; init; }
     public string ThemeMode { get; init; } = "system";
     public int FontPercent { get; init; } = 115;
     public string ToggleOverlaysHotkey { get; init; } = "Ctrl+O";

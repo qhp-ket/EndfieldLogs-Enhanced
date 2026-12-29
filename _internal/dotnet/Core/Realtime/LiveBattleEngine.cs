@@ -3,16 +3,19 @@ using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Reporting;
+using EndfieldLogs.Core.Resources;
 
 namespace EndfieldLogs.Core.Realtime;
 
 public sealed record LiveEngineDiagnostics(long Generation, long IngestedLines, long TraceReplays, long ReportBuilds, long CachedReads,
     LiveAllocationDiagnostics? Allocation = null, long ClockProjections = 0, long? SourceGeneration = null,
     long EventRevision = 0, int ConsumedEvents = 0, long ProjectedHits = 0, long ReusedHitProjections = 0,
-    long ProjectedBuffs = 0, long ReusedBuffProjections = 0, long BuffProjectionStructureResets = 0);
+    long ProjectedBuffs = 0, long ReusedBuffProjections = 0, long BuffProjectionStructureResets = 0,
+    long ResourceCalculations = 0);
 
 /// <summary>Serialized live ingestion and allocation owner. Changed prefixes replay independently of published snapshots.</summary>
-public sealed partial class LiveBattleEngine(BattleIngestionResources resources, BattleReportAnalysis analysis, DateOnly referenceDate, TimeZoneInfo? timeZone = null)
+public sealed partial class LiveBattleEngine(BattleIngestionResources resources, BattleReportAnalysis analysis,
+    DateOnly referenceDate, TimeZoneInfo? timeZone = null, Func<ResourceWeights?>? resourceDemand = null)
 {
     private readonly object gate = new();
     private BattleIngestionStream? stream;
@@ -23,7 +26,7 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
     private EvidenceObject? cached;
     private string? cachedText, cachedTimer;
     private bool cachedSummary, hasCache;
-    private long generation, ingestedLines, replays, reportBuilds, cachedReads, clockProjections;
+    private long generation, ingestedLines, replays, reportBuilds, cachedReads, clockProjections, resourceCalculations;
 
     public static LiveBattleEngine Load(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null) =>
         new(BattleIngestionResources.Load(files), BattleReportAnalysis.Load(files, timeZone), referenceDate, timeZone);
@@ -32,7 +35,7 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
     {
         get { lock (gate) return new(generation, ingestedLines, replays, reportBuilds, cachedReads, allocation.Diagnostics, clockProjections,
             sourceGeneration, eventRevision, consumedEvents, hitProjections.ProjectedHits, hitProjections.ReusedHits,
-            buffProjections.ProjectedRecords, buffProjections.ReusedRecords, buffProjections.StructureResets); }
+            buffProjections.ProjectedRecords, buffProjections.ReusedRecords, buffProjections.StructureResets, resourceCalculations); }
     }
 
     public void Reset()
@@ -68,7 +71,7 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
             if (hasCache && cachedText == text && cachedTimer == timerLine && cachedSummary == summary)
             {
                 cachedReads++;
-                return cached is null ? null : (EvidenceObject)BuffEvidence.Clone(cached);
+                return CopySnapshot();
             }
             if (hasCache && cachedText == text && cachedSummary && summary && cached is not null && stream is not null
                 && LiveClockProjection.TryAdvance(cached, stream.Timers.OfficialStartMs, LiveClockProjection.SemanticTimes(stream),
@@ -76,7 +79,7 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 cached = clocked; cachedTimer = timerLine; clockProjections++;
-                return (EvidenceObject)BuffEvidence.Clone(clocked);
+                return CopySnapshot();
             }
             var normalized = PythonTextLines.Split(text).ToArray();
             if (normalized.Length < accepted.Length || !normalized.Take(accepted.Length).SequenceEqual(accepted, StringComparer.Ordinal))
@@ -116,7 +119,7 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
                 cachedTimer = timerLine;
                 cachedSummary = summary;
                 hasCache = true;
-                return result is null ? null : (EvidenceObject)BuffEvidence.Clone(result);
+                return CopySnapshot();
             }
             catch
             {
@@ -125,5 +128,18 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
                 throw;
             }
         }
+    }
+
+    // Keep the engine's cache independent of its consumers. A policy change never re-ingests the battle.
+    private EvidenceObject? CopySnapshot()
+    {
+        if (cached is null) return null;
+        var view = cached;
+        if (cachedSummary && resourceDemand?.Invoke() is { } weights && allocation.ResourceEvidence is { } evidence)
+        {
+            if (evidence.SummaryWeights != weights) resourceCalculations++;
+            view = evidence.Summary(weights).Attach(cached);
+        }
+        return (EvidenceObject)BuffEvidence.Clone(view);
     }
 }

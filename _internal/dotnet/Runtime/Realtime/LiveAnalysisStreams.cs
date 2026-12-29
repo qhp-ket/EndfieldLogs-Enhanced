@@ -21,6 +21,7 @@ public sealed class LiveAnalysisSubscription : IDisposable
     private string? streamId;
     private long sequence = -1;
     public bool Summary { get; }
+    internal bool RequestsResources { get; init; }
 
     internal LiveAnalysisSubscription(bool summary, Action<LiveAnalysisSubscription> remove)
     { Summary = summary; this.remove = remove; }
@@ -87,6 +88,8 @@ public sealed class LiveAnalysisStreams : IDisposable
     private readonly HashSet<LiveAnalysisSubscription> subscribers = [];
     private bool running, disposed;
     private ResourceWeights? profile;
+    private bool localDemand;
+    private ResourceWeights preferences = new();
 
     public LiveAnalysisStreams(Func<bool, LiveBattleSession> createSession, TimeSpan? summaryInterval = null,
         TimeSpan? fullInterval = null)
@@ -96,9 +99,11 @@ public sealed class LiveAnalysisStreams : IDisposable
         ResourceWeights? initial, TimeSpan? summaryInterval = null, TimeSpan? fullInterval = null)
     {
         profile = initial;
+        localDemand = initial != null;
+        if (initial != null) preferences = initial;
         Stream Create(bool compact, TimeSpan interval)
         {
-            // A new calculator must see the policy only after both old generations are invalidated.
+            // The summary engine requests the current preference only when it projects a view.
             var session = createSession(compact, () => { lock (gate) return profile; });
             return new(session, new(session, interval), Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
                 { FullMode = BoundedChannelFullMode.DropOldest }));
@@ -111,40 +116,48 @@ public sealed class LiveAnalysisStreams : IDisposable
     public static LiveAnalysisStreams Create(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
         ResourceWeights? weights = null)
     {
-        LiveBattleEngine Engine(ResourceWeights? current)
+        LiveBattleSession Session(bool compact, Func<ResourceWeights?> demand)
         {
-            // The two loaders must see the same policy even if another toggle arrives.
-            var resources = BattleIngestionResources.Load(files, current != null);
-            var analysis = BattleReportAnalysis.Load(files, timeZone, current != null, current);
-            return new(resources, analysis, referenceDate, timeZone);
+            LiveBattleEngine Engine() => new(BattleIngestionResources.Load(files, trackResources: compact),
+                BattleReportAnalysis.Load(files, timeZone, retainResourceEvidence: compact),
+                referenceDate, timeZone, compact ? demand : null);
+            return new(() => Engine().Snapshot, new(Summary: compact), eventCalculatorFactory: () => Engine().SnapshotEvents);
         }
-        return new((compact, read) => new LiveBattleSession(() => Engine(read()).Snapshot, new(Summary: compact),
-            eventCalculatorFactory: () => Engine(read()).SnapshotEvents), resourceAttribution ? weights ?? new() : null);
+        return new(Session, resourceAttribution ? weights ?? new() : null) { preferences = weights ?? new() };
     }
 
-    public void SetResourceAttribution(ResourceWeights? next)
+    public void SetResourceAttribution(ResourceWeights? next, ResourceWeights? defaults = null)
     {
         lock (gate)
         {
-            if (disposed || profile == next) return;
-            summary.Publisher.Recalculate(profile, next);
-            full.Publisher.Recalculate(profile, next);
-            profile = next;
+            if (disposed) return;
+            localDemand = next != null;
+            preferences = next ?? defaults ?? preferences;
+            RefreshDemand();
         }
+    }
+
+    private void RefreshDemand()
+    {
+        var next = localDemand || subscribers.Any(item => item.RequestsResources) ? preferences : null;
+        if (profile == next) return;
+        summary.Publisher.Recalculate();
+        profile = next;
     }
 
     private Stream Select(bool compact) => compact ? summary : full;
     public LiveSessionState State(bool compact = true) => Select(compact).Session.State;
     public LiveSnapshotFrame Current(bool compact = true) => Select(compact).Publisher.Current;
 
-    public LiveAnalysisSubscription Subscribe(bool compact = true)
+    public LiveAnalysisSubscription Subscribe(bool compact = true, bool includeResources = false)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             var stream = Select(compact);
-            LiveAnalysisSubscription subscription = new(compact, Remove);
+            LiveAnalysisSubscription subscription = new(compact, Remove) { RequestsResources = compact && includeResources };
             subscribers.Add(subscription);
+            if (subscription.RequestsResources) RefreshDemand();
             subscription.Offer(stream.Publisher.Current);
             stream.Publisher.RequestCurrent(); stream.Demand.Writer.TryWrite(true);
             return subscription;
@@ -156,6 +169,7 @@ public sealed class LiveAnalysisStreams : IDisposable
         lock (gate)
         {
             subscribers.Remove(subscription);
+            if (!disposed && subscription.RequestsResources) RefreshDemand();
             Select(subscription.Summary).Demand.Writer.TryWrite(true);
         }
     }

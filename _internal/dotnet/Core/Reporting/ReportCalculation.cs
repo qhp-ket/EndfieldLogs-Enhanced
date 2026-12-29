@@ -15,6 +15,7 @@ public sealed record ReportCalculationResult(StaticBaselineResult Baseline, IRea
     IReadOnlyList<EvidenceObject>? BuffEvents = null)
 {
     internal ContributionSources? Sources { get; init; }
+    internal ResourceEvidence? Evidence { get; init; }
 }
 
 public sealed record TimedReportCalculationResult(ReportLifecycleResult Lifecycle, ReportCalculationResult? Calculation);
@@ -22,12 +23,13 @@ public sealed record TimedReportCalculationResult(ReportLifecycleResult Lifecycl
 /// <summary>The report calculation sequence. Lifecycle selection and presentation are separate owners.</summary>
 public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWindowBuilder windows,
     DamageShareLedger ledger, AllocationPreflight preflight, DebugHitDetails details, ReportCriticalEvidence? critical = null,
-    ReportBuffEvents? buffEvents = null, bool resourceAttribution = false, ResourceWeights? weights = null)
+    ReportBuffEvents? buffEvents = null, bool resourceAttribution = false, ResourceWeights? weights = null,
+    bool retainResourceEvidence = false)
 {
     public static ReportCalculation Load(ResourceFiles files, bool resourceAttribution = false,
-        ResourceWeights? weights = null) => new(StaticBaselineBuilder.Load(files), EffectWindowBuilder.Load(files),
-        DamageShareLedger.Load(files, resourceAttribution), AllocationPreflight.Load(files), DebugHitDetails.Load(files), ReportCriticalEvidence.Load(files),
-        ReportBuffEvents.Load(files), resourceAttribution, weights);
+        ResourceWeights? weights = null, bool retainResourceEvidence = false) => new(StaticBaselineBuilder.Load(files), EffectWindowBuilder.Load(files),
+        DamageShareLedger.Load(files, resourceAttribution || retainResourceEvidence), AllocationPreflight.Load(files), DebugHitDetails.Load(files), ReportCriticalEvidence.Load(files),
+        ReportBuffEvents.Load(files), resourceAttribution, weights, retainResourceEvidence);
 
     public TimedReportCalculationResult Calculate(ReportLifecycleResult selection, string? traceText = null,
         bool includeDebug = false, CancellationToken cancellationToken = default, LiveAllocationCache? cache = null, bool summary = false)
@@ -70,7 +72,10 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         cancellationToken.ThrowIfCancellationRequested();
         var sources = new ContributionSources(allocated.Hits, resourceAttribution, summary,
             ownsHits && summary ? cache?.HitAccounting.Direct : null);
-        if (resourceAttribution) allocated = Resources.ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources);
+        ResourceEvidence? evidence = null;
+        if (resourceAttribution) allocated = ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources);
+        else if (retainResourceEvidence)
+            evidence = new(allocated with { Windows = [] }, sources, records, input.Signals);
         var explained = summary || critical is null ? new ReportCriticalResult(allocated.Hits, allocated.Windows)
             : ownsHits ? critical.AttachOwned(allocated.Hits, records, allocated.Windows) : critical.Attach(allocated.Hits, records, allocated.Windows);
         var readiness = ownsHits && summary ? preflight.BuildSummaryOwned(records, explained.Windows, startMs, endMs,
@@ -103,7 +108,7 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         cancellationToken.ThrowIfCancellationRequested();
         var grouped = summary ? explained.Hits : ownsHits ? ReportTimeline.AssignGroupsOwned(explained.Hits) : ReportTimeline.AssignGroups(explained.Hits);
         var result = new ReportCalculationResult(prepared, grouped, readiness.Records, explained.Windows, allocated.Totals, basis,
-            readiness.Summary, [], described?.Events ?? []) { Sources = sources };
+            readiness.Summary, [], described?.Events ?? []) { Sources = sources, Evidence = evidence };
         return includeDebug ? WithDebug(result) : result;
     }
 

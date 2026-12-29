@@ -37,6 +37,7 @@ internal static partial class OverlayProductProbe
         var canvas = new OverlayCanvas(avatars).Apply(entry, skin);
         canvas.Receive(damage); canvas.Receive(combo); canvas.ArrangeSurface(new(800, 650));
         var previous = canvas.Arranged.Select(item => item.Layout).ToArray();
+        check("combo_double_digit_countdown", previous[1].Hits[1].Text.Contains("\n≈12.50s\n"));
         damage = Summary("layout", 2, 1234567); canvas.Receive(damage);
         check("summary_updates_damage_retains_vision_and_mask_layout", !ReferenceEquals(previous[0], canvas.Arranged[0].Layout)
             && ReferenceEquals(previous[1], canvas.Arranged[1].Layout) && ReferenceEquals(previous[2], canvas.Arranged[2].Layout)
@@ -50,7 +51,8 @@ internal static partial class OverlayProductProbe
         canvas.Receive(combo);
         check("vision_updates_slots_retains_damage_and_mask_layout", ReferenceEquals(previous[0], canvas.Arranged[0].Layout)
             && !ReferenceEquals(previous[1], canvas.Arranged[1].Layout) && ReferenceEquals(previous[2], canvas.Arranged[2].Layout)
-            && canvas.Arranged[1].Layout.Hits[0].Text.Contains("25%", StringComparison.Ordinal));
+            && canvas.Arranged[1].Layout.Hits[0].Text.Contains("\n≈9.00s\n", StringComparison.Ordinal)
+            && !canvas.Arranged[1].Layout.Hits[0].Text.Contains('%'));
         previous = canvas.Arranged.Select(item => item.Layout).ToArray();
         check("identical_snapshot_keeps_all_module_layouts", !canvas.Receive(combo)
             && previous.SequenceEqual(canvas.Arranged.Select(item => item.Layout), ReferenceEqualityComparer.Instance));

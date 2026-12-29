@@ -29,12 +29,14 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
     private LiveAnalysisStreams? activeStreams;
     private ResourceWeights? profile = options.ResourceAttribution ? options.ResourceWeights ?? new() : null;
 
-    internal void SetResourceAttribution(ResourceWeights? next)
+    private ResourceWeights? preferences = options.ResourceWeights;
+    internal void SetResourceAttribution(ResourceWeights? next, ResourceWeights defaults)
     {
         lock (gate)
         {
             profile = next;
-            activeStreams?.SetResourceAttribution(next);
+            preferences = defaults;
+            activeStreams?.SetResourceAttribution(next, defaults);
         }
     }
 
@@ -121,7 +123,7 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         string? shutdownStatusPath = null;
         lock (gate)
         {
-            analysis.SetResourceAttribution(profile);
+            analysis.SetResourceAttribution(profile, preferences);
             activeRecording = recording; activeArtifacts = artifacts; activeStreams = analysis; activeSocket = sockets;
         }
         try

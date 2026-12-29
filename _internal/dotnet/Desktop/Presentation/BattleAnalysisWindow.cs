@@ -38,7 +38,10 @@ internal sealed partial class BattleAnalysisWindow : Window
     internal TextBlock SummaryHeader { get; }
     internal BattleAnalysisWindow(EvidenceObject snapshot, SettingsStore settings, HistoryRecord? record = null, Action<string>? notify = null, ResourceFiles? resources = null)
     {
-        this.snapshot = snapshot; this.settings = settings; tables = new(settings); avatars = new(settings.Context.ApplicationRoot); Title = "战斗分析 · Endfield Logs"; Width = 1200; Height = 800; MinWidth = 800; MinHeight = 500;
+        this.snapshot = snapshot; this.settings = settings; tables = new(settings); avatars = new(settings.Context.ApplicationRoot);
+        Title = snapshot.Get("resource_attribution_enabled") is EvidenceBoolean { Value: true }
+            ? "战斗分析 · 附着伤害贡献 · Endfield Logs" : "战斗分析 · Endfield Logs";
+        Width = 1200; Height = 800; MinWidth = 800; MinHeight = 500;
         WindowPlacement.Initialize(this);
         resources ??= new ResourceFiles(Path.Combine(settings.Context.ApplicationRoot, "_internal"));
         timeline = new(snapshot, EnergyObservations.Rules(resources), resources); DockPanel root = new() { Margin = new(12) }; Content = root;

@@ -80,8 +80,8 @@ internal sealed class OverlayManager : IDisposable
                         foreach (var message in feed.Hud) window.Canvas.Receive(message);
                     }
                 }
-                window.ApplyDesktop(!entry.Hidden);
                 next.UnionWith(skin.Subscriptions);
+                if (skin.HasDamage && entry.ResourceAttribution) next.Add(HudStreams.Attribution);
             }
             catch (Exception error) { Remove(entry.Id); diagnostic("悬浮窗「" + entry.Name + "」：" + error.Message); }
         }
@@ -123,7 +123,7 @@ internal sealed class OverlayManager : IDisposable
         // Damage rendering consumes the same compact fields as live summaries. Keep
         // full hit/timeline/raw evidence owned by the analysis page, outside the feed.
         var fields = new Dictionary<string, EvidenceValue>(StringComparer.Ordinal);
-        foreach (var key in new[] { "battle", "participants", "quality_summary", "snapshot_quality" })
+        foreach (var key in new[] { "battle", "participants", "resource_participants", "quality_summary", "snapshot_quality" })
             if (report.Fields.TryGetValue(key, out var value)) fields[key] = value;
         feed.ShowHistory(new(fields), label);
         DamageSourceChanged?.Invoke();

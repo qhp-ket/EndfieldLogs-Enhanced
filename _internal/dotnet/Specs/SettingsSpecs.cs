@@ -16,11 +16,29 @@ internal static class SettingsSpecs
             var path = Path.Combine(root, "settings.json");
             SettingsCodec formatCodec = new(new(root));
             var defaults = formatCodec.Decode(Object("{}"));
+            var first = defaults.Overlays[0];
+            var second = defaults.Overlays[1];
+            check(!defaults.TimelineResourceAttribution && !first.ResourceAttribution && second.ResourceAttribution &&
+                first.Id != second.Id && second.Name == "伤害统计-实验性算法" &&
+                EvidenceJson.PythonEquals(SettingsCodec.EncodeOverlay(first),
+                    SettingsCodec.EncodeOverlay(second with { Name = first.Name, Id = first.Id, ResourceAttribution = false })),
+                "Only the instance identity, label and calculation differ between the two default damage overlays");
+            OverlayDefaults(formatCodec, defaults, root, check);
             var experiment = formatCodec.Decode(formatCodec.Encode(defaults with
-                { Service = defaults.Service with { ResourceAttribution = true } }));
-            check(!defaults.Service.ResourceAttribution && experiment.Service.ToCaptureOptions().ResourceAttribution
-                && !formatCodec.Decode(Object("""{"service":{"resource_attribution":"false"}}""")).Service.ResourceAttribution,
-                "Resource attribution is opt-in and persists through capture settings");
+                { TimelineResourceAttribution = true, Overlays = [first with { ResourceAttribution = true }, second with { ResourceAttribution = false }] }));
+            check(experiment.TimelineResourceAttribution && experiment.Overlays.Select(e => e.ResourceAttribution).SequenceEqual([true, false])
+                && !experiment.Service.ToCaptureOptions().ResourceAttribution && (formatCodec.Encode(experiment).Get("service") as EvidenceObject)!.Get("resource_attribution") is EvidenceNull,
+                "Timeline and damage overlays persist independently without turning on service-wide attribution");
+            var previousOptions = formatCodec.Decode(Object("""
+                {"overlay_defaults_version":2,"service":{"resource_attribution":true},
+                 "overlays":[{"id":"previous","source_value":"damage","hidden":true,"locked":true}]}
+                """));
+            check(previousOptions.TimelineResourceAttribution && previousOptions.Overlays is
+                [{ResourceAttribution:false, Hidden:true}, {Id:"previous", ResourceAttribution:true, Hidden:true, Locked:true}]
+                && formatCodec.Decode(formatCodec.Encode(previousOptions with { Overlays = [first] })).Overlays.Count == 1
+                && formatCodec.Decode(Object("""{"overlay_defaults_version":2,"overlays":[]}""")).Overlays.Count == 0
+                && !formatCodec.Decode(Object("""{"service":{"resource_attribution":"false"}}""")).TimelineResourceAttribution,
+                "Legacy attribution migrates once and intentional removals survive reopening");
             check(defaults.Service.ResourceWeights is { IncludeReactionTrigger: true, IncludeSkillConverter: true, IncludeMifuKaitian: true, AttackerPercent: 50 },
                 "All resource details default on for existing profiles");
             foreach (var (raw,expected) in new[]{("-1",0),("101",100),("null",50),("false",50)})
@@ -32,9 +50,9 @@ internal static class SettingsSpecs
             {
                 var service = defaults.Service with { ResourceWeights = new(reaction,skill,kaitian,skill ? 37 : 0) };
                 var storedService = formatCodec.Decode(formatCodec.Encode(defaults with { Service = service })).Service;
-                check(!storedService.ResourceAttribution && storedService.ResourceWeights == service.ResourceWeights &&
+                check(storedService.ResourceWeights == service.ResourceWeights &&
                     storedService.ToCaptureOptions().ResourceWeights == service.ResourceWeights,
-                    "Resource details survive save and capture independently of the master switch");
+                    "Resource rules survive save and capture independently of each consumer");
             }
             var battleFont = formatCodec.Decode(formatCodec.Encode(defaults with { BattleFontPercent = 150 }));
             check(defaults.BattleFontPercent == 115 && battleFont.BattleFontPercent == 150 && battleFont.FontPercent == defaults.FontPercent,
@@ -124,6 +142,35 @@ internal static class SettingsSpecs
         finally { Directory.Delete(root, recursive: true); }
     }
 
+    private static void OverlayDefaults(SettingsCodec codec, ApplicationSettings defaults, string root, Action<bool, string> check)
+    {
+        var saved = codec.Decode(Object("""
+            {"overlay_defaults_version":3,"overlays":[
+                {"id":"old","name":"战斗","source_value":"damage","opacity":0.56,"overlay_theme":"dark"},
+                {"id":"hidden","source_value":"uid_mask","hidden":true,"locked":true,"opacity":0.13,"hide_title_bar":false,
+                 "template_settings":{"shape":"rounded","_native_window_scale":1.5},"geometry":{"x":20,"y":10,"width":390,"height":54}}],
+             "overlay_restore_ids":["hidden"],"timeline_resource_attribution":true,"lock_all_overlays":true}
+            """));
+        check(saved.Overlays is [{ Name: "战斗", Theme: "dark", Opacity: .56 },
+            { Id: "hidden", Opacity: 1, HideTitleBar: true, Hidden: true, Locked: true, Geometry.Width: 390 }] &&
+            saved.Overlays[1].TemplateSettings.Get("shape") is EvidenceNull &&
+            saved.Overlays[1].TemplateSettings.Get("_native_window_scale") is EvidenceReal { Value: 1.5 },
+            "Existing preferences survive and the retired mask choices cannot expose part of a UID");
+        var path = Path.Combine(root, "overlay-reset.json");
+        var store = new SettingsStore(saved, codec, path);
+        store.ResetOverlays();
+        var reset = codec.Load(path);
+        check(reset.Overlays.Count == 7 && reset.OverlayRestoreIds.Count == 0 && reset.LockAllOverlays &&
+            reset.TimelineResourceAttribution && reset.Overlays.All(row => row.Id is not ("old" or "hidden")) &&
+            reset.Overlays.Zip(defaults.Overlays).All(pair => EvidenceJson.PythonEquals(
+                SettingsCodec.EncodeOverlay(pair.First with { Id = pair.Second.Id }), SettingsCodec.EncodeOverlay(pair.Second))),
+            "Reset restores a fresh list and forgets hidden-window IDs while keeping unrelated preferences");
+        var blocked = new SettingsStore(saved, codec, root);
+        try { blocked.ResetOverlays(); check(false, "Reset must report a failed save"); }
+        catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+        { check(ReferenceEquals(blocked.Current, saved), "An unsuccessful reset leaves the user's active windows intact"); }
+    }
+
     public static void Skins(Action<bool, string> check)
     {
         var root = Path.Combine(Path.GetTempPath(), "endfield-skins-" + Guid.NewGuid().ToString("N")); Directory.CreateDirectory(root);
@@ -131,6 +178,30 @@ internal static class SettingsSpecs
         {
             var damage = NativeSkins.Builtin("damage"); var combo = NativeSkins.Builtin("combo_skill"); var uid = NativeSkins.Builtin("uid_mask");
             check(damage.Subscriptions.SequenceEqual(["analysis_summary"]) && combo.Subscriptions.SequenceEqual(["combo_snapshot"]) && uid.Subscriptions.Count == 0, "Skins derive minimal subscriptions from registered modules");
+            var mask = NativeSkins.Parse(Object("""
+                {"schema_version":2,"name":"旧遮挡","settings":[
+                    {"key":"style","type":"select","default":"rounded","options":[{"value":"rounded"}]}],
+                 "modules":[{"type":"uid_mask","settings":{"shape":"rounded"},"setting_bindings":{"shape":"style"}}]}
+                """), Path.Combine(root, "custom-mask.json"));
+            var importedMask = SettingsCodec.NewCustom(mask);
+            check(uid.Settings.Count == 0 && mask.Settings.Count == 0 && importedMask is { Opacity: 1, HideTitleBar: true } &&
+                NativeSkins.ResolveModules(importedMask, mask).Single().Settings.Get("shape") is EvidenceNull &&
+                SettingsCodec.NewCustom(damage with { Path = Path.Combine(root, "custom-damage.json") }).Opacity == .8,
+                "Custom masks accept old constants and aliases without exposing shape controls, and other skins start at 80%");
+            var oldCombo = NativeSkins.Parse(Object("""
+                {"schema_version":2,"settings":[
+                    {"key":"style","type":"select","default":"contrast","options":[{"value":"contrast"}]},
+                    {"key":"art_style","type":"select","default":"classic","options":[{"value":"classic"}]},
+                    {"key":"display_style","type":"select","default":"bars","options":[{"value":"bars"}]}],
+                 "modules":[{"type":"combo_skill","settings":{"art_style":"game","avatar_size_percent":125},
+                             "setting_bindings":{"art_style":"style"}}]}
+                """));
+            var migrated = NativeSkins.ResolveModules(new OverlaySettings(), oldCombo).Single().Settings;
+            check(combo.Settings.All(s => s.Get("key") is not EvidenceText { Value: "art_style" }) &&
+                oldCombo.Settings.Count == 1 && migrated.Get("art_style") is EvidenceNull && migrated.Get("style") is EvidenceNull &&
+                migrated.Get("display_style") is EvidenceText { Value: "bars" } &&
+                migrated.Get("avatar_size_percent") is EvidenceInteger avatar && avatar.Value == 125,
+                "Retired combo options, constants and aliases disappear without losing layout or portrait size");
             var entry = new OverlaySettings { TemplateSettings = Object("{\"_damage_window_scale\":1.75,\"theme\":\"endfield\"}") };
             var updated = NativeSkins.WithValue(entry, damage, "columns", new EvidenceArray([new EvidenceText("rdamage"), new EvidenceText("damage")]));
             check(updated.VisibleColumns.SequenceEqual(["damage", "rdamage"]) && updated.TemplateSettings.Get("_damage_window_scale") is EvidenceReal { Value: 1.75 }, "Instance settings retain declared order, legacy columns and measured scale");

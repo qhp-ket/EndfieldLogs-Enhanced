@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.IO;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Realtime;
 using System.Text.Json;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -15,6 +16,64 @@ namespace EndfieldLogs.Desktop.Verification;
 
 internal static class HudOverlayChecks
 {
+    private static void CheckDamageViews(AvatarCache avatars, Action<string, bool> check)
+    {
+        static EvidenceObject Actor(string name, int damage, int rdmg, int resource = 0) => TraceData.Make(
+            ("character_key", name), ("character_name", name), ("total_damage", damage), ("total_rd", rdmg),
+            ("rdmg_sources", resource == 0 ? TraceData.Make(("attacker", rdmg), ("support", 0)) :
+                TraceData.Make(("attacker", rdmg - resource), ("support", 0), ("resource", resource))),
+            ("energy", TraceData.Make(("spent", 100))));
+        static EvidenceObject Frame(int transfer, bool axis = false) => TraceData.Make(("type","analysis_summary"),
+            ("source", TraceData.Make(("mode", axis ? "history" : "live"))),
+            ("snapshot", TraceData.Make(("battle", axis ? TraceData.Make(("axis_seconds", 1)) : TraceData.Make(("total_damage", 120))),
+                ("participants", new[] { Actor("甲", 80, 80), Actor("乙", 40, 40) }),
+                ("resource_participants", new[] { Actor("甲", 80, 80 - transfer), Actor("乙", 40, 40 + transfer, transfer) }))));
+        static EvidenceObject Ready(params string[] team) => TraceData.Make(("type", "analysis_summary"),
+            ("source", TraceData.Make(("mode", "live"))),
+            ("snapshot", LiveReportProjection.Summary(TraceData.Make(
+                ("battle", TraceData.Make(("total_damage", 0), ("duration_ms", 0))),
+                ("participants", Array.Empty<EvidenceObject>()),
+                ("loadout", team.Select((name, index) => TraceData.Make(("character_key", name), ("slot", index + 1))).ToArray())))));
+        static string[] Tips(OverlayCanvas canvas)
+        {
+            canvas.ArrangeSurface(canvas.NaturalSize);
+            return canvas.Arranged.Single().Layout.Hits.Select(hit => hit.Text).ToArray();
+        }
+        var skin = NativeSkins.Builtin("damage");
+        var ordinary = new OverlayCanvas(avatars).Apply(new(), skin);
+        var experimental = new OverlayCanvas(avatars).Apply(new() { ResourceAttribution = true }, skin);
+        var ready = Ready("甲", "乙", "丙", "丁");
+        ordinary.Receive(ready); experimental.Receive(ready);
+        var initial = Tips(experimental);
+        check("experimental_shares_zero_roster_before_first_hit", initial.Count(t => t.Contains("CRIT")) == 4 &&
+            initial.Count(t => t == $"rDMG：{0:N2}") == 4 && initial.Skip(1).SequenceEqual(Tips(ordinary).Skip(1)) &&
+            !initial.Any(t => t.Contains("等待附着贡献")));
+        check("experimental_updates_zero_roster_only", experimental.Receive(Ready("甲", "乙", "丙", "戊")) &&
+            Tips(experimental).Any(t => t.StartsWith("戊\n")) && !experimental.Receive(Ready("甲", "乙", "丙", "戊")));
+        experimental.Receive(TraceData.Make(("type", "analysis_summary"), ("source", TraceData.Make(("mode", "live"))),
+            ("snapshot", TraceData.Make(("battle", TraceData.Make(("total_damage", 80))),
+                ("participants", new[] { Actor("甲", 80, 80) })))));
+        var pending = Tips(experimental);
+        check("experimental_never_borrows_ordinary_damage", pending.Any(t => t.Contains("等待附着贡献")) &&
+            !pending.Any(t => t.Contains("CRIT")));
+        var frame = Frame(30);
+        ordinary.Receive(frame); experimental.Receive(frame);
+        var a = Tips(ordinary); var b = Tips(experimental);
+        check("two_different_damage_orders", a.First(t => t.Contains("CRIT")).StartsWith("甲") &&
+            b.First(t => t.Contains("CRIT")).StartsWith("乙") && a.All(t => !t.Contains("资源区")) && b.Any(t => t.Contains("资源区")));
+        check("damage_energy_uses_selected_credit", b.Any(t => t.Contains("rDMG / 净技力消耗") && t.Contains("70")));
+        var changed = Frame(40);
+        var previous = ordinary.LayoutRevision;
+        check("ordinary_does_not_repaint_for_weight_changes", !ordinary.Receive(changed) &&
+            ordinary.LayoutRevision == previous && experimental.Receive(changed));
+        ordinary.Apply(new() { ResourceAttribution = true }, skin);
+        check("newest_cached_view_available_on_toggle", Tips(ordinary).SequenceEqual(Tips(experimental)));
+        check("experimental_reset_to_zero_roster", experimental.Receive(ready) && Tips(experimental).SequenceEqual(initial));
+        check("experimental_no_invented_team", experimental.Receive(Ready()) && !Tips(experimental).Any(t => t.Contains("CRIT")));
+        experimental.Receive(Frame(40, axis: true));
+        check("axis_stays_ordinary", Tips(experimental).First(t => t.Contains("CRIT")).StartsWith("甲"));
+    }
+
     private static void CheckBuffMotion(Action<string, bool> check)
     {
         static BuffRow Effect(string name, double seconds) => new(name, "甲", "乙", name, seconds, 12);
@@ -41,7 +100,8 @@ internal static class HudOverlayChecks
     private static void CheckMask(OverlayGraphicsDevice device, IWICImagingFactory wic, AvatarCache avatars,
         Action<string, bool> check)
     {
-        const int w = 220, h = 32;
+        // Both logical edges leave a fractional physical pixel at 175% scaling.
+        const int w = 389, h = 60;
         using var surface = wic.CreateBitmap(w, h, Vortice.WIC.PixelFormat.Format32bppPBGRA, BitmapCreateCacheOption.CacheOnLoad);
         var target = device.Shapes.CreateWicBitmapRenderTarget(surface, new RenderTargetProperties(RenderTargetType.Software,
             new(Vortice.DXGI.Format.B8G8R8A8_UNorm, Vortice.DCommon.AlphaMode.Premultiplied), 96, 96, RenderTargetUsage.None, FeatureLevel.Default));
@@ -49,16 +109,40 @@ internal static class HudOverlayChecks
         var skin = NativeSkins.Builtin("uid_mask");
         var entry = SettingsCodec.NewBuiltin("uid_mask");
         foreach (var theme in new[] { "dark", "light", "transparent", "endfield" })
-        foreach (var shape in new[] { "rectangle", "rounded" })
+        foreach (var (shape, dpi) in new[] { ("rectangle", 1d), ("rounded", 1.75d) })
         {
-            var mask = new OverlayCanvas(avatars).Apply(NativeSkins.WithValue(entry with { Theme = theme },
-                skin, "shape", new EvidenceText(shape)), skin);
-            mask.ArrangeSurface(new(w, h));
-            renderer.Render(mask, w, h, 1);
+            var mask = new OverlayCanvas(avatars).Apply(entry with { Theme = theme, Opacity = .25,
+                HideTitleBar = false, TemplateSettings = TraceData.Make(("shape", shape)) }, skin);
+            mask.ShowClose = true;
+            mask.SetDpi(dpi);
+            mask.ArrangeSurface(new(Math.Floor(w / dpi), Math.Floor(h / dpi)));
+            renderer.Render(mask, w, h, dpi);
             var pixels = OverlayImageProbe.Pixels(surface, w, h);
-            check("mask_" + theme + "_" + shape, !mask.ShowClose && pixels[3] == (shape == "rounded" ? 0 : 255) &&
-                BitConverter.ToUInt32(pixels, 4 * (w * (h / 2) + w / 2)) == 0xff000000u);
+            check("mask_" + theme + "_" + shape, !mask.ShowClose && mask.WindowOpacity == 1 &&
+                Enumerable.Range(0, w * h).All(i => BitConverter.ToUInt32(pixels, 4 * i) == 0xff000000u));
         }
+
+        var composite = NativeSkins.Parse(EvidenceJson.Parse("""
+            {"schema_version":2,"modules":[{"type":"uid_mask"},{"type":"combo_skill"}],
+             "layout":{"direction":"vertical"},"theme":{"radius":0,"background":"#ffffff"}}
+            """));
+        var combined = new OverlayCanvas(avatars);
+        foreach (var opacity in new[] { .8, .25 })
+        {
+            combined.Apply(new OverlaySettings { Opacity = opacity }, composite);
+            combined.ArrangeSurface(new(w, h));
+            renderer.Render(combined, w, h, 1);
+            var pixels = OverlayImageProbe.Pixels(surface, w, h);
+            var alpha = pixels[4 * (w * (h / 2) + w - 4) + 3];
+            check($"mask_composite_alpha_{opacity * 100:0}", combined.WindowOpacity == 1 &&
+                BitConverter.ToUInt32(pixels, 4 * (w + 1)) == 0xff000000u && Math.Abs(alpha - 255 * opacity) <= 1);
+        }
+        combined.Apply(new(), composite with
+        {
+            Modules = composite.Modules.Reverse().ToArray(), Layout = TraceData.Make(("direction", "horizontal"))
+        });
+        combined.ArrangeSurface(combined.NaturalSize);
+        check("mask_composite_close_hit_area", !combined.ShowClose);
     }
 
     internal static int Run(string output)
@@ -74,6 +158,7 @@ internal static class HudOverlayChecks
         try
         {
             CheckBuffMotion(Check);
+            BuffLayerChecks.Run(Check);
             ReadyPulses pulses = new();
             var start = Stopwatch.GetTimestamp();
             pulses.Observe(0, "a", true, start);
@@ -112,6 +197,8 @@ internal static class HudOverlayChecks
             Check("new_cooldown_can_flash_again", combo.Animating);
             var damage = new OverlaySettings();
             var damageSkin = NativeSkins.Builtin("damage");
+            CheckDamageViews(avatars, Check);
+            OverlayLayoutChecks.Run(avatars, Check, Path.ChangeExtension(output, "default-layout.png"));
             var summary = new OverlayCanvas(avatars).Apply(damage, damageSkin);
             var height = summary.NaturalSize.Height;
             summary.Apply(damage with { HideTitleBar = true }, damageSkin);
@@ -121,26 +208,27 @@ internal static class HudOverlayChecks
                     .Any(hit => hit.Area.Top == 0 && hit.Area.Height > 0 && hit.Text.Contains("总伤害") && hit.Text.Contains("DPS")));
             var buffSkin = NativeSkins.Builtin("buff_duration");
             var filtered = new OverlayCanvas(avatars);
+            EvidenceObject Timer(string name, string key, int seconds) => TraceData.Make(("name", name), ("target_key", key),
+                ("target", key), ("code", name), ("duration", 10), ("remaining", seconds));
             var item = TraceData.Make(("type", "buff_duration_snapshot"), ("snapshot", TraceData.Make(
-                ("rows", Array.Empty<object>()), ("team_rows", new[] { TraceData.Make(("name", "队伍效果"), ("duration", 5), ("remaining", 3)) }),
-                ("active_rows", new[] { TraceData.Make(("name", "主控效果"), ("duration", 10), ("remaining", 4)) }))));
+                ("party", new[] { "甲", "乙" }), ("controlled", "乙"),
+                ("rows", new[] { Timer("队伍效果", "甲", 5), Timer("队伍效果", "乙", 5), Timer("主控效果", "乙", 4) }))));
             foreach (var (scope, expected) in new[] { ("team", "队伍效果"), ("active", "主控效果") })
             {
                 filtered.Apply(new OverlaySettings { SourceValue = "buff_duration", TemplateSettings = TraceData.Make(("scope", scope)) }, buffSkin);
                 filtered.Receive(item); filtered.ArrangeSurface(filtered.NaturalSize);
-                Check(scope + "_selects_cached_buff_rows", filtered.Arranged.Single().Layout.Hits.Single().Text.Contains(expected));
+                Check(scope + "_selects_cached_buff_rows", filtered.Arranged.Single().Layout.Hits.First().Text.Contains(expected));
             }
             foreach (var module in new[] { "damage", "ultimate", "special_resource", "buff_duration", "combo_skill" })
             foreach (var theme in new[] { "dark", "light", "transparent", "endfield" })
-            foreach (var art in module == "combo_skill" ? new[] { "classic", "contrast", "game" } : [""])
             foreach (var style in module == "combo_skill" ? new[] { "circles", "bars" } : [""])
             {
-                var key = string.Join("-", new[] { module, theme, art, style }.Where(s => s.Length > 0));
+                var key = string.Join("-", new[] { module, theme, style }.Where(s => s.Length > 0));
                 var dpi = theme is "dark" or "endfield" ? 1.75 : 1;
                 var entry = SettingsCodec.NewBuiltin(module) with
                 {
                     HideTitleBar = false, Theme = theme, FontScale = theme == "light" ? 1.5 : 1,
-                    TemplateSettings = TraceData.Make(("display_style", style), ("art_style", art), ("theme", theme), ("max_rows", 4)),
+                    TemplateSettings = TraceData.Make(("display_style", style), ("theme", theme), ("max_rows", 5)),
                 };
                 var canvas = new OverlayCanvas(avatars).Apply(entry, NativeSkins.Builtin(module));
                 canvas.SetDpi(dpi);
@@ -159,9 +247,18 @@ internal static class HudOverlayChecks
                         name.Width - 56 >= OverlayDrawing.Measure("CRIT 100.0%", palette, dpi, palette.Industrial ? 10 : 13).Width);
                 }
                 if (module == "buff_duration")
+                {
                     Check(key + "_expiry_order", hit[0].Text.Contains("物理脆弱") && hit[^1].Text.Contains("长名称"));
+                    Check(key + "_shared_timer", hit[1].Text.Contains("电磁附着·共4层") && hit[1].Text.Contains("最近施加 明河"));
+                    Check(key + "_layers", hit.Count == 5 && hit[2].Text.Contains("热熔切割器 · 攻击提升·第1层") &&
+                        hit[3].Text.Contains("热熔切割器 · 攻击提升·第2层") && hit[^1].Text.Contains("长名称·第1层") &&
+                        !hit[0].Text.Contains("·第"));
+                }
                 if (module == "combo_skill")
+                {
                     Check(key + "_estimated_not_ready", hit[2].Text.Contains("≈就绪") && !hit[2].Text.Contains("\nCD 就绪\n"));
+                    Check(key + "_seconds_only", hit[1].Text.Contains("\n≈2.37s\n") && hit.Take(4).All(row => !row.Text.Contains('%')));
+                }
                 if (module == "ultimate")
                     Check(key + "_separate_numbers", hit[0].Text.Contains("300/300") && hit[1].Text.Contains("143/200") &&
                         hit[2].Text.Contains("≈162/240") && hit[3].Text.Contains("≈48%"));
@@ -177,6 +274,18 @@ internal static class HudOverlayChecks
                 renderer.Render(canvas, w, h, dpi);
                 var pixels = OverlayImageProbe.Pixels(surface, w, h);
                 Check(key + "_visible_transparency", pixels.Any(value => value != 0) && (theme != "transparent" || pixels[3] == 0));
+                if (style == "bars")
+                {
+                    // A horizontal scan through the ready rail must have no tick marks or breaks.
+                    var cell = hit[0].Area;
+                    var origin = canvas.Arranged.Single().Area;
+                    int y = (int)((origin.Y + cell.Top + cell.Height / 2 + 7) * dpi);
+                    int x = (int)((origin.X + cell.Left + cell.Width * .3) * dpi);
+                    uint Pixel(int at) => BitConverter.ToUInt32(pixels, (y * w + at) * 4);
+                    var fill = Pixel(x);
+                    Check(key + "_continuous_fill", fill >> 24 != 0 &&
+                        Enumerable.Range(x, (int)(cell.Width * dpi * .6)).All(at => Pixel(at) == fill));
+                }
                 var image = BitmapSource.Create(w, h, 96, 96, PixelFormats.Pbgra32, null, pixels, w * 4);
                 PngBitmapEncoder encoder = new(); encoder.Frames.Add(BitmapFrame.Create(image));
                 using var file = File.Create(Path.ChangeExtension(output, key + ".png")); encoder.Save(file);
@@ -224,7 +333,6 @@ internal static class HudOverlayChecks
                 renderer.Render(compact, w, h, dpi);
                 var titleless = OverlayImageProbe.Pixels(surface, w, h);
                 Check(key + "_titleless_content", titleless.Any(value => value != 0));
-                if (art == "" || art == "classic" && style == "circles")
                 {
                     var preview = BitmapSource.Create((int)Math.Ceiling(compact.ActualWidth * dpi), (int)Math.Ceiling(compact.ActualHeight * dpi),
                         96, 96, PixelFormats.Pbgra32, null, titleless, w * 4);
@@ -248,6 +356,8 @@ internal static class HudOverlayChecks
                     continue;
                 }
                 canvas.Receive(HudSamples.Example(module, false, 2));
+                if (module == "combo_skill")
+                    Check(key + "_no_estimate", canvas.Arranged.Single().Layout.Hits[0].Text.Contains("\n冷却中\n"));
                 canvas.Receive(HudSamples.Example(module, true, 3));
                 Check(key + "_confirmed_pulse", canvas.Animating);
                 renderer.Render(canvas, w, h, dpi);

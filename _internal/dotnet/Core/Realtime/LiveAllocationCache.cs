@@ -45,6 +45,7 @@ public sealed partial class LiveAllocationCache
     internal LiveHitPreparationCache HitPreparation { get; } = new();
     internal LiveSourcePreparationCache SourcePreparation { get; } = new();
     internal LiveHitAccountingCache HitAccounting { get; } = new();
+    internal ResourceEvidence? ResourceEvidence { get; set; }
     internal LiveParticipantCache ParticipantCounters { get; } = new();
     private bool ownedContributions;
     private bool previousOnlyIntegerTimes, currentOnlyIntegerTimes;

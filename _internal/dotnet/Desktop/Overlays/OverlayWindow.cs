@@ -36,7 +36,7 @@ internal sealed class OverlayWindow
     internal bool Locked => lockAll || Entry.Locked;
     internal bool ClickThrough => throughAll || Entry.ClickThrough;
     private DispatcherOperation? geometryCommit;
-    private bool disposed, manipulating, fitting, shown, positioning, resizingInPlace;
+    private bool disposed, manipulating, manuallyResized, fitting, shown, positioning, resizingInPlace;
     private double contentScale, dpi = 1;
     private double left, top, width, height;
     private double presentedOpacity = double.NaN;
@@ -122,24 +122,20 @@ internal sealed class OverlayWindow
             width = Math.Max(MinWidth, geometry?.Width ?? OverlayDrawing.Parameter(skin.Window, "default_width", 400));
             height = Math.Max(MinHeight, geometry?.Height ?? OverlayDrawing.Parameter(skin.Window, "default_height", 160));
             if (geometry is { } rect) { left = rect.X; top = rect.Y; }
-            else DefaultPosition(); Position();
+            else DefaultPosition(resetScale: true);
+            Position();
         }
         finally { fitting = false; }
         QueueGeometryCommit();
     }
-    private void DefaultPosition()
+    private void DefaultPosition(bool resetScale = false)
     {
         var area = SystemParameters.WorkArea;
-        left = Canvas.UidOnly ? area.Left + 12 : Math.Max(area.Left, area.Right - width - 24);
-        top = Canvas.UidOnly ? area.Bottom - height - 10 : area.Top + 50;
-        if (Entry.SourceType == "builtin")
-        {
-            // Give opt-in HUD panels distinct starting positions. Never reposition a live panel on content changes.
-            if (Entry.SourceValue == "combo_skill") top = area.Bottom - height - 24;
-            if (Entry.SourceValue is "ultimate" or "special_resource") left = area.Left + 24;
-            if (Entry.SourceValue == "special_resource") top = area.Top + 306;
-            if (Entry.SourceValue == "buff_duration") { top = area.Top + 24; left = area.Left + (area.Width - width) / 2; }
-        }
+        var preset = OverlayPlacement.Default(Entry, area);
+        if (resetScale && preset.HasValue && Entry.Scale == 1 && Entry.TemplateSettings.Get(ScaleKey) is EvidenceNull)
+            contentScale = preset.Value.Scale;
+        left = preset?.Left ?? (Canvas.UidOnly ? area.Left + 12 : area.Right - width - 24);
+        top = preset?.Top ?? (Canvas.UidOnly ? area.Bottom - height - 10 : area.Top + 50);
         top = Math.Clamp(top, area.Top, Math.Max(area.Top, area.Bottom - height));
         left = Math.Clamp(left, area.Left, Math.Max(area.Left, area.Right - width));
     }
@@ -153,9 +149,8 @@ internal sealed class OverlayWindow
         try
         {
             var bounds = OverlayScreen.WorkArea(Handle, dpi);
-            contentScale = Math.Max(contentScale, Math.Max(MinWidth / natural.Width, MinHeight / natural.Height));
-            contentScale = Math.Min(contentScale, Math.Min(Math.Max(MinWidth, bounds.Width) / natural.Width, Math.Max(MinHeight, bounds.Height) / natural.Height));
-            width = Math.Ceiling(natural.Width * contentScale); height = Math.Ceiling(natural.Height * contentScale);
+            var size = OverlayPlacement.Fit(natural, contentScale, new(MinWidth, MinHeight), bounds.Size);
+            width = size.Width; height = size.Height;
             if (placeAtDefault) DefaultPosition();
             Position(move: placeAtDefault);
         }
@@ -210,7 +205,7 @@ internal sealed class OverlayWindow
         positioning = true;
         try
         {
-            var opacity = DesktopVisible ? Entry.Opacity : 0;
+            var opacity = DesktopVisible ? Canvas.WindowOpacity : 0;
             if (presentedOpacity != opacity) { source.SetOpacity(opacity); presentedOpacity = opacity; }
         }
         finally { positioning = false; }
@@ -220,7 +215,6 @@ internal sealed class OverlayWindow
     internal void CommitGeometry()
     {
         if (fitting || disposed) return;
-        contentScale = Math.Min(width / Canvas.NaturalSize.Width, height / Canvas.NaturalSize.Height);
         var geometry = new OverlayGeometry((int)Math.Round(left), (int)Math.Round(top), (int)Math.Round(width), (int)Math.Round(height));
         if (Entry.Geometry == geometry && OverlayDrawing.Number(Entry.TemplateSettings.Get(ScaleKey)) == contentScale) return;
         var values = Entry.TemplateSettings.Fields.ToDictionary(); values[ScaleKey] = new EvidenceReal(contentScale);
@@ -235,16 +229,18 @@ internal sealed class OverlayWindow
     {
         if (disposed) return 0;
         if (message == 0x21) { handled = true; return 3; }
-        if (message == 0x231) { manipulating = true; CloseTooltip(); }
+        if (message == 0x231) { manipulating = true; manuallyResized = false; CloseTooltip(); }
         if (message == 0x232)
         {
             manipulating = false;
-            contentScale = Math.Min(width / Canvas.NaturalSize.Width, height / Canvas.NaturalSize.Height);
+            if (manuallyResized)
+                contentScale = Math.Min(width / Canvas.NaturalSize.Width, height / Canvas.NaturalSize.Height);
             Fit();
             CommitGeometry();
         }
         if (message == 0x214)
         {
+            manuallyResized = true;
             var rect = Marshal.PtrToStructure<WindowRectangle>(lParam);
             var edge = (int)wParam;
             var size = ConstrainSize(new((rect.Right - rect.Left) / dpi, (rect.Bottom - rect.Top) / dpi),

@@ -15,7 +15,11 @@ public sealed record NativeSkin(string? Path, string Name, IReadOnlyList<string>
     public bool SupportsBorderless => Modules.All(module => module.Get("type") is EvidenceText
         { Value: "combo_skill" or "ultimate" or "special_resource" or "buff_duration" });
     public bool HasDamage => Modules.Any(module => module.Get("type") is EvidenceText { Value: "damage" });
+    public bool HasUidMask => Modules.Any(module => module.Get("type") is EvidenceText { Value: "uid_mask" });
+    public bool UidOnly => Modules.Count == 1 && HasUidMask;
     public bool HideTitleByDefault => !HasDamage;
+    public string DefaultTheme => Settings.FirstOrDefault(item => item.Get("legacy_field") is EvidenceText { Value: "overlay_theme" })
+        ?.Get("default") is EvidenceText theme ? theme.Value : "transparent";
 }
 public sealed record NativeSkinModule(string Type, EvidenceObject Settings);
 
@@ -28,16 +32,15 @@ public static partial class NativeSkins
         ["ultimate"] = ["bar_height", "bar_width", "slot_gap", "portrait_size", "number_size", "theme"],
         ["special_resource"] = ["segment_width", "theme"],
         ["buff_duration"] = ["scope", "max_rows", "theme"],
-        ["combo_skill"] = ["display_style", "art_style", "theme", "show_character_avatars", "avatar_size_percent"],
-        ["uid_mask"] = ["shape"],
+        ["combo_skill"] = ["display_style", "theme", "show_character_avatars", "avatar_size_percent"],
+        ["uid_mask"] = [],
     };
     private static readonly Dictionary<string, string[]> Options = new(StringComparer.Ordinal)
     {
         ["bar_mode"] = ["dps", "rdps"], ["columns"] = ["damage", "damage_rate", "rdamage", "rdamage_rate"],
         ["scope"] = ["all", "team", "active"],
         ["theme"] = ["light", "dark", "transparent", "endfield"], ["show_character_avatars"] = ["on", "off"],
-        ["art_style"] = ["classic", "contrast", "game"],
-        ["display_style"] = ["circles", "bars"], ["shape"] = ["rectangle", "rounded"],
+        ["display_style"] = ["circles", "bars"],
     };
     private static readonly Dictionary<string, (int Min, int Max)> Sliders = new(StringComparer.Ordinal)
     {
@@ -125,15 +128,27 @@ public static partial class NativeSkins
         if (window.Fields.Values.Any(v => !ExactInt(v, 1, 16384))) throw Invalid("模板窗口尺寸无效");
         if (data.Get("modules") is not EvidenceArray { Items.Count: >= 1 and <= 16 } moduleArray) throw Invalid("皮肤需要 1–16 个原生模块");
         List<EvidenceObject> modules = []; HashSet<string> subscriptions = [];
+        HashSet<string> retired = [], active = [];
         foreach (var raw in moduleArray.Items)
         {
             if (raw is not EvidenceObject module || module.Get("type") is not EvidenceText type || !ModuleSettings.TryGetValue(type.Value, out var allowed)) throw Invalid("浮窗模块未注册");
             Keys(module, "type", "settings", "setting_bindings");
+            var retiredKey = type.Value switch { "combo_skill" => "art_style", "uid_mask" => "shape", _ => null };
+            if (retiredKey != null) retired.Add(retiredKey);
             var bindings = allowed.Where(declarations.ContainsKey).ToDictionary(key => key, key => key, StringComparer.Ordinal);
             foreach (var field in new[] { "settings", "setting_bindings" })
             {
                 if (!module.Fields.TryGetValue(field, out var fieldValue)) continue;
                 if (fieldValue is not EvidenceObject values) throw Invalid("模块设置无效");
+                // Old v2 skins may contain a constant or an alias for a retired control.
+                if (retiredKey != null && values.Fields.TryGetValue(retiredKey, out var old))
+                {
+                    if (field == "setting_bindings" && old is EvidenceText alias) retired.Add(alias.Value);
+                    values = new(values.Fields.Where(pair => pair.Key != retiredKey).ToDictionary());
+                    var fields = module.Fields.ToDictionary();
+                    fields[field] = values;
+                    module = new(fields);
+                }
                 Keys(values, allowed);
                 foreach (var (key, entry) in values.Fields)
                 {
@@ -147,6 +162,7 @@ public static partial class NativeSkins
             }
             foreach (var (key, target) in bindings)
             {
+                active.Add(target);
                 var item = declarations[target];
                 var expected = Sliders.TryGetValue(key, out var range) ? "slider" : key == "columns" ? "multiselect" : "select";
                 if (item.Get("type") is not EvidenceText kind || kind.Value != expected || !Valid(key, item.Get("default"))) throw Invalid("模块绑定与设置类型或默认值不匹配");
@@ -163,6 +179,7 @@ public static partial class NativeSkins
             if (type.Value == "buff_duration") subscriptions.Add(HudStreams.Buffs);
             modules.Add((EvidenceObject)EvidenceJson.Clone(module));
         }
+        foreach (var key in retired.Except(active)) declarations.Remove(key);
         if (modules.Count > 1 && subscriptions.Overlaps([HudStreams.Ultimate, HudStreams.Resources, HudStreams.Buffs]))
             throw Invalid("终结技、特殊资源与 BUFF 倒计时需要独立窗口");
         var layout = ObjectField("layout"); Keys(layout, "direction");

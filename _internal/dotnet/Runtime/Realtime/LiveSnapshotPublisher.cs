@@ -3,7 +3,6 @@ using System.Threading.Channels;
 using System.Text.RegularExpressions;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Tracing;
-using EndfieldLogs.Core.Resources;
 
 namespace EndfieldLogs.Runtime.Realtime;
 
@@ -122,12 +121,12 @@ public sealed class LiveSnapshotPublisher : IDisposable
             newStream ? 0 : message.Sequence + 1, generation, 0, null);
     }
 
-    internal void Recalculate(ResourceWeights? previous, ResourceWeights? next)
+    internal void Recalculate()
     {
         lock (gate)
         {
             policyRevision++;
-            if (!session.ChangePolicy(previous, next)) return;
+            if (!session.ChangePolicy()) return;
             pending = true;
             lastStarted = null;
             changed.Writer.TryWrite(true);

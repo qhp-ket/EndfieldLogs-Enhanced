@@ -6,7 +6,6 @@ using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
 using EndfieldLogs.Core.Reporting;
-using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Runtime.Realtime;
@@ -30,16 +29,14 @@ public sealed partial class LiveBattleSession : IDisposable
     private readonly CancellationTokenSource lifetime = new();
     private readonly LiveSessionOptions options;
     private readonly Func<LiveBattleCalculation> calculatorFactory;
+    private long policyRevision, evidenceRevision;
+    private int evidenceCount;
     private readonly Func<long> wallClockMs;
     private readonly Func<double> monotonicMs;
     private readonly List<string> lines = [];
     private LiveBattleCalculation? calculator;
     private long calculatorGeneration = -1;
     private EvidenceObject? snapshot;
-    // A slider can produce many policies for a single watermark. Keep only recent detached summaries.
-    private const int SummaryLimit = 8;
-    private readonly record struct Policy(ResourceWeights? Weights);
-    private readonly Dictionary<Policy, (EvidenceObject Snapshot, long Revision)> summaries = [];
     private long generation, revision, sourceRevision, dayOffsetMs, hitCount, calculations, discardedResults;
     private long? lastClockMs, lastHitAbsMs, officialStartAbsMs, failedRevision;
     private string officialGameId = "";
@@ -100,32 +97,15 @@ public sealed partial class LiveBattleSession : IDisposable
         lock (gate) return Copy(snapshot);
     }
 
-    // Invalidate in-flight work even on a hit. The next input starts the correct engine.
-    internal bool ChangePolicy(ResourceWeights? previous, ResourceWeights? next)
+    // Invalidate pending publications, keeping the ordinary engine when only its view changes.
+    internal bool ChangePolicy()
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            generation++;
+            policyRevision++;
             if (events.Count == 0 && lines.Count == 0) return false;
             revision++;
-            if (options.Summary && options.AlignToDataWatermark)
-            {
-                if (!dirty && !fromExplicitClock && lastError is null && snapshot is not null)
-                    summaries[new(previous)] = (snapshot, revision);
-                if (summaries.Remove(new(next), out var saved))
-                {
-                    snapshot = saved.Snapshot;
-                    sourceRevision = revision;
-                    dirty = forceReparse = fromExplicitClock = false;
-                    lastError = null;
-                    failedRevision = null;
-                    lastParseMs = null;
-                    return true;
-                }
-                if (summaries.Count > SummaryLimit)
-                    summaries.Remove(summaries.MinBy(pair => pair.Value.Revision).Key);
-            }
             dirty = forceReparse = true;
             return true;
         }
@@ -143,7 +123,7 @@ public sealed partial class LiveBattleSession : IDisposable
     private void ResetState()
     {
         revision++; generation++;
-        summaries.Clear();
+        evidenceRevision = revision; evidenceCount = 0;
         lines.Clear();
         events.Clear(); structuredInput = false;
         lastClockMs = lastHitAbsMs = officialStartAbsMs = null;
@@ -163,7 +143,6 @@ public sealed partial class LiveBattleSession : IDisposable
             ObjectDisposedException.ThrowIf(disposed, this);
             if (enabled == liveClockEnabled) return;
             liveClockEnabled = enabled;
-            summaries.Clear();
             revision++;
             dirty = forceReparse = true;
         }
@@ -255,9 +234,12 @@ public sealed partial class LiveBattleSession : IDisposable
                 }
             }
             if (item is not null) events.Add(item); else lines.Add(raw!);
-            var endedHeartbeat = officiallyClosed && observation.Heartbeat;
-            if (!endedHeartbeat) summaries.Clear();
-            dirty |= (hitCount > 0 && !endedHeartbeat) || context || observation.SkillStart || start || end;
+            // Keep the original sequence for subsequent evidence. A view change by itself
+            // must not consume idle ticks past the end of the battle or rebuild its ledger.
+            if (officiallyClosed && observation.Heartbeat && !context && !hit && !start && !end && !observation.SkillStart) return;
+            evidenceRevision = revision;
+            evidenceCount = structuredInput ? events.Count : lines.Count;
+            dirty |= hitCount > 0 || context || observation.SkillStart || start || end;
             if (end)
             {
                 if (officialEnd)
@@ -339,7 +321,7 @@ public sealed partial class LiveBattleSession : IDisposable
                 string[]? captured = null;
                 string? timer;
                 EventRequest? eventRequest;
-                long requestRevision, requestGeneration;
+                long requestRevision, requestGeneration, requestPolicy;
                 lock (gate)
                 {
                     linked.Token.ThrowIfCancellationRequested();
@@ -353,9 +335,10 @@ public sealed partial class LiveBattleSession : IDisposable
                         && snapshot is not null && lastParseMs is { } parsed
                         && monotonicMs() - parsed < options.MinReparseIntervalMs) return Copy(snapshot);
                     eventRequest = structuredInput ? CaptureEvents(observer) : null;
-                    if (!structuredInput) captured = lines.ToArray();
+                    if (!structuredInput) captured = lines.Count == evidenceCount ? lines.ToArray() : lines.Take(evidenceCount).ToArray();
                     requestRevision = revision;
                     requestGeneration = generation;
+                    requestPolicy = policyRevision;
                     calculations++;
                 }
                 EvidenceObject? result = null;
@@ -370,7 +353,7 @@ public sealed partial class LiveBattleSession : IDisposable
                 lock (gate)
                 {
                     linked.Token.ThrowIfCancellationRequested();
-                    if (disposed || generation != requestGeneration)
+                    if (disposed || generation != requestGeneration || requestPolicy != policyRevision)
                     {
                         discardedResults++;
                         return Copy(snapshot);
@@ -418,7 +401,6 @@ public sealed partial class LiveBattleSession : IDisposable
             disposed = true;
             generation++;
             snapshot = null;
-            summaries.Clear();
             lines.Clear();
             events.Clear();
         }

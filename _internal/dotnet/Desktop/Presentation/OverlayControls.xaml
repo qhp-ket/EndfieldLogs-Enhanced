@@ -1,0 +1,147 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:local="clr-namespace:EndfieldLogs.Desktop.Presentation">
+  <Style x:Key="OverlayList" TargetType="ListBox">
+    <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
+    <Setter Property="Background" Value="Transparent" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="ListBox">
+          <local:OverlayScrollViewer x:Name="EntriesScroll" Background="{TemplateBinding Background}" Focusable="False"
+                        VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
+                        CanContentScroll="False">
+            <ItemsPresenter x:Name="Rows" />
+          </local:OverlayScrollViewer>
+          <ControlTemplate.Triggers>
+            <Trigger SourceName="EntriesScroll" Property="ComputedVerticalScrollBarVisibility" Value="Visible">
+              <Setter TargetName="Rows" Property="Margin" Value="0,0,9,0" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+    <Setter Property="ItemContainerStyle">
+      <Setter.Value>
+        <Style TargetType="ListBoxItem">
+          <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
+          <Setter Property="ToolTip" Value="{Binding Description}" />
+          <Setter Property="AutomationProperties.Name" Value="{Binding Description}" />
+          <Setter Property="Template">
+            <Setter.Value>
+              <ControlTemplate TargetType="ListBoxItem">
+                <Grid Background="Transparent">
+                  <Border x:Name="Row" Margin="0,2" Padding="9,10" CornerRadius="4">
+                    <Grid>
+                      <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" />
+                        <ColumnDefinition />
+                        <ColumnDefinition Width="Auto" />
+                      </Grid.ColumnDefinitions>
+                      <Border Background="Transparent" Padding="1,2,10,2"
+                              ToolTip="拖动排序，也可按 Alt + ↑ 或 ↓">
+                        <Path Fill="{DynamicResource PageForeground}" Opacity=".55" VerticalAlignment="Center"
+                              Data="M0,0 h2 v2 h-2 Z M4,0 h2 v2 h-2 Z M0,5 h2 v2 h-2 Z M4,5 h2 v2 h-2 Z M0,10 h2 v2 h-2 Z M4,10 h2 v2 h-2 Z" />
+                      </Border>
+                      <TextBlock Grid.Column="1" Text="{Binding Name}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" />
+                      <TextBlock x:Name="Status" Grid.Column="2" Text="{Binding Status}" Opacity=".64"
+                                 VerticalAlignment="Center" Margin="8,0,0,0" />
+                    </Grid>
+                  </Border>
+                  <Border x:Name="Selection" HorizontalAlignment="Left" Width="3" Margin="0,10" Background="#069BC0"
+                          CornerRadius="1.5" Visibility="Hidden" />
+                  <Border x:Name="DropLine" Height="2" Background="#069BC0" CornerRadius="1" Visibility="Hidden" />
+                </Grid>
+                <ControlTemplate.Triggers>
+                  <Trigger Property="IsMouseOver" Value="True">
+                    <Setter TargetName="Row" Property="Background" Value="#20808080" />
+                  </Trigger>
+                  <Trigger Property="IsSelected" Value="True">
+                    <Setter TargetName="Row" Property="Background" Value="#3860B4D0" />
+                    <Setter TargetName="Selection" Property="Visibility" Value="Visible" />
+                    <Setter TargetName="Status" Property="Opacity" Value=".9" />
+                  </Trigger>
+                  <Trigger Property="Tag" Value="before">
+                    <Setter TargetName="DropLine" Property="VerticalAlignment" Value="Top" />
+                    <Setter TargetName="DropLine" Property="Visibility" Value="Visible" />
+                  </Trigger>
+                  <Trigger Property="Tag" Value="after">
+                    <Setter TargetName="DropLine" Property="VerticalAlignment" Value="Bottom" />
+                    <Setter TargetName="DropLine" Property="Visibility" Value="Visible" />
+                  </Trigger>
+                </ControlTemplate.Triggers>
+              </ControlTemplate>
+            </Setter.Value>
+          </Setter>
+        </Style>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style TargetType="GridSplitter">
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="GridSplitter">
+          <Grid Background="Transparent">
+            <Border x:Name="Grip" Width="3" Height="46" CornerRadius="1.5" Background="#069BC0" Opacity="0" />
+          </Grid>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsMouseOver" Value="True">
+              <Setter TargetName="Grip" Property="Opacity" Value=".8" />
+            </Trigger>
+            <Trigger Property="IsKeyboardFocused" Value="True">
+              <Setter TargetName="Grip" Property="Opacity" Value=".8" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+
+  <Style x:Key="OverlayDetails" TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <Border BorderBrush="{DynamicResource PageCardBorder}" BorderThickness="0,1,0,0">
+            <StackPanel>
+              <ToggleButton Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Header}"
+                            AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}"
+                            IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Header" Background="{TemplateBinding Background}" CornerRadius="4" Padding="5,11">
+                      <DockPanel>
+                        <Path x:Name="Arrow" DockPanel.Dock="Right" Data="M1,1 L6,6 11,1" StrokeThickness="1.5"
+                              Stroke="{TemplateBinding Foreground}" Margin="14,0,3,0" VerticalAlignment="Center" />
+                        <ContentPresenter HorizontalAlignment="Stretch" />
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Header" Property="Background" Value="#19808080" />
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter TargetName="Header" Property="Background" Value="#2760B4D0" />
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Arrow" Property="Data" Value="M1,6 L6,1 11,6" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="Options" Visibility="Collapsed" Margin="5,0,5,10" />
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Options" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+</ResourceDictionary>

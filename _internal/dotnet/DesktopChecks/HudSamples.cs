@@ -42,8 +42,9 @@ internal static class HudSamples
                 ("charge_efficiency", i switch { 0 => 1.0, 1 => 1.136, 2 => 2.034, _ => (double?)null }));
         EvidenceObject Resource(int i, string id, string label, int? max, double value, string quality = "observed", bool timer = false) =>
             Slot(i, ("id", id), ("name", label), ("maximum", max), ("value", value), ("quality", quality), ("timer", timer));
-        EvidenceObject Buff(string name, string source, double seconds) => TraceData.Make(("name", name), ("target", "敌方"),
-            ("source", source), ("duration", 15), ("remaining", seconds), ("code", "buff_test"));
+        EvidenceObject Buff(string name, string source, double seconds, int stack = 0, int layers = 0) => TraceData.Make(("name", name),
+            ("target", stack == 0 ? "敌方" : "陈千语"), ("source", source), ("stack_group", stack),
+            ("layer_count", layers), ("duration", stack == 0 && layers == 0 ? 15 : 20), ("remaining", seconds), ("code", "buff_test"));
         return module switch
         {
             "ultimate" => Message(HudStreams.Ultimate, "slots",
@@ -56,7 +57,7 @@ internal static class HudSamples
             "combo_skill" => Message(HudStreams.Combo, "slots",
             [
                 Slot(0, ("status", ready ? "ready" : "cooldown"), ("progress", ready ? 1 : .12)),
-                Slot(1, ("status", "cooldown"), ("estimated_remaining_ms", 2300), ("progress", .9)),
+                Slot(1, ("status", "cooldown"), ("estimated_remaining_ms", 2368), ("progress", .9)),
                 Slot(2, ("status", "ready"), ("held", true), ("progress", 1)),
                 Slot(3, ("status", "dead")),
             ], sequence),
@@ -70,8 +71,10 @@ internal static class HudSamples
             ], sequence),
             "buff_duration" => Message(HudStreams.Buffs, "rows",
             [
-                Buff("殷雷", "明河", ready ? 5.8 : 5.7), Buff("物理脆弱", "陈千语", ready ? 1.9 : 7.1),
-                Buff("攻击提升", "骏卫", 8.2), Buff("终结技伤害提升与抗性修正的长名称", "庄方宜", 12.1),
+                ready ? Buff("电磁附着", "明河", 5.8, layers: 4) : Buff("殷雷", "明河", 5.7),
+                Buff("物理脆弱", "陈千语", ready ? 1.9 : 7.1),
+                Buff("热熔切割器 · 攻击提升", "骏卫", 10.9, 1), Buff("热熔切割器 · 攻击提升", "骏卫", 8.2, 1),
+                Buff("终结技伤害提升与抗性修正的长名称", "庄方宜", 12.1, 2),
             ], sequence),
             _ => throw new ArgumentException(module),
         };

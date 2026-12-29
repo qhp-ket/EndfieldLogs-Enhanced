@@ -19,7 +19,7 @@ public sealed partial class HistoryAnalyzer
         {
             if (structuredAnalysis is { } previous && previous.Offset == offset) return previous.Analysis;
             var zone = TimeZoneInfo.CreateCustomTimeZone("trace-recording", TimeSpan.FromMinutes(offset), "trace-recording", "trace-recording");
-            var analysis = BattleReportAnalysis.Load(files, zone, resourceAttribution, weights);
+            var analysis = BattleReportAnalysis.Load(files, zone, resourceAttribution, weights, retainResourceEvidence);
             structuredAnalysis = (offset, analysis); return analysis;
         }
     }

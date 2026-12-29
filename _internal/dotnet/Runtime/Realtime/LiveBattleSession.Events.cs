@@ -113,9 +113,9 @@ public sealed partial class LiveBattleSession
     private EventRequest CaptureEvents(LiveObserverClock? observer)
     {
         var after = eventCalculator is not null && calculatorGeneration == generation ? consumedEvents : 0;
-        var suffix = new TraceEvent[events.Count - after];
+        var suffix = new TraceEvent[evidenceCount - after];
         events.CopyTo(after, suffix, 0, suffix.Length);
-        return new(new(generation, revision, after, suffix), observer);
+        return new(new(generation, evidenceRevision, after, suffix), observer);
     }
 
     private EvidenceObject? CalculateEvents(EventRequest request, CancellationToken token)

@@ -49,8 +49,14 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
             {
                 EnsureTarget(pixelsX, pixelsY, scale);
                 target!.BeginDraw(); target.Transform = Matrix3x2.Identity;
-                target.Clear(new Color4(0, 0, 0, 0));
-                if (canvas is not null) canvas.DrawContents(this); else Draw(drawing!);
+                // At fractional DPI the last pixel can extend beyond the logical rectangle.
+                // A standalone UID mask covers the entire physical target, including that pixel.
+                if (canvas?.UidOnly == true) target.Clear(new Color4(0, 0, 0, 1));
+                else
+                {
+                    target.Clear(new Color4(0, 0, 0, 0));
+                    if (canvas is not null) canvas.DrawContents(this); else Draw(drawing!);
+                }
                 target.EndDraw().CheckError(); clipGeometry?.EndFrame(); images?.EndFrame(); return;
             }
             catch (SharpGen.Runtime.SharpGenException error) when (error.ResultCode.Code == unchecked((int)0x8899000c) && attempt == 0)
@@ -185,6 +191,12 @@ internal sealed class OverlayGraphics(nint window, OverlayGraphicsDevice? resour
     {
         states.Push((target!.Transform, 0, null, false));
         target.Transform = Matrix3x2.CreateTranslation((float)x, (float)y) * target.Transform;
+    }
+    internal override void PushOpacity(double opacity)
+    {
+        states.Push((target!.Transform, 2, null, false));
+        target.PushLayer(new LayerParameters { ContentBounds = new RectF(0, 0, (float)(width / dpi), (float)(height / dpi)),
+            MaskTransform = Matrix3x2.Identity, Opacity = (float)opacity }, null);
     }
     internal override void PushClip(Rect clip)
     {

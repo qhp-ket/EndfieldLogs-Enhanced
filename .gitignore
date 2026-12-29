@@ -60,6 +60,9 @@
 !/_development/docs/
 !/_development/tools/
 /_development/docs/*
+!/_development/docs/images/
+/_development/docs/images/*
+!/_development/docs/images/combat-overlays.jpg
 !/_development/docs/csharp-migration.md
 !/_development/docs/endaxis.md
 !/_development/docs/development-environment.md

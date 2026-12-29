@@ -14,10 +14,11 @@ namespace EndfieldLogs.Runtime.Overlays;
 internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> roots,
     IReadOnlyDictionary<string, string> names, Dictionary<string, string>? gear = null)
 {
-    private sealed record Instance(long Start, long End, string Code, string Name, string Source, string Target, string? TargetKey, BigInteger? TargetId);
+    private sealed record Instance(long Start, long End, string Code, string Name, string Source, string Target,
+        string? TargetKey, BigInteger? TargetId, int? Limit, int LayerCount, bool EnemyBonus, bool EnemyAttachment);
+    private readonly EffectStackPolicy stacking = new(roots);
     private readonly Dictionary<BigInteger, Instance> active = [];
     private readonly List<BigInteger> expired = [];
-    private const int MaxInstances = 512;
     public static BuffDurations Load(ResourceFiles files)
     {
         var (labels, equipment) = TimedBuffNames.Load(files);
@@ -25,23 +26,38 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
     }
     public void Clear() => active.Clear();
 
+    private (int? Timers, int LayerCount) StackLimits(string code, IReadOnlyDictionary<string, double> values, int applications)
+    {
+        if (stacking.Settings(code) is not { } settings ||
+            settings.Get("stackingType") is not EvidenceText type || type.Value == "Unlimited") return (null, 0);
+        var count = TraceData.Float(settings.Get("maxStackCnt"));
+        if (settings.Get("useMaxStackCntKey") is EvidenceBoolean { Value: true } &&
+            settings.Get("maxStackCntKey") is EvidenceText key && values.TryGetValue(key.Value, out var observed))
+            count = observed;
+        int? maximum = count is >= 1 and <= int.MaxValue && count == Math.Truncate(count.Value) ? (int)count : null;
+        if (type.Value is "Stack" or "HighPriorityWithMaxStack") return (maximum, 0);
+        // The same clock is refreshed for every application, including a refresh at the cap.
+        return type.Value == "EnhanceAndRefresh" && maximum is int cap ? (1, Math.Min(applications, cap)) : (1, 0);
+    }
+
     public void Observe(BuffChange change)
     {
         var id = change.Instance;
         if (id <= 0 || id == uint.MaxValue || active.TryGetValue(id, out var previous) && change.Timestamp < previous.Start) return;
         active.Remove(id);
         var code = change.Template;
-        if (change.Values is null || BuffDisplayClassification.IsNoise(code) ||
+        if (change.Values is null ||
             !roots.TryGetValue(code, out var root) || root.Get("lifeType") is not EvidenceText { Value: "Limited" } ||
             root.Get("duration") is not EvidenceObject duration ||
             BuffLifetime.LimitedSeconds(duration, change.Values) is not double seconds || !double.IsFinite(seconds) ||
-            seconds is < 1 or > 86400) return;
+            seconds is <= 0 or > 86400) return;
         var source = ActorIdentity.CharacterKey(change.Source);
         var target = ActorIdentity.CharacterKey(change.Target);
         if (source is null && target is null) return;
         var enemy = ActorIdentity.EnemyKey(change.Target) != null;
-        var label = TimedBuffNames.Known(code) ?? names.GetValueOrDefault(code) ??
-            BuffLabelCatalog.TimedLabel(code, source ?? "", enemy, change.Values.Keys);
+        var label = TimedBuffNames.Known(code) ?? names.GetValueOrDefault(code);
+        var tags = enemy || label == null ? BuffLabelCatalog.TimedLabel(code, source ?? "", enemy, change.Values.Keys) : null;
+        label ??= tags;
         if (string.IsNullOrWhiteSpace(label)) return;
         if (label.Contains('/'))
             label = string.Join(" / ", label.Split('/', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries)
@@ -49,20 +65,12 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
         if (TimedBuffNames.Equipment(code, gear) is { } equipment && !label.Contains(equipment, StringComparison.Ordinal))
             label = equipment + " · " + label;
         var end = change.Timestamp + (long)Math.Round(seconds * 1000);
-        if (active.Count == MaxInstances)
-        {
-            var earliest = active.MinBy(row => row.Value.End);
-            if (earliest.Value.End <= change.Timestamp) active.Remove(earliest.Key);
-            else
-            {
-                var latest = active.MaxBy(row => row.Value.End);
-                if (latest.Value.End <= end) return;
-                active.Remove(latest.Key);
-            }
-        }
+        var (limit, layers) = StackLimits(code, change.Values, change.Applications);
         active[id] = new(change.Timestamp, end, code, label,
             source == null ? "未知来源" : TimelineSkills.CharacterName(source),
-            target == null ? (enemy ? "敌方" : "未知目标") : TimelineSkills.CharacterName(target), target, change.TargetId);
+            target == null ? (enemy ? "敌方" : "未知目标") : TimelineSkills.CharacterName(target), target, change.TargetId,
+            limit, layers, enemy && source != null && TimedBuffNames.AmplifiesIncomingDamage(code, tags),
+            enemy && source != null && layers > 0);
     }
 
     public EvidenceObject Snapshot(long now, IReadOnlyList<VisionMember>? squad = null, string? controlled = null)
@@ -71,42 +79,30 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
         foreach (var (id, row) in active)
             if (row.End <= now) expired.Add(id);
         foreach (var id in expired) active.Remove(id);
-        // A team effect can have one uid per target. Keep those lifetimes independent, group only for display.
-        var visible = active.Values.OrderBy(item => item.End).ThenBy(item => item.Name, StringComparer.Ordinal)
-            .DistinctBy(item => (item.Code, item.Source, item.Target, item.TargetId)).ToArray();
-        var rows = Rows(visible, now);
-        var party = squad?.Where(m => m.CharacterKey.Length != 0).Select(m => m.CharacterKey)
-            .ToHashSet(StringComparer.Ordinal);
-        // Insist on actual, simultaneous coverage by the same effect from the same source.
-        // A single-target buff, enemy debuff or unknown teammate must not certify a party effect.
-        EvidenceObject[] team = [], front = [];
-        if (party is { Count: > 0 } && visible.Length > 0)
-        {
-            var allies = visible.Where(item => item.TargetKey != null && party.Contains(item.TargetKey)).ToArray();
-            if (party.Count >= 2 && party.Count == squad!.Count)
-            {
-                var combined = allies.GroupBy(item => (item.Code, item.Source))
-                    .Where(g => g.Select(x => x.TargetKey).Distinct().Count() == party.Count)
-                    .Select(g => g.Key).ToHashSet();
-                team = Rows(allies.Where(x => combined.Contains((x.Code, x.Source))), now);
-            }
-            if (controlled != null) front = Rows(allies.Where(x => x.TargetKey == controlled), now);
-        }
-        return TraceData.Make(("rows", rows), ("team_rows", team), ("active_rows", front),
-            ("controlled", controlled), ("party_size", party?.Count ?? 0),
-            ("status", rows.Length > 0 ? "监控中" : "暂无计时效果"));
-    }
 
-    // Apply each audience before the row limit so a busy fight cannot crowd out the selected operator.
-    private static EvidenceObject[] Rows(IEnumerable<Instance> sorted, long now) =>
-        sorted.GroupBy(item => (item.Source, item.Name, Remaining: Math.Ceiling((item.End - now) / 100d) / 10,
-                Duration: (item.End - item.Start) / 1000d))
-            .Take(12).Select(group =>
-            {
-                var item = group.Key;
-                var targets = string.Join("、", group.Select(x => x.Target).Distinct(StringComparer.Ordinal));
-                var codes = string.Join("\n", group.Select(x => x.Code).Distinct(StringComparer.Ordinal));
-                return TraceData.Make(("name", item.Name), ("source", item.Source), ("target", targets),
-                    ("code", codes), ("remaining", item.Remaining), ("duration", item.Duration));
-            }).ToArray();
+        // One entry per effective timer. Group numbers are local to this snapshot and reveal no actor IDs.
+        List<EvidenceValue> rows = new(active.Count);
+        int container = 0;
+        foreach (var group in active.Values.GroupBy(x => (x.Code, x.Source, x.Target, x.TargetId)))
+        {
+            // A new application may arrive just before the replaced instance's end in the same tick.
+            var maximum = group.First().Limit;
+            var current = maximum is int limit && group.Count() > limit
+                ? group.OrderByDescending(x => x.Start).Take(limit) : group;
+            var stack = (maximum ?? group.Count()) > 1 ? ++container : 0;
+            foreach (var effect in current)
+                rows.Add(TraceData.Make(("name", effect.Name), ("source", effect.Source), ("target", effect.Target),
+                    ("target_key", effect.TargetKey), ("code", effect.Code), ("stack_group", stack),
+                    ("enemy_bonus", effect.EnemyBonus), ("enemy_attachment", effect.EnemyAttachment),
+                    ("layer_count", effect.LayerCount), ("remaining", (effect.End - now) / 1000d),
+                    ("duration", (effect.End - effect.Start) / 1000d)));
+        }
+        return new(new Dictionary<string, EvidenceValue>
+        {
+            ["rows"] = new EvidenceArray(rows),
+            ["party"] = TraceData.Value(squad?.Select(x => x.CharacterKey) ?? []),
+            ["controlled"] = TraceData.Value(controlled), ["party_size"] = new EvidenceInteger(squad?.Count ?? 0),
+            ["status"] = new EvidenceText(rows.Count > 0 ? "监控中" : "暂无计时效果"),
+        });
+    }
 }

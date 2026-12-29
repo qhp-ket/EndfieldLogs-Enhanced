@@ -1,4 +1,6 @@
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Reporting;
+using EndfieldLogs.Core.Resources;
 
 namespace EndfieldLogs.Runtime.History;
 
@@ -6,7 +8,20 @@ public sealed partial class HistoryController
 {
     private void InvalidateAnalysis()
     { analysisCancel?.Cancel(); analysisCancel?.Dispose(); analysisCancel = null; generation++; pending.Clear(); pendingLastKey = null; }
-    public Task LoadAsync(IEnumerable<string> keys, bool openDetails = false)
+    private volatile ResourceWeights? overlayDemand;
+    private bool pendingResourceDetails;
+
+    // A timeline consumes one projection at open time. Only visible historical results need an ongoing subscription.
+    public Task SetResourceDemand(ResourceWeights? demand)
+    {
+        Owner();
+        overlayDemand = demand;
+        if (closed || demand is null || pending.Count != 0 || DisplayedKey is null || profile?.RetainResourceEvidence != true ||
+            displayedSummary != null && HistoryContributions.Matches(displayedSummary, demand)) return Task.CompletedTask;
+        return LoadAsync([DisplayedKey]);
+    }
+
+    public Task LoadAsync(IEnumerable<string> keys, bool openDetails = false, bool resourceDetails = false)
     {
         Owner(); if (closed) return Task.CompletedTask;
         var requests = keys.Distinct(StringComparer.Ordinal).Select(selection.Find).OfType<HistoryRecord>()
@@ -14,6 +29,8 @@ public sealed partial class HistoryController
         if (requests.Length == 0) return Task.CompletedTask;
         InvalidateAnalysis(); analysisCancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         pendingDetails = openDetails;
+        pendingResourceDetails = openDetails && resourceDetails && profile?.RetainResourceEvidence == true;
+        var timelineWeights = pendingResourceDetails ? settings.Current.Service.ResourceWeights : null;
         var token = analysisCancel.Token; var request = generation; pendingLastKey = requests[^1].Key; pending.UnionWith(requests.Select(row => row.Key));
         var run = analyze;
         var policy = profile;
@@ -44,6 +61,9 @@ public sealed partial class HistoryController
                         var summary = reusable[position];
                         var last = position == requests.Length - 1;
                         var details = last ? full : null;
+                        // Multi-selection only displays the last battle. The other rows only need ordinary statistics.
+                        ResourceWeights? Requested() => last && policy?.RetainResourceEvidence == true
+                            ? timelineWeights ?? overlayDemand : null;
                         var needsDetails = last && openDetails;
                         var saved = summary is null && policy is not null ? index.Reports.Read(record, policy, needsDetails) : null;
                         EvidenceObject? computed = null;
@@ -52,16 +72,28 @@ public sealed partial class HistoryController
                             summary = needsDetails ? HistorySummaryCache.Project(saved) : saved;
                             if (needsDetails) details = saved;
                         }
+                        if (details is null && summary != null && Requested() is { } desired &&
+                            !HistoryContributions.Matches(summary, desired))
+                        {
+                            saved = index.Reports.Read(record, policy!, details: true);
+                            details = saved;
+                            if (details is null) summary = null;
+                        }
                         if (summary is null)
                         {
                             computed = await run(record, token).ConfigureAwait(false);
                             summary = HistorySummaryCache.Project(computed);
-                            if (last)
-                            {
-                                details = policy is null ? (EvidenceObject)EvidenceJson.Clone(computed) : computed;
-                                if (openDetails) details = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(details);
-                            }
+                            if (last) details = policy is null ? (EvidenceObject)EvidenceJson.Clone(computed) : computed;
                         }
+                        if (details != null && Requested() is { } weights && !HistoryContributions.Matches(details, weights))
+                        {
+                            details = computed = HistoryContributions.Project(details, weights, token);
+                            summary = HistorySummaryCache.Project(details);
+                        }
+                        // A later change of overlay policy can share these rows across workers and
+                        // open timelines. Protect them once before publishing the first view.
+                        if (details != null && (openDetails || policy?.RetainResourceEvidence == true))
+                            details = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(details);
                         token.ThrowIfCancellationRequested();
                         if (signature != Signature(record.FilePath) || !HistoryCatalog.SourcesUnchanged(record)) throw new InvalidDataException("日志在分析时发生变化，请刷新记录后重试");
                         if (computed is not null && policy is not null)
@@ -71,7 +103,8 @@ public sealed partial class HistoryController
                     }
                     catch (Exception error) when (error is not OperationCanceledException) { results.Add(new(record.Key, null, error.Message)); }
                 }
-                token.ThrowIfCancellationRequested(); completions.Enqueue(new("analysis", request, requests, [], results, openDetails));
+                token.ThrowIfCancellationRequested(); completions.Enqueue(new("analysis", request, requests, [], results, openDetails,
+                    ResourceDetails: timelineWeights != null));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }, CancellationToken.None);
@@ -82,16 +115,17 @@ public sealed partial class HistoryController
         && HistorySummaryCache.SameSource(source, record);
     private EvidenceObject? ValidSnapshot(HistoryRecord record) => MatchesDisplay(record)
         && HistoryCatalog.SourcesUnchanged(record) ? detailSnapshot : null;
-    public EvidenceObject? CachedSnapshot(HistoryRecord record) => ValidSnapshot(record) is { } snapshot ? (EvidenceObject)EvidenceJson.Clone(snapshot) : null;
+    public EvidenceObject? CachedSnapshot(HistoryRecord record) => ValidSnapshot(record) is { } snapshot
+        ? (EvidenceObject)EvidenceJson.Clone(HistoryContributions.View(snapshot, experimental: false)) : null;
     public EvidenceObject? ReadSnapshot() => DisplayedKey is not null && Record is not null && Record.Key == DisplayedKey ? CachedSnapshot(Record) : null;
     /// <summary>Shared recursively read-only detail data; public editable reads keep their copy boundary.</summary>
-    public EvidenceObject? ReadOnlySnapshot()
+    public EvidenceObject? ReadOnlySnapshot(bool resourceDetails = false)
     {
         Owner();
         if (DisplayedKey is null || Record is null || Record.Key != DisplayedKey || ValidSnapshot(Record) is not { } snapshot) return null;
-        // Explicit detail loads prepare this in the worker. A later detail request
-        // can protect the privately owned cache once; home-only loads do no extra work.
-        return detailSnapshot = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(snapshot);
+        // Legacy analyzers can still provide a mutable report on summary-only loads.
+        detailSnapshot = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(snapshot);
+        return HistoryContributions.View(detailSnapshot, resourceDetails);
     }
     /// <summary>Independent home/overlay data, projected before cloning; full evidence stays in the detail cache.</summary>
     public EvidenceObject? ReadSummarySnapshot()
@@ -112,7 +146,7 @@ public sealed partial class HistoryController
         profile = analyzer.Profile;
         analyze = analyzer.AnalyzeAsync;
         // Keep displaying the previous summary until the replacement is ready.
-        return LoadAsync(keys, open);
+        return LoadAsync(keys, open, pendingResourceDetails);
     }
     private void ReleaseDisplay() { displayedSource = null; displayedSummary = detailSnapshot = null; }
     public void ReleaseDetails() { Owner(); detailSnapshot = null; }

@@ -60,18 +60,21 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         required = streams.Where(value => value is "analysis_summary" or "analysis_snapshot").ToHashSet(StringComparer.Ordinal);
         foreach (var key in subscriptions.Keys.Except(required).ToArray()) { subscriptions[key].Dispose(); subscriptions.Remove(key); }
     }
-    public void ApplyResourceAttribution()
+    private bool resourceDemand;
+    public void ApplyResourceAttribution(bool required)
     {
         Owner();
         var current = settings.Current.Service;
-        if (!closed && Running) service?.SetResourceAttribution(current.ResourceAttribution ? current.ResourceWeights : null);
+        resourceDemand = required;
+        if (!closed && Running) service?.SetResourceAttribution(required ? current.ResourceWeights : null, current.ResourceWeights);
     }
 
     public void Start()
     {
         Owner(); ObjectDisposedException.ThrowIf(closed, this); if (Running) return;
         DropSubscriptions(); cancellation?.Dispose(); cancellation = new();
-        var request = ++generation; var options = settings.Current.Service.ToCaptureOptions() with { RecordingOnStart = true };
+        var request = ++generation; var options = settings.Current.Service.ToCaptureOptions() with
+            { RecordingOnStart = true, ResourceAttribution = resourceDemand };
         lock (gate) { error = null; memberSession = null; members = []; diagnostics.Clear(); }
         // Construction is cheap; all fallible resource/native setup happens in GameCaptureService.RunAsync.
         var current = factory?.Invoke(options) ?? new(resources, options); service = current;

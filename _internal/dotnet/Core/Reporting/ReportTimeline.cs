@@ -128,9 +128,21 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
         IReadOnlyList<EvidenceObject> participants, IReadOnlyList<string> roster, IReadOnlyList<EvidenceObject> windows, IReadOnlyList<EvidenceObject> records)
         => BuildCore(source, sources, lifecycle, participants, roster, windows, records, ownsHits: true);
 
+    internal static EvidenceArray Credits(EvidenceObject? contributions, int hitIndex, string actor, ContributionSources? sources,
+        Func<string, string> name) =>
+        new(contributions?.Fields.OrderBy(pair => pair.Key, PythonDisplay.CodePointComparer).Select(pair =>
+        {
+            var amount = pair.Value is EvidenceReal number ? number.Value : (double)Int(pair.Value);
+            var credit = BuffEvidence.Object(("character_key", new EvidenceText(pair.Key)),
+                ("character_name", new EvidenceText(name(pair.Key))),
+                ("value", new EvidenceReal(PythonDecimalRounding.Round(amount, 4))));
+            if (sources != null) Fields(credit)["rdmg_sources"] = sources.Hit(hitIndex, actor, pair.Key, amount).Export();
+            return (EvidenceValue)credit;
+        }).ToArray() ?? []);
+
     internal ReportTimelineProjection BuildCore(IReadOnlyList<ReportHitInput> source, ReportSourceInput sources, ReportLifecycleResult lifecycle,
         IReadOnlyList<EvidenceObject> participants, IReadOnlyList<string> roster, IReadOnlyList<EvidenceObject> windows, IReadOnlyList<EvidenceObject> records, bool ownsHits,
-        ContributionSources? breakdown = null)
+        ContributionSources? breakdown = null, bool indexEvidence = false)
     {
         if (lifecycle.Window is not { } window) return new([], [], [], [], []);
         // Private calculation values are read only during projection. Its final export
@@ -156,6 +168,7 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
             var targetFields = new[] { "target_defense", "target_defense_source", "target_resistance_points", "target_resistance_points_source", "target_resistance_scalars",
                 "target_resistance_source", "target_stats_snapshot_ts_ms", "target_stats_snapshot_line_no", "target_stats_invalid_attr_types" };
             var contributions = hit.Get("rdps_contributions") as EvidenceObject;
+            var actor = Text(hit.Get("character_key"));
             events.Add(BuffEvidence.Object(
                 ("ts_ms_from_start", Offset(time, true)), ("lane_type", new EvidenceText("skill")),
                 ("source_character_key", Copy(hit.Get("character_key"))), ("source_character_name", Copy(hit.Get("character_name"))),
@@ -166,22 +179,14 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
                 ("value_source", Copy(hit.Get("damage_value_source"))), ("packet_hit_value", Copy(hit.Get("packet_hit_value"))),
                 ("packet_raw_value", Copy(hit.Get("packet_raw_value"))), ("packet_final_value", Copy(hit.Get("packet_final_value"))),
                 ("overkill_damage", Copy(hit.Get("overkill_damage"))), ("rdps_basis_value", Copy(hit.Get("rdps_basis_value"))), ("rdps_basis_source", Copy(hit.Get("rdps_basis_source"))),
-                ("rdps_contributions", new EvidenceArray(contributions?.Fields.OrderBy(pair => pair.Key, PythonDisplay.CodePointComparer).Select(pair =>
-                {
-                    var amount = pair.Value is EvidenceReal number ? number.Value : (double)Int(pair.Value);
-                    var credit = BuffEvidence.Object(("character_key", new EvidenceText(pair.Key)),
-                        ("character_name", new EvidenceText(CharacterName(pair.Key))),
-                        ("value", new EvidenceReal(PythonDecimalRounding.Round(amount, 4))));
-                    if (breakdown != null)
-                        Fields(credit)["rdmg_sources"] = breakdown.Hit(hitIndex, Text(hit.Get("character_key")), pair.Key, amount).Export();
-                    return (EvidenceValue)credit;
-                }).ToArray() ?? [])),
+                ("rdps_contributions", Credits(contributions, hitIndex, actor, breakdown, CharacterName)),
                 ("packet_modifier_uids", Copy(CatalogValues.Or(hit.Get("packet_modifier_uids"), EmptySides()))),
                 ("packet_attr_details", Copy(CatalogValues.Or(hit.Get("packet_attr_details"), EmptySides()))), ("packet_attr_conflict", new EvidenceBoolean(CatalogValues.Truth(hit.Get("packet_attr_conflict")))),
                 ("target_actor_id", Copy(hit.Get("target_actor_id"))), ("target_entity", new EvidenceObject(targetFields.Where(hit.Fields.ContainsKey).ToDictionary(key => key, key => Copy(hit.Get(key)), StringComparer.Ordinal))),
                 ("poise_damage", Copy(hit.Get("poise_damage"))), ("hit_context", BuffEvidence.Object(("critical", Copy(hit.Get("critical_context"))))),
                 ("duration_ms", EvidenceNull.Value), ("actual_start_ms_from_start", Offset(start)), ("actual_end_ms_from_start", Offset(end)),
                 ("actual_duration_ms", start is { } s && end is { } e ? new EvidenceInteger(BigInteger.Max(e - s, 1)) : EvidenceNull.Value), ("important", new EvidenceBoolean(true))));
+            if (indexEvidence) Fields(events[^1])["_credit_index"] = new EvidenceInteger(hitIndex);
         }
         var participantKeys = participants.Select(row => Text(row.Get("character_key"))).ToHashSet(StringComparer.Ordinal);
         var damaging = hits.SelectMany(hit => new[] { hit.Evidence.Get("skill_family_key"), hit.Evidence.Get("skill_key") }

@@ -7,7 +7,6 @@ using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Threading;
 using EndfieldLogs.Core.Catalog;
-using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.History;
@@ -24,7 +23,6 @@ internal sealed partial class MainWindow : Window
     private readonly IndependentServiceController independent;
     private readonly OverlayManager overlays;
     private readonly HistoryController history;
-    private ResourceWeights? resourceWeights;
     private readonly HistoryPage historyPage;
     private readonly BattleSummaryView summary = new();
     private readonly TextBlock notice = Ui.Text("");
@@ -63,10 +61,10 @@ internal sealed partial class MainWindow : Window
         overlays.ReturnLiveRequested += ReturnLive;
         independent.VisualChanged += ScheduleVisual;
         overlays.RequirementsChanged += _ => { UpdateRequirements(); SyncAxisOverlay(); };
-        resourceWeights = ActiveResourceWeights();
-        var analyzer = CreateHistoryAnalyzer();
+        var analyzer = new HistoryAnalyzer(resources, retainResourceEvidence: true);
         history = new(settings, new(Path.Combine(settings.Context.ApplicationRoot, ".dev-gui", "history-index"), resources: resources), analyzer, capture.IsWriting);
-        historyPage = new(history, Track, Notify, ReturnLive, summary, () => settings.Current.Service.LogDirectory);
+        historyPage = new(history, Track, Notify, ReturnLive, summary, () => settings.Current.Service.LogDirectory, settings);
+        overlays.DamageSourceChanged += ApplyResourceSettings;
         historyPage.EndaxisRequested += OpenEndaxis;
         historyPage.SourceRenamed += (oldPath, newPath) =>
         {
@@ -174,6 +172,7 @@ internal sealed partial class MainWindow : Window
         independent.SetRequirements(overlays.Requirements.Concat(["analysis_summary"]).Concat(HudStreams.Names(remoteHud)));
         capture.RequestHud(HudStreams.Requested(overlays.Requirements) | remoteHud |
             (visionSettings is null ? HudModules.None : HudModules.Ultimate));
+        ApplyResourceSettings();
     }
 
     // At most one queued UI operation. Read the latest state when the dispatcher is ready.
@@ -195,20 +194,12 @@ internal sealed partial class MainWindow : Window
     }
     internal void ReturnLive()
     { historyPage.AxisOverlay = false; history.ReturnLive(); summary.SetSnapshot(liveSnapshot); overlays.ReturnLive(); historyPage.UpdateState(); SyncAxisOverlay(); }
-    private ResourceWeights? ActiveResourceWeights() =>
-        settings.Current.Service.ResourceAttribution ? settings.Current.Service.ResourceWeights : null;
-
-    private HistoryAnalyzer CreateHistoryAnalyzer() =>
-        new(resources, resourceAttribution: resourceWeights != null, weights: resourceWeights);
-
     private void ApplyResourceSettings()
     {
-        var selected = ActiveResourceWeights();
-        if (resourceWeights == selected) return;
-        resourceWeights = selected;
-        capture.ApplyResourceAttribution();
-        Track(history.ReplaceAnalyzerAsync(CreateHistoryAnalyzer()));
-        historyPage.UpdateState();
+        var enabled = overlays.Requirements.Contains(HudStreams.Attribution);
+        capture.ApplyResourceAttribution(enabled && !overlays.Feed.Historical);
+        var update = history.SetResourceDemand(enabled ? settings.Current.Service.ResourceWeights : null);
+        if (!update.IsCompletedSuccessfully) { Track(update); historyPage.UpdateState(); }
     }
 
     internal void ApplySettings()
@@ -274,7 +265,7 @@ internal sealed partial class MainWindow : Window
                 foreach (var errorText in update.Errors) Notify(errorText);
                 if (update.Kind == "analysis" && history.ReadSummarySnapshot() is { } snapshot)
                 { historyPage.AxisOverlay = false; SyncAxisOverlay(); summary.SetSnapshot(snapshot, historical: true); overlays.ShowHistory(snapshot, history.Record?.Label ?? "已加载"); }
-                if (update.OpenDetails && history.ReadOnlySnapshot() is { } report)
+                if (update.OpenDetails && history.ReadOnlySnapshot(update.ResourceDetails) is { } report)
                 {
                     ShowAnalysis(report, history.Record);
                 }

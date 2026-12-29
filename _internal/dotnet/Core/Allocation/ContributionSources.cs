@@ -25,6 +25,10 @@ internal sealed class ContributionSources
     private readonly Dictionary<string, double>? resources;
     private readonly Dictionary<(int Hit, string Owner), double>? perHit;
 
+    // Fork only the actor totals. Self-credits change the breakdown even when no damage changes owners.
+    internal ContributionSources WithResources(bool summary) => new([], true, summary, direct);
+    internal IEnumerable<int> ResourceHits => perHit?.Keys.Select(key => key.Hit).Distinct() ?? [];
+
     internal ContributionSources(IReadOnlyList<ReportHitInput> hits, bool experimental, bool summary = false,
         IReadOnlyDictionary<string, double>? cachedDirect = null)
     {

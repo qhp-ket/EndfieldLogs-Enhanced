@@ -35,7 +35,7 @@ internal sealed class HistoryReportCache(string directory)
         Runtime = typeof(HistoryAnalyzer).Module.ModuleVersionId,
         Core = typeof(ResourceFiles).Module.ModuleVersionId,
         Resources = resources.GetValue(profile.Files, ResourceStamp),
-        Zone = profile.Zone.ToSerializedString(), profile.Weights,
+        Zone = profile.Zone.ToSerializedString(), profile.Weights, profile.RetainResourceEvidence,
         row.Key, row.IsTrace, row.ReferenceDate, row.SourceStartLine, row.SourceEndLine,
         row.SourceByteStart, row.SourceByteEnd, row.SourceSignature, row.SourcePrefixSha256,
         row.StructuredSource, row.SessionSource

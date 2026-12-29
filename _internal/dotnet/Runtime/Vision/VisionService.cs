@@ -338,7 +338,8 @@ public sealed class VisionService(Func<IVisionCaptureBackend> factory, string ex
         {
             var item = row.Fields.ToDictionary();
             item["progress"] = TraceData.Float(row.Get("progress")) is { } progress ? new EvidenceReal(PythonDecimalRounding.Round(progress, 3)) : EvidenceNull.Value;
-            item["estimated_remaining_ms"] = TraceData.Float(row.Get("estimated_remaining_ms")) is { } estimate ? new EvidenceReal(Math.Round(estimate / 100) * 100) : EvidenceNull.Value;
+            // Compare at the displayed hundredth of a second, while keeping the original estimate in the snapshot.
+            item["estimated_remaining_ms"] = TraceData.Float(row.Get("estimated_remaining_ms")) is { } estimate ? new EvidenceReal(Math.Round(estimate / 10) * 10) : EvidenceNull.Value;
             return new EvidenceObject(item);
         }).ToArray());
         var current = new EvidenceObject(content); if (published is not null && EvidenceJson.PythonEquals(current, published)) return false;
