@@ -135,7 +135,8 @@ def package(args):
         previous = args.previous.resolve()
 
     options = ['-c', 'Release', '-r', 'win-x64', '--no-restore']
-    desktop = ['Desktop', *options, '-p:DebugType=None', '-p:DebugSymbols=false', '-p:PortableAppHost=true']
+    # WPF can create temporary *_wpftmp.csproj files alongside the real project.
+    desktop = ['Desktop/EndfieldLogs.Desktop.csproj', *options, '-p:DebugType=None', '-p:DebugSymbols=false', '-p:PortableAppHost=true']
     target.parent.mkdir(parents=True, exist_ok=True)
     with tempfile.TemporaryDirectory(dir=target.parent) as temp:
         app = Path(temp) / 'app'

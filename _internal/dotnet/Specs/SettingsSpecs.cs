@@ -39,6 +39,20 @@ internal static class SettingsSpecs
                 && formatCodec.Decode(Object("""{"overlay_defaults_version":2,"overlays":[]}""")).Overlays.Count == 0
                 && !formatCodec.Decode(Object("""{"service":{"resource_attribution":"false"}}""")).TimelineResourceAttribution,
                 "Legacy attribution migrates once and intentional removals survive reopening");
+            foreach (var enabled in new[] { false, true })
+            {
+                var legacy = formatCodec.Decode(Object($$"""
+                    {"service":{"resource_attribution":{{(enabled ? "true" : "false")}} },
+                     "overlays":[{"id":"saved","source_value":"damage","name":"主屏统计","opacity":0.73,"locked":true,"bar_mode":"dps"}]}
+                    """));
+                var reopened = formatCodec.Decode(formatCodec.Encode(legacy));
+                var windows = reopened.Overlays.Where(row => row.SourceValue == "damage").ToArray();
+                check(windows is [{ ResourceAttribution: false }, { ResourceAttribution: true }] &&
+                    windows[enabled ? 1 : 0] is { Id: "saved", Name: "主屏统计", Opacity: .73, Locked: true, BarMode: "dps" } &&
+                    windows[enabled ? 0 : 1].Name == (enabled ? "伤害统计" : "伤害统计-实验性算法") &&
+                    reopened.TimelineResourceAttribution == enabled,
+                    "Migration preserves the named damage instance and only names its new counterpart");
+            }
             check(defaults.Service.ResourceWeights is { IncludeReactionTrigger: true, IncludeSkillConverter: true, IncludeMifuKaitian: true, AttackerPercent: 50 },
                 "All resource details default on for existing profiles");
             foreach (var (raw,expected) in new[]{("-1",0),("101",100),("null",50),("false",50)})

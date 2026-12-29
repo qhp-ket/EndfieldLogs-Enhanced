@@ -43,16 +43,14 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
             {
                 var type = SettingsData.Get(raw, "source_type", "builtin");
                 var sourceType = type is EvidenceText t ? t.Value : "";
-                var sourceValue = SettingsData.Or(raw.Get("source_value"), "damage").Trim().ToLowerInvariant();
+                var sourceValue = SettingsData.Or(raw.Get("source_value"), sourceType == "builtin" ? "damage" : "").Trim();
+                if (sourceType == "builtin") sourceValue = sourceValue.ToLowerInvariant();
                 if (sourceType == "builtin" && !NativeSkins.IsBuiltin(sourceValue) || sourceType is not ("builtin" or "file")) { removed++; continue; }
                 try
                 {
-                    var entry = ReadOverlay(raw, sourceType);
-                    if (sourceType == "builtin") entry = entry with { SourceValue = sourceValue };
+                    var entry = ReadOverlay(raw, sourceType, sourceValue);
                     if (sourceType == "builtin" && sourceValue == "combo_skill" && entry.Name is "连携 CD（图像识别）" or "连携cd监控")
                         entry = entry with { Name = "连携 CD" };
-                    if (sourceType == "builtin" && sourceValue == "damage" && !hasDefaults)
-                        entry = entry with { Name = "伤害统计" };
                     var skin = NativeSkins.For(entry, context);
                     var retired = skin.UidOnly ? "shape" : sourceType == "builtin" && sourceValue == "combo_skill" ? "art_style" : null;
                     if (retired != null && entry.TemplateSettings.Fields.ContainsKey(retired))
@@ -173,10 +171,8 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
         ("font_scale", entry.FontScale), ("template_settings", entry.TemplateSettings), ("bar_mode", entry.BarMode), ("visible_columns", entry.VisibleColumns), ("overlay_theme", entry.Theme),
         ("geometry", entry.Geometry is { } geometry ? SettingsData.Make(("x", geometry.X), ("y", geometry.Y), ("width", geometry.Width), ("height", geometry.Height)) : null));
 
-    private static OverlaySettings ReadOverlay(EvidenceObject row, string sourceType)
+    private static OverlaySettings ReadOverlay(EvidenceObject row, string sourceType, string value)
     {
-        var value = SettingsData.Or(row.Get("source_value"), "").Trim();
-        if (sourceType == "builtin" && value.Length == 0) value = "damage";
         var name = SettingsData.Or(row.Get("name"), "").Trim();
         if (name.Length == 0) name = value switch { "damage" => "伤害统计", "combo_skill" => "连携 CD", "ultimate" => "终结技充能", "special_resource" => "特殊资源", "buff_duration" => "BUFF 倒计时", "uid_mask" => "UID遮挡", _ => "悬浮窗" };
         return new()

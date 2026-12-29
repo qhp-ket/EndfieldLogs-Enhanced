@@ -197,7 +197,7 @@ def build(out, code, template, key):
             insert(code / 'Directory.Build.props', f'<Version>{old}</Version>', f'<Version>{new}</Version>')
         common = ['-c', 'Release', '-r', 'win-x64', '-p:NuGetAudit=false']
         publish = out / ('publish-' + v)
-        run('dotnet', 'publish', 'Desktop', *common, '--self-contained', 'false', '-p:PortableAppHost=true',
+        run('dotnet', 'publish', 'Desktop/EndfieldLogs.Desktop.csproj', *common, '--self-contained', 'false', '-p:PortableAppHost=true',
             '-p:DebugSymbols=false', '-p:DebugType=None', '-o', publish, cwd=code)
         run('dotnet', 'publish', 'Updater', *common, '-o', out / ('aot-' + v), cwd=code)
         for f in publish.rglob('*'):
