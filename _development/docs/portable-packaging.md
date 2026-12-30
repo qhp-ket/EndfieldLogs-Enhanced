@@ -102,10 +102,11 @@ python -B _development/tools/release.py verify $fullZip
 - `package` 从项目读取版本，拒绝未提交改动或覆盖同名产物。构建正式版时，在本地 `_releases/` 顶层按版本号选择低于目标版本、具有签名元数据的最新完整包，验证签名与 ZIP 后生成单跳差量。无可用前版时仅生成完整包。不会自动访问 GitHub 查找旧包，历史原包和对应签名元数据需要保留。指定 `--previous 路径` 可明确选择前版，`--full-only` 可仅生成完整包。首个签名版需要旧用户手动安装一次。
 - 低层接口 `build_dotnet_portable.py --signing-key 密钥文件路径` 接收受保护的 .dpapi 文件路径。内部通过 `UpdateSigner sign manifest|package <json> <key.dpapi>` 完成签名并验签。工具只提供公钥输出和加密备份。已签名完整包可以用 `portable_update.py` 单独生成差量，正式差量需要同时提供 `--previous` 和 `--signing-key`。
 - 客户端与 Python 工具共用 `Runtime/Updates/Shared/Contracts/ReleaseFormat.json`。该文件编入应用、更新器和签名器，签名器只编入格式与验签公共代码。仅发布工具编译签名生成与 DPAPI 代码。界面只负责显示与接收操作，UpdateCoordinator 协调下载、取消、等待空闲和重试。
-- 每个 ZIP 一起上传对应的 `.zip.sha256` 与 `.zip.update.json`。上传到同一正式 Release，标签为 `v<版本>`。核对 ZIP 文件名、GitHub 返回的 digest、大小和本地 `.report.json`。发布报告留在本地，包含文件级差异。签名器在签名后用已固定的公钥验证。
+- GitHub Release（标签 `v<版本>`）只上传完整 ZIP 和同名的 `.zip.update.json`，共 2 个附件。有差量包时，再上传差量 ZIP 和对应的 `.zip.update.json`，共 4 个附件。保留打包器生成的原始文件名。
+- `.zip.sha256` 校验文件和记录文件级差异的 `.report.json` 仅在本地保留，不上传。发布前用已固定的公钥验签，上传后逐一核对附件名称、大小及 GitHub 返回的 `digest`，确保与本地文件的 SHA-256 一致。
 - 完整包清单保留原有结构，增加首字段 `release_signature`。签名覆盖加上产品、格式和用途前缀的原 JSON 字节，不能改换行或重新格式化。包外元数据另签，绑定平台、布局、版本、起始版本、ZIP 名称、大小、哈希和清单摘要。完整包的 `from` 与 `base_manifest` 均为空。签名放在 ZIP 外避免循环哈希。
 - 差量 ZIP 文件名包含 `<旧版>-to-<新版>`，以 `-csharp-windows-x64-update.zip` 结尾。只含 `UPDATE.json`、完整目标清单和新增或变化的文件。删除表须与新旧签名清单的集合差相等。用 `python -B _development/tools/portable_update.py $newOfficialZip --previous $previousOfficialZip` 可单独对比，并在临时目录应用、校验差量。未签名差量仅供验证。
 - 客户端仅选从当前版本直达目标版本、比完整包小超过 10% 的差量。更新从实际 EXE 定位，不接受配置目录作为替换目标。下载、签名验证、解压和交接在后台执行。没有可信签名时保留浏览器入口。已修改的发行文件和新增重名文件阻止覆盖。
 - 选择「下次启动时安装」会在 `.endfield-update/pending` 原子写入已准备好的事务编号。退出时回收未预约的下载和暂存文件。下次正常启动先处理未完成的 `active`，再检查待安装事务、已安装版本与签名，独立更新器校验文件后交接。放弃更新会撤销预约并清理暂存。损坏的暂存内容不会覆盖原安装。
-- 事务目录 `.endfield-update/<编号>` 内有更新器副本、新旧签名清单、包元数据、暂存文件和备份。替换前先落盘 `active`，以同卷移动记录进度。新版初始化握手成功后移除标记提交。中断恢复根据签名清单与备份逐项撤销，可重复执行。恢复步骤见[用户说明](../portable/README.csharp.zh-CN.md)。
+- 事务目录 `.endfield-update/<编号>` 内有更新器副本、新旧签名清单、包元数据、暂存文件和备份。替换前先落盘 `active`，以同卷移动记录进度。新版初始化握手成功后移除标记提交。中断恢复根据签名清单与备份逐项撤销，可重复执行。用户手动升级时的完整包迁移步骤见[更新与迁移](../portable/README.csharp.zh-CN.md#更新与迁移)。
 - 在 Windows 用 `python -B _development/tools/test_portable_upgrade.py $freshTestDirectory --template $previousOfficialZip` 进行离线端到端测试。使用同一运行库版本的 C# 便携包作为模板。测试只在新目录的源码副本中配置临时公钥、提高测试版本、注入中断和禁用交互。生成物不可发布。结果记录在 `test.json`，用时含测试启动及关闭等待，磁盘数据为事务目录文件大小采样。
