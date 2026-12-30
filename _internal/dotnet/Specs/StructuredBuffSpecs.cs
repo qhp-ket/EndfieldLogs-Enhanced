@@ -76,7 +76,7 @@ internal static class StructuredBuffSpecs
             && BuffLegacyExporter.Lines(nonfinite, -60).Single() == "[23:00:01.000] BB[71]: rate=nan\n",
             "Nonfinite observations retain keys and old export representation without becoming usable values");
         List<TraceEvent> events = []; List<string> fallback = [];
-        TraceBridge bridge = new(fallback.Add, eventSink: events.Add);
+        TraceBridge bridge = new(fallback.Add, eventSink: events.Add, traceVersion: 2);
         List<BuffChange> changes = [];
         bridge.BuffChanged = changes.Add;
         bridge.Handle(E("""{"type":"BattleOpAddBuff","timestamp_ms":1000,"client_tick_tms":600,"buff_inst_id":71,"str_id":"buff_test","src_inst_id":11,"target_inst_id":21,"seq_id":7,"assigned_items":{"blackboard":{"rate":{"float_value":1.23456789}}}}"""));

@@ -32,7 +32,7 @@ public sealed class CaptureArtifacts(TraceRecording trace, string gameExecutable
     private int eventVolume;
     private long eventCount;
     private string? recordingId;
-    private readonly RecordingContext context = new();
+    private readonly RecordingContext context = new(trace);
     private TraceRecording? disk;
     public bool Recording => disk is not null;
     public string? TraceFilePath => disk?.FilePath;

@@ -47,7 +47,7 @@ internal static class RecordingStateSpecs
             var events = TraceVolumes.ReadEvents(firstChain).ToArray();
             check(!artifacts.Recording && !artifacts.IsWriting(first.TracePath) && !artifacts.IsWriting(first.SessionPath)
                 && artifacts.SetRecording(false) is null, "Stop closes both files and is idempotent");
-            check(events.Count(row => row.Type == "damage") == 1 && events.Any(row => row.Type == "buff_start"),
+            check(events.Count(row => row.Type == "damage") == 1 && events.Any(row => row.Type == "buff_apply"),
                 "Stopping flushes pending BUFF evidence and excludes hits observed before recording");
             var saved = File.ReadAllBytes(first.TracePath); var rawSaved = File.ReadAllBytes(first.SessionPath);
             Emit(Hit(), 3000);

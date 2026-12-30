@@ -9,7 +9,11 @@ public sealed record TraceBattleSegment(int BattleIndex, int StartLineIndex, str
     string LastHitHint, int FirstHitLineIndex);
 
 public sealed record TraceBattleBounds(int BattleIndex, int StartLineIndex, int EndLineIndex, int ContentLineCount,
-    string FirstHitHint, string LastHitHint, int FirstHitLineIndex);
+    string FirstHitHint, string LastHitHint, int FirstHitLineIndex)
+{
+    // Retain the original boundaries and numbering even when the history list omits this range.
+    public bool EnemyDamageOnly { get; init; }
+}
 
 /// <summary>Lightweight trace boundaries; no resource loading, canonical parser or damage computation.</summary>
 public static partial class TraceBattleSplitter
@@ -17,7 +21,18 @@ public static partial class TraceBattleSplitter
     private sealed record Row(int Line, long Time, string Hint, bool Hit, bool Dungeon, bool OfficialStart,
         bool PacketStart, bool OfficialEnd, bool PacketEnd, bool Boundary, BigInteger? Elapsed,
         string? Game, string? Challenge, string? TimerSource, string? StartTick)
-    { public bool End => OfficialEnd || PacketEnd; }
+    {
+        public bool End => OfficialEnd || PacketEnd;
+        public bool EnemyAttack { get; init; }
+    }
+
+    private static bool EnemyAttack(string line)
+    {
+        if (!line.Contains("atk=eny_", StringComparison.Ordinal) && !line.Contains("src=eny_", StringComparison.Ordinal)
+            && !line.Contains("=\"eny_", StringComparison.Ordinal)) return false;
+        var fields = TraceFields.Extract(line);
+        return ActorIdentity.IsEnemyAttack(fields.GetValueOrDefault("src"), fields.GetValueOrDefault("atk"));
+    }
     [GeneratedRegex(@"^\[(\d{2}):(\d{2}):(\d{2})\.(\d{3})\]")]
     private static partial Regex Timestamp();
     [GeneratedRegex(@"\bGAME_TIMER_END\b.*?\belapsedMs=(\d+).*?\bsane=(\d+)")]
@@ -114,11 +129,13 @@ public static partial class TraceBattleSplitter
             var parts = stamp.Groups.Cast<Group>().Skip(1).Select(group => TraceFields.OptionalInteger(group.Value)!.Value).ToArray();
             var hint = $"{parts[0]:00}-{parts[1]:00}-{parts[2]:00}-{parts[3]:000}";
             var fields = line.Contains("TIMER", StringComparison.Ordinal) || line.Contains("GAME_INST_", StringComparison.Ordinal) ? TraceFields.Extract(line) : [];
-            Row row = new(index, absolute, hint, line.Contains(" HP_V2 ", StringComparison.Ordinal), line.Contains("DUNGEON_CONTEXT", StringComparison.Ordinal),
+            var hit = line.Contains(" HP_V2 ", StringComparison.Ordinal);
+            Row row = new(index, absolute, hint, hit, line.Contains("DUNGEON_CONTEXT", StringComparison.Ordinal),
                 line.Contains("OFFICIAL_TIMER_START", StringComparison.Ordinal), line.Contains("GAME_TIMER_START", StringComparison.Ordinal),
                 line.Contains("OFFICIAL_TIMER_END", StringComparison.Ordinal), line.Contains("GAME_TIMER_END", StringComparison.Ordinal),
                 new[] { "GAME_TIMER_RESET ", "GAME_INST_RESTART ", "GAME_INST_LEAVE " }.Any(token => line.Contains(token, StringComparison.Ordinal)),
-                Elapsed(line), fields.GetValueOrDefault("gameId"), fields.GetValueOrDefault("challengeStartTs"), fields.GetValueOrDefault("source"), fields.GetValueOrDefault("startMs"));
+                Elapsed(line), fields.GetValueOrDefault("gameId"), fields.GetValueOrDefault("challengeStartTs"), fields.GetValueOrDefault("source"), fields.GetValueOrDefault("startMs"))
+                { EnemyAttack = hit && EnemyAttack(line) };
             rows.Add(row); if (row.Hit) hits.Add(row);
         }
         return FindBounds(rows, hits, lines.Count, index => Loadout(lines[index]),
@@ -138,7 +155,8 @@ public static partial class TraceBattleSplitter
             while (first <= last && blank(first)) first++;
             while (last >= first && blank(last)) last--;
             if (first <= last) segments.Add(new(battleIndex ?? segments.Count + 1, start, end + 1, last - first + 1,
-                selected[0].Hint, selected[^1].Hint, selected[0].Line));
+                selected[0].Hint, selected[^1].Hint, selected[0].Line)
+                { EnemyDamageOnly = selected.All(row => row.EnemyAttack) });
         }
         var starts = Starts(rows);
         for (var index = 0; index < starts.Count; index++)

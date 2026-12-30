@@ -50,6 +50,13 @@ internal sealed class LiveBuffInstances
         if (id == uint.MaxValue) return RefreshAttachment(change);
         var known = current.TryGetValue(id, out var prior);
         if (known && change.Timestamp < prior.Updated) return null;
+        if (change.RemainingLayers is int remaining)
+        {
+            if (!known || prior.Start.TargetId != change.TargetId || prior.Start.Template != change.Template) return null;
+            var updated = prior.Start with { Applications = remaining };
+            current[id] = new(updated, change.Timestamp, prior.Enabled);
+            return prior.Enabled ? updated : null;
+        }
         if (change.Ended)
         {
             if (!current.Remove(id)) return null;

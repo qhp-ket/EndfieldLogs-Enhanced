@@ -93,6 +93,7 @@ var groups = new Dictionary<string, Action>(StringComparer.Ordinal)
     ["trace-event-history"] = () => TraceEventHistorySpecs.Run(Check),
     ["trace-jsonl"] = () => TraceJsonlSpecs.Run(Check),
     ["trace-v2"] = () => TraceV2Specs.Run(Check),
+    ["trace-v3"] = () => TraceV3Specs.Run(Check),
     ["structured-historical"] = () => StructuredHistoricalSpecs.Run(Check),
     ["structured-damage"] = () => StructuredDamageSpecs.Run(Check),
     ["structured-entity"] = () => StructuredEntitySpecs.Run(Check),

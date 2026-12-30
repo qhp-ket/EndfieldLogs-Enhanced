@@ -77,7 +77,7 @@ public sealed partial class TraceBridge
             if (damageOutput is not null)
             {
                 FlushStarts();
-                damageOutput(StructuredDamage(e, detail, index, Obj(index < presence.Length ? presence[index] : null),
+                damageOutput(StructuredDamage(e, damage, detail, index, Obj(index < presence.Length ? presence[index] : null),
                     ts, attacker, attackerId, Name(targetId, target: true), targetId, skill, origNum, inst));
                 continue;
             }

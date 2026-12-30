@@ -11,6 +11,22 @@ using EndfieldLogs.Core.Allocation;
 
 internal static class TraceBridgeCases
 {
+    // The frozen corpus counts v2 rows individually. Check the current bridge
+    // against the same corpus after expanding its own on-disk representation.
+    private static void CheckCurrentTrace(IReadOnlyList<TraceEvent> rows, IReadOnlyList<string> expected, string name)
+    {
+        using MemoryStream stream = new();
+        TraceHeader header = new("differential", 1, null, "csharp", "test", "UTC+8", 480, new Dictionary<string, string>());
+        using (TraceJsonlWriter writer = new(stream, header, leaveOpen: true))
+            foreach (var row in rows) writer.Write(row);
+        using TraceJsonlReader reader = new();
+        var result = reader.Feed(stream.GetBuffer().AsSpan(0, (int)stream.Length)).OfType<TraceEvent>().ToArray();
+        if (reader.PendingBytes != 0 || !rows.Select(TraceJsonl.Serialize).SequenceEqual(result.Select(TraceJsonl.Serialize)))
+            throw new InvalidDataException("Current trace changes observations on disk: " + name);
+        if (!result.SelectMany(item => TraceLegacyExporter.Lines(item, 480)).SequenceEqual(expected))
+            throw new InvalidDataException("Current trace changes the v2 compatibility export: " + name);
+    }
+
     public static int StructuredDamage(string inputPath, string outputPath, bool includeEntities = false)
     {
         static (HitObservationState Hits, PacketObservationState Packets, HitBuffLifecycleObservations Lifecycle,
@@ -51,14 +67,27 @@ internal static class TraceBridgeCases
                     events.Add(TraceJsonl.ToObject(restored)); typedEvents.Add(restored);
                     exported.AddRange(TraceJsonlCases.ConnectedLines(restored, 480));
                 }
-                TraceBridge bridge = new(fallback.Add, new SkillResourceCatalog(new ResourceFiles(root)),
-                    TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"), () => 0,
-                    damageSink: includeEntities ? null : Receive, eventSink: includeEntities ? Receive : null);
-                foreach (var step in config["steps"]!.AsArray())
+                var catalog = new SkillResourceCatalog(new ResourceFiles(root));
+                var zone = TimeZoneInfo.FindSystemTimeZoneById("China Standard Time");
+                TraceBridge bridge = new(fallback.Add, catalog, zone, () => 0,
+                    damageSink: includeEntities ? null : Receive, eventSink: includeEntities ? Receive : null,
+                    traceVersion: 2); // This differential corpus compares individual v2 rows with the Python bridge.
+                void Replay(TraceBridge target)
                 {
-                    if (step!["begin"] is { } begin) bridge.BeginCaptureSession(begin.GetValue<long>());
-                    else if (step["end"] is not null) bridge.EndCaptureSession();
-                    else bridge.Handle((EvidenceObject)EvidenceJson.Parse(step["event_json"]!.GetValue<string>()));
+                    foreach (var step in config["steps"]!.AsArray())
+                    {
+                        if (step!["begin"] is { } begin) target.BeginCaptureSession(begin.GetValue<long>());
+                        else if (step["end"] is not null) target.EndCaptureSession();
+                        else target.Handle((EvidenceObject)EvidenceJson.Parse(step["event_json"]!.GetValue<string>()));
+                    }
+                }
+                Replay(bridge);
+                if (includeEntities)
+                {
+                    List<TraceEvent> current = [];
+                    Replay(new(_ => throw new InvalidDataException("Native trace wrote legacy text"), catalog, zone,
+                        () => 0, eventSink: current.Add));
+                    CheckCurrentTrace(current, exported, test["name"]!.GetValue<string>());
                 }
                 bool EntityLine(string line) => includeEntities && (line.Contains(" ENTITY_STATS ", StringComparison.Ordinal) || line.Contains(" ENTITY_ATTR_UPDATE ", StringComparison.Ordinal)
                     || line.Contains(" ENTITY_VALUE ", StringComparison.Ordinal) || line.Contains(" ENTITY_DIE ", StringComparison.Ordinal) || line.Contains(" ABILITY_ENTITY_SPAWN ", StringComparison.Ordinal));
@@ -305,15 +334,28 @@ internal static class TraceBridgeCases
                     File.WriteAllText(Path.Combine(tables, "NumIdStrTable.json"), table.ToJsonString());
                 }
                 List<string> lines = []; JsonArray actual = [];
-                TraceBridge bridge = new(lines.Add, new SkillResourceCatalog(new ResourceFiles(root)),
-                    TimeZoneInfo.FindSystemTimeZoneById("China Standard Time"), () => 0);
+                var catalog = new SkillResourceCatalog(new ResourceFiles(root));
+                var zone = TimeZoneInfo.FindSystemTimeZoneById("China Standard Time");
+                TraceBridge bridge = new(lines.Add, catalog, zone, () => 0);
+                List<string> v2 = [];
+                List<TraceEvent> current = [];
+                static void Unexpected(string _) => throw new InvalidDataException("Native trace wrote legacy text");
+                TraceBridge previous = new(Unexpected, catalog, zone, () => 0,
+                    eventSink: item => v2.AddRange(TraceLegacyExporter.Lines((TraceEvent)TraceJsonl.Parse(
+                        TraceJsonl.Serialize(item), header: false), 480)), traceVersion: 2);
+                TraceBridge native = new(Unexpected, catalog, zone, () => 0, eventSink: current.Add);
                 foreach (var step in config["steps"]!.AsArray())
                 {
-                    if (step!["begin"] is { } begin) bridge.BeginCaptureSession(begin.GetValue<long>());
-                    else if (step["end"] is not null) bridge.EndCaptureSession();
-                    else bridge.Handle((EvidenceObject)EvidenceJson.Parse(step["event_json"]!.GetValue<string>()));
+                    var data = step!["event_json"] is { } raw ? (EvidenceObject)EvidenceJson.Parse(raw.GetValue<string>()) : null;
+                    foreach (var target in new[] { bridge, previous, native })
+                    {
+                        if (step["begin"] is { } begin) target.BeginCaptureSession(begin.GetValue<long>());
+                        else if (step["end"] is not null) target.EndCaptureSession();
+                        else target.Handle(data!);
+                    }
                     actual.Add(new JsonArray(lines.Select(line => JsonValue.Create(line)).ToArray()));
                 }
+                CheckCurrentTrace(current, v2, test["name"]!.GetValue<string>());
                 outcomes.Add(new JsonObject { ["name"] = test["name"]!.GetValue<string>(), ["actual"] = actual,
                     ["passed"] = JsonNode.DeepEquals(actual, test["expected"]) });
             }

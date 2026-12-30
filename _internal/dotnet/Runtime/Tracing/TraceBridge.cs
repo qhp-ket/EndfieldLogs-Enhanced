@@ -9,14 +9,20 @@ using static EndfieldLogs.Runtime.Tracing.TraceData;
 
 namespace EndfieldLogs.Runtime.Tracing;
 
+internal readonly record struct CaptureTransition(string Reason, bool SameEndpoints, int Buffered, int PreviouslySubmitted);
+
 /// <summary>Single-owner canonical trace state. Each completed line has one ordered disk/live destination.</summary>
 public sealed partial class TraceBridge(Action<string> lineSink, SkillResourceCatalog? identities = null,
-    TimeZoneInfo? timeZone = null, Func<long>? clock = null, Action<TraceEvent>? damageSink = null, Action<TraceEvent>? eventSink = null)
+    TimeZoneInfo? timeZone = null, Func<long>? clock = null, Action<TraceEvent>? damageSink = null,
+    Action<TraceEvent>? eventSink = null, int traceVersion = TraceJsonl.CurrentVersion)
 {
+    private readonly bool structuredV3 = eventSink is not null && traceVersion >= 3;
+    private readonly AttachmentInstances attachments = new();
     private readonly Action<TraceEvent>? eventOutput = damageSink is not null && eventSink is not null
         ? throw new ArgumentException("Choose one structured event destination") : eventSink;
     private readonly Action<TraceEvent>? damageOutput = damageSink ?? eventSink;
     private readonly Dictionary<BigInteger, string> names = [], aliases = [], skills = [], skillSources = [], buffIds = [];
+    private readonly Dictionary<BigInteger, (EvidenceText? Source, EvidenceObject Details)> skillBindings = [];
     private readonly HashSet<string> emittedSkills = new(StringComparer.Ordinal);
     private readonly Dictionary<BigInteger, (BigInteger? Owner, BigInteger? Source)> buffActors = [];
     private readonly Dictionary<BigInteger, Dictionary<string, double>> buffValues = [];
@@ -34,11 +40,15 @@ public sealed partial class TraceBridge(Action<string> lineSink, SkillResourceCa
     private string officialGameId = "";
     private EvidenceObject? dungeonContext;
 
-    public void Handle(BattleLogEvent value) => Handle((EvidenceObject)Value(value.ToPayload()));
+    public void Handle(BattleLogEvent value) => HandleOwned((EvidenceObject)Value(value.ToPayload()));
     public void Handle(EvidenceObject source)
     {
         // Pending batches own their event data; callers can reuse/mutate decoded payload containers.
-        var e = (EvidenceObject)EvidenceJson.Clone(source);
+        HandleOwned((EvidenceObject)EvidenceJson.Clone(source));
+    }
+
+    private void HandleOwned(EvidenceObject e)
+    {
         var type = Text(e.Get("type"));
         var time = Int(e.Get("timestamp_ms"));
         if (ClockTypes.Contains(type)) { WriteClock(e, type, time is null ? null : checked((long)time)); return; }
@@ -66,7 +76,11 @@ public sealed partial class TraceBridge(Action<string> lineSink, SkillResourceCa
             case "LOADOUT": Loadout(e, ts); break;
             case "BattleOpSkillAttach": Attach(e, ts); break;
             case "BattleOpSkillDetach":
-                if (Id(e.Get("skill_inst_id")) is { } detached) { skills.Remove(detached); skillSources.Remove(detached); } break;
+                if (Id(e.Get("skill_inst_id")) is { } detached)
+                {
+                    skills.Remove(detached); skillSources.Remove(detached); skillBindings.Remove(detached);
+                }
+                break;
             case "BattleOpSkillStartCast": Cast(e, ts, true); break;
             case "BattleOpSkillEndCast": Cast(e, ts, false); break;
             case "BattleOpUpdateAtbInfo": Atb(e, ts); break;
@@ -79,7 +93,10 @@ public sealed partial class TraceBridge(Action<string> lineSink, SkillResourceCa
             case "SC_SYNC_WEEK_RAID_SETTLEMENT": Settlement(e, ts); break;
             case "BattleOpAddBuff":
                 if (addTs is not null && addTs != ts) FlushAdds(); addTs = ts; pendingAdd.Add(e); break;
-            case "BattleOpFinishBuff": if (Id(e.Get("buff_inst_id")) is { } uid) Finish(ts, uid, e); break;
+            case "BattleOpFinishBuff":
+                if (Id(e.Get("buff_inst_id")) is { } uid) Finish(ts, uid, e);
+                else if (structuredV3) IncompleteBuff(ts, e, null, null, "missing_finish_instance");
+                break;
             case "BattleOpTriggerAction":
                 if (create) { if (createTs is not null && createTs != ts) FlushCreates(); createTs = ts; pendingCreate.Add(e); }
                 else Trigger(e, action, ts);
@@ -99,12 +116,14 @@ public sealed partial class TraceBridge(Action<string> lineSink, SkillResourceCa
         }
     }
 
-    public void BeginCaptureSession(long? timestampMs = null)
+    public void BeginCaptureSession(long? timestampMs = null) => BeginCaptureSession(timestampMs, null);
+
+    internal void BeginCaptureSession(long? timestampMs, CaptureTransition? transition)
     {
         lastTs = timestampMs ?? Now();
-        TimerReset(lastTs.Value, "CAPTURE_SESSION_START");
-        names.Clear(); aliases.Clear(); skills.Clear(); skillSources.Clear(); emittedSkills.Clear();
-        buffIds.Clear(); buffActors.Clear(); buffValues.Clear(); buffKeys.Clear(); keywordSerials.Clear();
+        TimerReset(lastTs.Value, "CAPTURE_SESSION_START", transition: transition);
+        names.Clear(); aliases.Clear(); skills.Clear(); skillSources.Clear(); skillBindings.Clear(); emittedSkills.Clear();
+        attachments.Clear(); buffIds.Clear(); buffActors.Clear(); buffValues.Clear(); buffKeys.Clear(); keywordSerials.Clear();
         dynamicBb.Clear(); calcBb.Clear(); hitSeq = buffSeq = 0;
         pendingAdd.Clear(); pendingCreate.Clear(); pendingStarts.Clear(); addTs = createTs = startTs = null;
         dungeonContext = null; hasSceneSquad = false;
@@ -142,7 +161,7 @@ public sealed partial class TraceBridge(Action<string> lineSink, SkillResourceCa
         var number = Int(intId);
         return number is not null && number >= 0 ? identities?.Skills.GetValueOrDefault(I(number)) : null;
     }
-    private string ResolveBuff(EvidenceValue strId, EvidenceValue intId)
+    internal string ResolveBuff(EvidenceValue strId, EvidenceValue intId)
     {
         if (strId is EvidenceText { Value.Length: > 0 } key) return key.Value;
         var number = Int(intId);

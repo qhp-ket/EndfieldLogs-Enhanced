@@ -7,9 +7,9 @@ namespace EndfieldLogs.Runtime.Tracing;
 
 internal readonly record struct BuffChange(long Timestamp, BigInteger Instance, string Template, string Target,
     string Source, IReadOnlyDictionary<string, double>? Values, BigInteger? TargetId = null, bool? Enabled = null,
-    long? ClientTick = null, int Applications = 0)
+    long? ClientTick = null, int Applications = 0, int? RemainingLayers = null)
 {
-    internal bool Ended => Values is null && Enabled is null;
+    internal bool Ended => Values is null && Enabled is null && RemainingLayers is null;
     internal static BuffChange Toggle(long time, BigInteger id, bool enabled, long? tick = null) =>
         new(time, id, "", "", "", null, Enabled: enabled, ClientTick: tick);
 }
@@ -24,9 +24,24 @@ public sealed partial class TraceBridge
             var ts = addTs ?? lastTs ?? Now();
             foreach (var e in pendingAdd)
             {
-                if (Id(e.Get("buff_inst_id")) is not { } uid) continue;
+                if (Id(e.Get("buff_inst_id")) is not { } uid)
+                {
+                    if (structuredV3) IncompleteBuff(ts, e, null, null, "missing_buff_instance");
+                    continue;
+                }
                 var target = Int(e.Get("target_inst_id")); var src = Int(e.Get("src_inst_id"));
-                StartBuff(ts, ResolveBuff(e.Get("str_id"), e.Get("int_id")), uid, Name(target), Name(src), e.Get("assigned_items"), target, src, e);
+                var literal = e.Get("str_id"); var number = e.Get("int_id");
+                if (structuredV3 && e.Get("buff_template_id") is EvidenceObject id)
+                {
+                    if (literal is EvidenceNull) literal = id.Get("str_id");
+                    if (number is EvidenceNull) number = id.Get("int_id");
+                }
+                if (structuredV3 && uid == uint.MaxValue && Template(literal) == null && Id(number) == null)
+                {
+                    IncompleteBuff(ts, e, null, null, "missing_placeholder_template");
+                    continue;
+                }
+                StartBuff(ts, ResolveBuff(literal, number), uid, Name(target), Name(src), e.Get("assigned_items"), target, src, e);
             }
         }
         pendingAdd.Clear(); addTs = null;
@@ -65,7 +80,7 @@ public sealed partial class TraceBridge
         ? Obj(obj.Get("blackboard")).Fields.Keys.Where(key => key.Length > 0).ToHashSet(StringComparer.Ordinal)
         : Rows(assigned).Select(row => Text(row.Get("target_key"), Text(row.Get("input_value_key"), Text(row.Get("targetKey"), Text(row.Get("inputValueKey")))))).Where(key => key.Length > 0).ToHashSet(StringComparer.Ordinal);
     private void StartBuff(long ts, string buff, BigInteger uid, string owner, string src, EvidenceValue assigned,
-        BigInteger? targetId, BigInteger? srcId, EvidenceObject e, EvidenceObject? detail = null)
+        BigInteger? targetId, BigInteger? srcId, EvidenceObject e, EvidenceObject? detail = null, int? detailIndex = null)
     {
         if (targetId is not null || srcId is not null) buffActors[uid] = (targetId, srcId);
         var values = AssignedValues(assigned); var keys = AssignedKeys(assigned);
@@ -74,8 +89,9 @@ public sealed partial class TraceBridge
         if (uid == uint.MaxValue && (detail is null || Id(detail.Get("buff_num_id")) != null ||
             Template(detail.Get("buff_id")) != null))
             BuffChanged?.Invoke(new(ts, uid, buff, owner, src, values, targetId, ClientTick: GameTick(e.Get("client_tick_tms"))));
+        var reported = buff;
         var previous = buffIds.GetValueOrDefault(uid) ?? "";
-        if (previous.Length > 0 && previous != buff && !PreferBuff(previous, buff)) buff = previous;
+        if (previous.Length > 0 && previous != buff && (!structuredV3 || uid != uint.MaxValue) && !PreferBuff(previous, buff)) buff = previous;
         var unchanged = previous.Length > 0 && previous == buff;
         var previousValues = buffValues.GetValueOrDefault(uid) ?? new(StringComparer.Ordinal);
         var additional = values.Any(pair => !previousValues.TryGetValue(pair.Key, out var existing) || existing != pair.Value);
@@ -90,8 +106,18 @@ public sealed partial class TraceBridge
         {
             if (uid != uint.MaxValue)
                 BuffChanged?.Invoke(new(ts, uid, buff, owner, src, values, targetId, ClientTick: GameTick(e.Get("client_tick_tms"))));
-            if (startTs is not null && startTs != ts) FlushStarts(); startTs = ts;
-            if (!pendingStarts.TryGetValue(uid, out var pending) || PreferBuff(pending.Buff, buff)) pendingStarts[uid] = (buff, owner, src, assigned, e);
+            if (!structuredV3)
+            {
+                if (startTs is not null && startTs != ts) FlushStarts(); startTs = ts;
+                if (!pendingStarts.TryGetValue(uid, out var pending) || PreferBuff(pending.Buff, buff)) pendingStarts[uid] = (buff, owner, src, assigned, e);
+            }
+        }
+        if (structuredV3)
+        {
+            attachments.Apply(uid, targetId, buff);
+            EmitApplication(ts, e, detail, detailIndex, uid, buff, reported, owner, src, targetId, srcId, assigned,
+                previous.Length > 0, !unchanged || additional);
+            return;
         }
         var observation = Make(("schemaVersion", 1), ("buffUid", I(uid)), ("buffTemplate", buff),
             ("sourceActorId", srcId is null ? null : I(srcId)), ("targetActorId", targetId is null ? null : I(targetId)),
@@ -135,15 +161,36 @@ public sealed partial class TraceBridge
         }
         pendingStarts.Clear(); startTs = null;
     }
-    private void Finish(long ts, BigInteger uid, EvidenceObject? origin = null)
+    private void Finish(long ts, BigInteger uid, EvidenceObject? origin = null, int? detailIndex = null, EvidenceObject? detail = null)
     {
+        if (structuredV3 && attachments.Finish(uid, origin, detail) is { } active && origin != null)
+        {
+            var data = Make(("buff_inst_id", uid), ("template", active.Code), ("target_id", active.Target),
+                ("remaining_layers", active.Count), ("reduce_layer", AttachmentInstances.Reduction(origin))).Fields.ToDictionary();
+            if (detail != null)
+            {
+                AddTriggerDetail(data, origin, detail);
+                data["target_id"] = new EvidenceInteger(active.Target);
+            }
+            AppendStructured(ts, "buff_reduce", new(data), origin, detailIndex);
+            BuffChanged?.Invoke(new(ts, uid, active.Code, "", "", null, active.Target, ClientTick: GameTick(origin.Get("client_tick_tms")),
+                RemainingLayers: active.Count));
+            return;
+        }
         buffSeq++;
         if (eventOutput is not null)
         {
             var template = buffIds.GetValueOrDefault(uid);
             var fields = Make(("buff_seq", buffSeq), ("template", template == "unknown_buff" ? null : template), ("buff_inst_id", uid)).Fields.ToDictionary();
             if (template == "unknown_buff") fields["template_status"] = new EvidenceText("unresolved");
-            EmitStructured(ts, "buff_end", new(fields), origin ?? Make());
+            if (structuredV3 && origin != null)
+            {
+                foreach (var key in new[] { "reduce_layer", "force" })
+                    if (origin.Fields.TryGetValue(key, out var value)) fields[key] = value;
+                if (detail != null) AddTriggerDetail(fields, origin, detail);
+                AppendStructured(ts, "buff_end", new(fields), origin, detailIndex);
+            }
+            else EmitStructured(ts, "buff_end", new(fields), origin ?? Make());
         }
         else Line(ts, $"BUFF_END #{buffSeq} id=\"{buffIds.GetValueOrDefault(uid) ?? ""}\" uid={uid}");
         BuffChanged?.Invoke(new(ts, uid, "", "", "", null, ClientTick: GameTick(origin?.Get("client_tick_tms"))));
@@ -151,7 +198,14 @@ public sealed partial class TraceBridge
     }
     private void FinishBuffs(EvidenceValue value, long ts, EvidenceObject? origin = null)
     {
-        foreach (var detail in Rows(Obj(value).Get("finish_buffs"))) if (Id(detail.Get("buff_inst_id")) is { } uid) Finish(ts, uid, origin);
+        if (Obj(value).Get("finish_buffs") is not EvidenceArray details) return;
+        for (var index = 0; index < details.Items.Count; index++)
+        {
+            if (details.Items[index] is not EvidenceObject detail) continue;
+            if (Id(detail.Get("buff_inst_id")) is { } uid) Finish(ts, uid, origin, index, detail);
+            else if (structuredV3 && origin != null)
+                IncompleteBuff(ts, origin, detail, index, "missing_finish_instance");
+        }
     }
     private void CreateBuffs(EvidenceObject e, EvidenceValue value, long ts)
     {
@@ -160,8 +214,21 @@ public sealed partial class TraceBridge
         if (trigger is EvidenceInteger { Value: var phase } && phase == 2) { FinishBuffs(Make(("finish_buffs", details)), ts, e); return; }
         if (trigger is not EvidenceInteger { Value.IsZero: true })
         {
-            foreach (var row in details.Items.OfType<EvidenceObject>()) if (Id(row.Get("buff_inst_id")) is { } uid)
+            for (var index = 0; index < details.Items.Count; index++)
             {
+                if (details.Items[index] is not EvidenceObject row) continue;
+                if (Id(row.Get("buff_inst_id")) is not { } uid)
+                {
+                    if (structuredV3) IncompleteBuff(ts, e, row, index, "missing_buff_instance");
+                    continue;
+                }
+                if (structuredV3)
+                {
+                    var unresolved = Make(("buff_inst_id", uid)).Fields.ToDictionary();
+                    AddTriggerDetail(unresolved, e, row);
+                    AppendStructured(ts, "buff_unresolved", new(unresolved), e, index);
+                    continue;
+                }
                 if (eventOutput is not null)
                 {
                     var data = Make(("buff_inst_id", uid), ("trigger_type", trigger is EvidenceInteger ? trigger : EvidenceNull.Value),
@@ -175,20 +242,35 @@ public sealed partial class TraceBridge
             }
             return;
         }
-        foreach (var detail in details.Items.OfType<EvidenceObject>())
+        for (var index = 0; index < details.Items.Count; index++)
         {
-            if (Id(detail.Get("buff_inst_id")) is not { } uid) continue;
+            if (details.Items[index] is not EvidenceObject detail) continue;
+            if (Id(detail.Get("buff_inst_id")) is not { } uid)
+            {
+                if (structuredV3) IncompleteBuff(ts, e, detail, index, "missing_buff_instance");
+                continue;
+            }
             var buff = Template(detail.Get("buff_id"));
+            if (structuredV3 && uid == uint.MaxValue && buff == null && Id(detail.Get("buff_num_id")) == null)
+            {
+                IncompleteBuff(ts, e, detail, index, "missing_placeholder_template");
+                continue;
+            }
             if (buff is null && Int(detail.Get("buff_num_id")) is { } num) buff = ResolveBuff(EvidenceNull.Value, new EvidenceInteger(num));
             buff ??= buffIds.GetValueOrDefault(uid) is { } existing && existing != "unknown_buff" ? existing : "unknown_buff";
+            var target = Int(detail.Get("target_id")); var src = Int(detail.Get("source_id"));
+            if (structuredV3)
+            {
+                StartBuff(ts, buff, uid, Name(target), Name(src), detail.Get("assigned_items"), target, src, e, detail, index);
+                continue;
+            }
             Dictionary<string, EvidenceValue> blackboard = new(StringComparer.Ordinal);
             foreach (var row in Rows(detail.Get("assigned_items")))
             {
                 var key = Text(row.Get("target_key"), Text(row.Get("input_value_key")));
                 if (key.Length > 0 && Float(row.Get("numeric_value")) is { } number) blackboard[key] = Make(("float_value", number));
             }
-            var target = Int(detail.Get("target_id")); var src = Int(detail.Get("source_id"));
-            StartBuff(ts, buff, uid, Name(target), Name(src), Make(("blackboard", new EvidenceObject(blackboard))), target, src, e, detail);
+            StartBuff(ts, buff, uid, Name(target), Name(src), Make(("blackboard", new EvidenceObject(blackboard))), target, src, e, detail, index);
             var origin = Make(("schemaVersion", 1), ("buffUid", I(uid)), ("buffTemplate", buff),
                 ("sourceActorId", detail.Get("source_id") is EvidenceNull ? null : S(detail.Get("source_id"))),
                 ("targetActorId", detail.Get("target_id") is EvidenceNull ? null : S(detail.Get("target_id"))),

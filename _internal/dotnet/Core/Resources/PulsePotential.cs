@@ -24,7 +24,9 @@ internal sealed class PulsePotential
     internal void Register(double time, Origin layers)
     {
         Advance(time);
-        foreach (var owner in layers.Owners) pending.Enqueue(new([owner]));
+        // Action 39 grants the entire batch at once. Each surviving buff instance
+        // carries the same mix, even when only part of the batch remains active.
+        for (var i = 0; i < layers.Owners.Length; i++) pending.Enqueue(layers);
         foreach (var stack in stacks)
             if (stack.Time == time && stack.Layer == null && pending.TryDequeue(out var layer)) stack.Layer = layer;
     }
@@ -41,6 +43,8 @@ internal sealed class PulsePotential
         if (end == 0) end = time + 1000 * Number(bb,"duration");
         stacks.RemoveAll(s => s.End <= time);
         if (uid != "" && stacks.Any(s => s.Uid == uid)) return;
+        // An unmatched observation at the cap cannot evict a live instance.
+        if (stacks.Count == 6 && uid.Length == 0) return;
         if (stacks.Count == 6) stacks.RemoveAt(0);
         stacks.Add(new(time,end,rate,(int)Number(row,"line_no"),uid) { Layer = pending.TryDequeue(out var next) ? next : null });
     }

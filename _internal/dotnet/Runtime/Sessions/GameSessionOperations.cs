@@ -38,9 +38,16 @@ public sealed partial class GameSessionBusiness
                 case "BattleOpSkillEndCast":
                     data = op.Child(kind == "BattleOpSkillStartCast" ? "skill_start_cast_op_data" : "skill_end_cast_op_data");
                     payload = Basic(); payload["owner_id"] = op.Optional("owner_id"); payload["skill_inst_id"] = data.Optional("inst_id");
+                    if (data.Has("target")) payload["cast_targets"] = data.Child("target").Payload().GetValueOrDefault("targets") ?? Array.Empty<object>();
+                    if (data.Has("atb_data")) payload["cast_atb"] = data.Child("atb_data").Payload(defaults: true);
                     break;
                 case "BattleOpFinishBuff":
-                    payload = Basic(); payload["buff_inst_id"] = op.Child("finish_buff_op_data").Optional("buff_inst_id");
+                    data = op.Child("finish_buff_op_data");
+                    payload = Basic(); payload["buff_inst_id"] = data.Optional("buff_inst_id");
+                    if (op.Optional("owner_id") is { } finishOwner) payload["operation_owner_id"] = finishOwner;
+                    if (op.Optional("generation") is { } finishGeneration) payload["generation"] = finishGeneration;
+                    if (data.Optional("reduce_layer") is { } reduction) payload["reduce_layer"] = reduction;
+                    if (data.Boolean("force")) payload["force"] = true;
                     break;
                 case "BattleOpAddBuff":
                     data = op.Child("add_buff_op_data");
@@ -51,6 +58,10 @@ public sealed partial class GameSessionBusiness
                     payload["int_id"] = template.Number; payload["buff_inst_id"] = data.Optional("buff_inst_id");
                     payload["src_inst_id"] = data.Optional("src_inst_id"); payload["target_inst_id"] = data.Optional("target_inst_id");
                     payload["assigned_items"] = data.Child("assigned_items").Payload();
+                    if (data.Optional("client_add_ts") is { } added) payload["client_add_ts"] = added;
+                    if (data.Optional("buff_src_type") is { } sourceType) payload["buff_src_type"] = sourceType;
+                    if (data.Text("buff_src_args") is { Length: > 0 } sourceArgs) payload["buff_src_args"] = sourceArgs;
+                    if (!op.Has("add_buff_op_data")) payload["operation_payload_case"] = op.Case("op_data_impl");
                     if (buff.Value is not null) { payload["buff_template_id"] = buff.Payload(defaults: true); payload["buff_template_id_case"] = buff.Case("id_impl"); }
                     if (template.Text is not null) payload["str_id"] = template.Text;
                     break;
@@ -128,6 +139,7 @@ public sealed partial class GameSessionBusiness
                     payload["atb_value"] = atb.Value is null ? null : atb.Real("atb_value");
                     payload["atb_recovery_speed"] = atb.PresentFloat("atb_recovery_speed") ?? (reason == "ChangeRecoverySpeed" ? 0.0 : null);
                     payload["reason"] = reason; payload["delta_value"] = data.PresentFloat("delta_value");
+                    if (atb.Optional("client_tick_ts") is { } atbTick) payload["atb_tick_ms"] = atbTick;
                     AddTemplates(payload, data);
                     break;
                 case "BattleOpTriggerAction":

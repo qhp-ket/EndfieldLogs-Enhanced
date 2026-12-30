@@ -141,7 +141,7 @@ internal static class GameCaptureServiceSpecs
                         var rows = reader.Feed(Encoding.UTF8.GetBytes(content));
                         var header = (TraceHeader)rows[0];
                         var recorded = rows.OfType<TraceEvent>().ToArray();
-                        check(header.Version == 2 && reader.PendingBytes == 0 && header.Language == "csharp" && header.Volume == 1 && header.PreviousVolume is null
+                        check(header.Version == TraceJsonl.CurrentVersion && reader.PendingBytes == 0 && header.Language == "csharp" && header.Volume == 1 && header.PreviousVolume is null
                             && header.TimeZoneOffsetMinutes == (int)TimeZoneInfo.Local.GetUtcOffset(DateTime.Now).TotalMinutes
                             && recorded.Any(item => item.Type == "damage")
                             && recorded.Select(item => item.Sequence).SequenceEqual(Enumerable.Range(1, recorded.Length).Select(value => (long)value))

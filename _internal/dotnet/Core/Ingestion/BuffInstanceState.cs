@@ -58,7 +58,8 @@ public sealed class BuffInstanceState(PacketBuffCatalog catalog, IReadOnlyDictio
             : line.Contains(" BUFF_END ", StringComparison.Ordinal) ? "end" : null, fields, lineNumber, timestampMs);
     }
 
-    public bool ObserveLifecycle(string? phase, IReadOnlyDictionary<string, string> fields, int lineNumber, long timestampMs)
+    public bool ObserveLifecycle(string? phase, IReadOnlyDictionary<string, string> fields, int lineNumber, long timestampMs,
+        bool retainUnlabeledAttachment = false)
     {
         BuffRecord? current = null;
         if (phase == "start")
@@ -71,7 +72,11 @@ public sealed class BuffInstanceState(PacketBuffCatalog catalog, IReadOnlyDictio
             var hint = catalog.Hint(raw);
             var rejected = hint is { Fields.Count: > 0 } && !PacketBuffCatalog.Applies(hint, ownerKey, source, ActiveSuits, ActiveWeapons);
             var key = catalog.Canonical(raw, ownerKey, source, ActiveSuits, ActiveWeapons);
-            if (source is null && ownerKey is null && enemy is null) { PendingRecord = null; return true; }
+            // A new-format grant can precede both human-readable actor labels.
+            // Retain the unknown slot and its end UID rather than assigning its
+            // share to the remaining, known providers.
+            if (source is null && ownerKey is null && enemy is null && !retainUnlabeledAttachment)
+            { PendingRecord = null; return true; }
             foreach (var actor in new[] { source, ownerKey }.OfType<string>())
                 Party.ObserveCharacter(actor, characterName(actor));
             PendingModifiers.Remove(key, out var modifiers);

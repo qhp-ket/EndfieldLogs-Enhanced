@@ -6,6 +6,7 @@ internal static class TraceJsonlSpecs
     public static void Run(Action<bool, string> check)
     {
         TraceHeader header = new("synthetic", 1, null, "csharp", "0.2.1", "Asia/Shanghai", 480, new Dictionary<string, string>());
+        VersionIsolation(header, check);
         var data = (EvidenceObject)EvidenceJson.Parse("""{"label":"中文／技能","values":{"rate":-0.0},"report":false,"empty":[],"none":null,"wide":123456789012345678901234567890}""");
         var source = (EvidenceObject)EvidenceJson.Parse("""{"owner_id":"18446744073709551615","detail_index":0}""");
         TraceEvent first = new(1, 1793412000123, "damage", data, source, 0);
@@ -93,5 +94,32 @@ internal static class TraceJsonlSpecs
         }
         try { reader.Feed(TraceJsonl.Encoding.GetBytes(TraceJsonl.Serialize(second))); throw new InvalidOperationException("Duplicate sequence accepted"); }
         catch (InvalidDataException) { check(true, "Repeated event sequence cannot silently enter the trace"); }
+    }
+
+    private static void VersionIsolation(TraceHeader header, Action<bool, string> check)
+    {
+        static byte[] Line(string json) => TraceJsonl.Encoding.GetBytes(json + "\n");
+        static void Reject(TraceJsonlReader reader, string json, Action<bool, string> check)
+        {
+            try { reader.Feed(Line(json)); throw new InvalidOperationException("Accepted a foreign definition"); }
+            catch (InvalidDataException) { check(true, "Another version's definitions cannot enter this file"); }
+        }
+
+        const string symbol = """{"type":"definition","kind":"entity","ref":1,"id":"17"}""";
+        const string fields = """{"type":"definition","kind":"buff","ref":1,"fields":{"template":"buff_17"}}""";
+        const string row = """{"seq":1,"captured_at_ms":0,"type":"sample","data":{},"source":{"session_ref":1}}""";
+        using TraceJsonlReader v1 = new(), v2 = new(), v3 = new();
+        foreach (var (reader, version) in new[] { (v1, 1), (v2, 2), (v3, 3) })
+            reader.Feed(TraceJsonl.Encoding.GetBytes(TraceJsonl.Serialize(header with { Version = version })));
+        v2.Feed(Line("""{"type":"definition","kind":"capture_session","ref":1,"session_id":"second"}"""));
+        v3.Feed(Line("""{"type":"definition","kind":"capture_session","ref":1,"session_id":"third"}"""));
+        v3.Feed(Line(fields));
+        v2.Feed(Line(symbol));
+        check(v2.Feed(Line(row)).Single() is TraceEvent a && a.Source.Get("session_id") is EvidenceText { Value: "second" }
+            && v3.Feed(Line(row)).Single() is TraceEvent b && b.Source.Get("session_id") is EvidenceText { Value: "third" },
+            "Interleaved readers resolve equal session references in their own file");
+        Reject(v1, symbol, check);
+        Reject(v2, fields, check);
+        Reject(v3, symbol, check);
     }
 }

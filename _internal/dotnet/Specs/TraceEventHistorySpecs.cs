@@ -69,6 +69,37 @@ internal static class TraceEventHistorySpecs
             "Stage identity reaches shared ATB estimates through structured history analysis");
     }
 
+    private static void EnemyOnlyRanges(Action<bool, string> check, string root)
+    {
+        var text = Path.Combine(root, "trace_enemy_only.log");
+        File.WriteAllLines(text, [
+            "[00:00:00.000] HP_V2 #1 src=eny_0001_test atk=eny_0001_test tgt=chr_0001_test hit=20",
+            "[00:01:00.000] HP_V2 #2 atk=eny_0001_test tgt=chr_0001_test hit=20",
+            "[00:01:01.000] HP_V2 #3 src=chr_0001_test atk=eny_0001_test tgt=eny_0001_test hit=35",
+            "[00:02:00.000] HP_V2 #4 atk=unknown tgt=eny_0001_test hit=5"
+        ]);
+        HistoryCatalog catalog = new(TimeZoneInfo.Utc);
+        var records = catalog.Read(text, true);
+        check(records.Select(row => row.RecordIndex).SequenceEqual([2, 3]) && records[0].SourceStartLine == 1,
+            "Text history excludes enemy-only ranges without dropping mixed or unidentified hits or renumbering battles");
+        foreach (var version in new[] { 1, 2, 3 })
+        {
+            var path = Path.Combine(root, $"trace_enemy_only_v{version}.jsonl");
+            TraceHeader header = new($"enemy-v{version}", 1, null, "csharp", "test", "UTC", 0, new Dictionary<string, string>(), version);
+            var enemy = Event(1, 0, "damage", """{"actors":{"attacker":"eny_0001_test","target":"chr_0001_test"}}""");
+            using (TraceJsonlWriter writer = new(File.Create(path), header))
+            {
+                writer.Write(enemy);
+                writer.Write(enemy with { Sequence = 2, CapturedAtMs = 60000 });
+                writer.Write(Damage(3, 61000));
+                writer.Write(Event(4, 120000, "damage", """{"actors":{"attacker":"unknown"}}"""));
+            }
+            var rows = catalog.Read(path, true);
+            check(rows.Select(row => row.RecordIndex).SequenceEqual([2, 3]) && rows[0].SourceStartLine == 1,
+                $"Trace v{version} keeps the opening incoming hit and original index of a mixed battle");
+        }
+    }
+
     public static void Run(Action<bool, string> check)
     {
         var folder = Directory.CreateTempSubdirectory("endfield-event-history-");
@@ -77,6 +108,7 @@ internal static class TraceEventHistorySpecs
             MidnightSelections(check, folder.FullName);
             StageContext(check, folder.FullName);
             OpeningBalance(check, folder.FullName);
+            EnemyOnlyRanges(check, folder.FullName);
             var start = new DateTimeOffset(2026, 10, 31, 23, 59, 59, TimeSpan.FromHours(8)).ToUnixTimeMilliseconds();
             TraceEvent[] events = [
                 Event(1, start - 500, "dungeon", """{"dungeon_id":"synthetic","source":"packet"}"""),

@@ -26,11 +26,11 @@ internal static partial class ResourceAttributionSpecs
             Row(Crush,"chr_trigger",8,100,uid:"10") };
         var detonation = Ordinary(Hit(Explosion,Minghe,""" "dynamic_bb_values":{"7":3.3,"8":13.2}, """));
         var thunder = ResourceAllocation.Apply(detonation,lightning);
-        check(thunder.Totals[Minghe] == 70000 && thunder.Totals[Provider] == 20000 && thunder.Totals[Other] == 10000
+        check(thunder.Totals[Minghe] == 71875 && thunder.Totals[Provider] == 18750 && thunder.Totals[Other] == 9375
             && thunder.Totals.Count == 4, "Stored pulse identities survive conduction and thunder; neither trigger nor later layers participate");
         var bonus = ResourceAllocation.Apply(Ordinary(Hit("attack",Minghe,""" "_resource_damage_factor":1.2, """)),lightning);
-        check(Math.Abs(bonus.Totals[Provider]-2500)<1e-6 && bonus.Totals["chr_support"]==28000,
-            "Potential 3 uses its observed damage-zone increment and the consumed layer, even when buff arrives first");
+        check(Math.Abs(bonus.Totals[Provider]-5000d/3)<1e-6 && Math.Abs(bonus.Totals[Other]-2500d/3)<1e-6 &&
+            bonus.Totals["chr_support"]==28000, "Potential 3 retains the batch mix even when only one buff is observed first");
         var natural = ResourceAllocation.Apply(Ordinary(Hit(Explosion,Minghe,""" "dynamic_bb_values":{"7":3.3,"8":3.3}, """)),
             [Row(Fire,Provider,1,10,uid:"1",end:40), Row("buff_common_pulse_cryst_triggered",Minghe,5,40,uid:"8",end:900,
                 bb:"""{"count":1,"consumed_layer":1}"""),lightning[5],lightning[7]]);
@@ -44,7 +44,7 @@ internal static partial class ResourceAttributionSpecs
             ResourceProvenance ledger = new(new(true,enabled));
             foreach (var row in lightning.Take(5)) ledger.Observe(row);
             var conduct = ledger.Conduction!.Value;
-            check(conduct.Rank == 4 && conduct.Source.Shares().ToDictionary()[Minghe] == (enabled ? 2d/5 : 1d/4)
+            check(conduct.Rank == 4 && conduct.Source.Shares().ToDictionary()[Minghe] == (enabled ? 7d/16 : 1d/4)
                 && ledger.PulseConsumption!.Value.Layers.Owners.Length == 3,
                 "Downstream resources inherit the extra vote independently of rank and actual consumption");
         }
@@ -55,7 +55,7 @@ internal static partial class ResourceAttributionSpecs
         check(alias.Conduction!.Value.Source.Shares().Single().Key == Provider,
             "A canonical status alias retains the ordinary reaction path even on a converter character");
         var noTrigger = ResourceAllocation.Apply(detonation, lightning, weights: new(false, true));
-        check(noTrigger.Totals[Provider]==20000 && noTrigger.Totals[Minghe]==70000,
+        check(noTrigger.Totals[Provider]==18750 && noTrigger.Totals[Minghe]==71875,
             "The ordinary reaction switch cannot affect forced conduction");
 
         var frozen = new[] { Row(Fire,Provider,1,10,uid:"2",end:40),

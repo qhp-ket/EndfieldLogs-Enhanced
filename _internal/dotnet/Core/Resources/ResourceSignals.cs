@@ -6,8 +6,9 @@ using static EndfieldLogs.Core.Resources.ResourceRules;
 namespace EndfieldLogs.Core.Resources;
 
 // Keep only the events that cannot be reconstructed from buff and damage records.
-internal sealed class ResourceSignals
+internal sealed class ResourceSignals(IReadOnlyDictionary<string, string>? squad = null)
 {
+    private readonly AttachmentApplications applications = new();
     private readonly List<EvidenceObject> events = [];
     private readonly HashSet<string> swords = [];
     internal EvidenceObject[] Snapshot() => events.ToArray();
@@ -15,6 +16,23 @@ internal sealed class ResourceSignals
     internal void Observe(int line, TraceEvent item)
     {
         var data = item.Data;
+        if (item.Type == "buff_reduce")
+        {
+            events.Add(BuffEvidence.Object(("line_no", new EvidenceInteger(line)), ("ts_ms", new EvidenceInteger(item.CapturedAtMs)),
+                ("target_actor_id", data.Get("target_id")), ("uid", data.Get("buff_inst_id")),
+                ("attachment", data.Get("template")), ("remaining_layers", data.Get("remaining_layers"))));
+            return;
+        }
+        if (item.Type == "buff_apply")
+        {
+            if (AttachmentApplications.NativeGrant(line, item, squad) is { } grant) events.Add(grant);
+            return;
+        }
+        if (item.Type is "buff_start" or "buff_creation")
+        {
+            if (applications.MissingStart(line, item, squad) is { } grant) events.Add(grant);
+            return;
+        }
         var key = Text(data, "skill");
         var detail = data.Get("detail") as EvidenceObject;
         var id = SkillWire.IdentityToken((detail ?? data).Get("entity_id"));
@@ -33,6 +51,10 @@ internal sealed class ResourceSignals
                 data.Get("action_id") is EvidenceInteger { Value.IsZero: true } or EvidenceReal { Value: 0 }:
                 id = Text(data, "owner_id");
                 if (id is "" or "0" or "unknown") return;
+                break;
+            case "blackboard_dynamic" when key == Minghe + "_normalskill_2" && Number(data, "action_id") == 44:
+                key = ConductionSignals.MingheRank;
+                id = SkillWire.IdentityToken(data.Get("buff_inst_id"));
                 break;
             case "blackboard_dynamic" when key == Qingting.Combo && Number(data, "action_id") is 40 or 43 ||
                                            key == Qingting.UltCombo && Number(data, "action_id") is 42 or 45:

@@ -11,9 +11,10 @@ public static class SkillWire
     {
         (string Input, string Output)[] fields = kind switch
         {
-            "skill_cast" => [("skill_inst_id","skill_inst_id"), ("owner_id","owner_id")],
+            "skill_cast" => [("skill_inst_id","skill_inst_id"), ("owner_id","owner_id"),
+                ("cast_targets","cast_targets"), ("cast_atb","cast_atb")],
             "atb" => [("owner_id","owner_id"), ("reason","reason"), ("atb_value","value"),
-                ("atb_recovery_speed","recovery_speed"), ("delta_value","delta")],
+                ("atb_recovery_speed","recovery_speed"), ("delta_value","delta"), ("atb_tick_ms","atb_tick_ms")],
             "poise" => [("attacker_inst_id","attacker_id"), ("modify_type","modify_type"), ("value","value"),
                 ("cur_poise_value","current_value"), ("owner_type","owner_type"), ("template_type","source_type"),
                 ("template_int_id","source_int"), ("orig_template_type","original_source_type"),

@@ -156,7 +156,7 @@ internal sealed class SettingsPage : DockPanel
         details.Children.Add(Ui.Text("例如，施加寒冷附着触发冻结的干员也能分得后续碎冰的贡献。", 12));
         Check("skill_converter", "技能将附着转为异常时，施放技能的干员权重 +1",
             service.ResourceWeights.IncludeSkillConverter, details);
-        details.Children.Add(Ui.Text("例如，庄方宜用连携转出一级或二级导电，都加 1 份。明河奔霆自带的 1 份始终保留。", 12));
+        details.Children.Add(Ui.Text("仅对转化部分加权。明河奔霆自带的一级导电归明河，庄方宜连携因已有导电增加的一级归原导电来源。", 12));
         Check("mifu_kaitian", "弭弗「开天」继承「追形」消耗的破防来源", service.ResourceWeights.IncludeMifuKaitian, details);
         details.Children.Add(Ui.Text("关闭后，破防提供者只参与追形的猛击分配。", 12));
         foreach (var note in details.Children.OfType<TextBlock>())

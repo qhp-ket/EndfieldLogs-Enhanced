@@ -12,7 +12,7 @@ namespace EndfieldLogs.Runtime.History;
 public sealed class HistoryIndex(string directory, HistoryCatalog? catalog = null, ResourceFiles? resources = null)
 {
     internal HistoryReportCache Reports { get; } = new(Path.Combine(directory, "reports"));
-    private const int CacheVersion = 3;
+    private const int CacheVersion = 4;
     private readonly Lazy<DungeonCatalog> dungeons = new(() => new(resources ?? new ResourceFiles(AppContext.BaseDirectory)));
     private readonly Lazy<CharacterResourceCatalog> characters = new(() => new(resources ?? new ResourceFiles(AppContext.BaseDirectory)));
 
@@ -44,7 +44,8 @@ public sealed class HistoryIndex(string directory, HistoryCatalog? catalog = nul
             ? TraceVolumes.Resolve(path, cancellationToken) : null;
         var session = trace ? null : SessionVolumes.Resolve(path, cancellationToken);
         if (saved is { Version: CacheVersion } && saved.Source == path && saved.Trace == trace && saved.Signature == signature
-            && (structured is null || saved.Records.All(row => row.StructuredSource is { } previous && TraceVolumes.SameSources(previous, structured)))
+            && (structured is null || saved.Records.Count > 0
+                && saved.Records.All(row => row.StructuredSource is { } previous && TraceVolumes.SameSources(previous, structured)))
             && (session?.Volumes[0].Header is null || saved.Records.Count > 0
                 && saved.Records.All(row => row.SessionSource is { } previous && SessionVolumes.SameSources(previous, session))))
             return saved.Records.Select(ResolveNames).ToArray();

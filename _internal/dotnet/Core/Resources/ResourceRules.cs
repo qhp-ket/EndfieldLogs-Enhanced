@@ -8,7 +8,7 @@ internal static class ResourceRules
     internal const string Frozen = "buff_common_frozen", FrozenMarker = "buff_common_do_frozen";
     internal const string ForcedFreeze = "buff_common_cryst_cryst_frozen_triggered_do";
     internal const string Shatter = "buff_common_cryst_triggered_physical_break";
-    internal const string Guard = "buff_physical_no_guard";
+    internal const string Guard = Ingestion.AttachmentTemplate.Guard;
     internal const string Crush = "buff_physical_do_crushed";
     internal const string Fracture = "buff_physical_do_fracture";
     internal const string Conduct = "buff_common_pulse_pulse_conduct_triggered_do";
@@ -26,15 +26,7 @@ internal static class ResourceRules
     internal static double ObservedEnd(EvidenceObject row) =>
         row.Get("end_is_observation_boundary") is EvidenceBoolean { Value: true } ? 0 : Number(row, "end_ts_ms");
     internal static int Layers(double n) => n is >= 1 and <= 12 && n == Math.Truncate(n) ? (int)n : 0;
-    internal static string? Attachment(string key) => key switch
-    {
-        Guard => "physical",
-        "buff_common_energy_shard_attached_cryst" => "cryst",
-        "buff_common_energy_shard_attached_fire" => "fire",
-        "buff_common_energy_shard_attached_pulse" => "pulse",
-        "buff_common_energy_shard_attached_natural" => "natural",
-        _ => null
-    };
+    internal static string? Attachment(string key) => Ingestion.AttachmentTemplate.Element(key);
 
     internal static bool Tracked(string key) => Attachment(key) != null || Reaction(key) != null ||
         SpecialResources.Tracked(key) || key is CorrosionConversion.Wrapper or CorrosionConversion.Alias
@@ -60,7 +52,7 @@ internal static class ResourceRules
         var zero = bb?.Get("consumed_layer") is EvidenceReal { Value: 0 } or EvidenceInteger { Value.IsZero: true };
         return actor switch
         {
-            QingtingConduction.Pelica => rank == 1 && (zero || Text(row, "source_skill_key") == actor + "_combo_skill"),
+            ConductionSignals.Pelica => rank == 1 && (zero || Text(row, "source_skill_key") == actor + "_combo_skill"),
             "chr_0035_liino" => zero || Text(row, "source_skill_key") == actor + "_ultimate_skill_projhit_damage_02",
             _ => false
         };

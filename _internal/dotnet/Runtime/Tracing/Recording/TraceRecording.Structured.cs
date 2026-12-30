@@ -34,7 +34,6 @@ public sealed partial class TraceRecording
     public TraceHeader? CurrentHeader { get { lock (gate) return currentHeader; } }
     public long EventsWritten { get; private set; }
 
-    // Explicit until recording, linked history and export have all passed the migration gate.
     public static TraceRecording CreateStructured(LiveBattleSession live, TraceHeader header, string? logDirectory = null,
         SkillResourceCatalog? identities = null, DateTime? archiveTime = null, Action? onChanged = null) =>
         CreateStructured(live.FeedEvents, header, logDirectory, identities, archiveTime, onChanged);
@@ -55,7 +54,7 @@ public sealed partial class TraceRecording
         catalog = identities;
         eventDirectory = logDirectory is null ? null : Path.GetFullPath(logDirectory);
         bridge = new(_ => throw new InvalidOperationException("Structured recording emitted legacy text"),
-            identities, eventSink: pendingEvents.Add);
+            identities, eventSink: pendingEvents.Add, traceVersion: header.Version);
         if (eventDirectory is not null)
             (filePath, eventWriter) = OpenVolume(header, archiveTime ?? DateTime.Now);
     }

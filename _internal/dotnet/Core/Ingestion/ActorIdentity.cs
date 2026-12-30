@@ -16,6 +16,11 @@ public static partial class ActorIdentity
     public static string? CharacterKey(params string?[] values) => ExtractKey(values, false);
     public static string? EnemyKey(params string?[] values) => ExtractKey(values, true);
 
+    // Match hit ingestion. Incomplete actor evidence must never hide a potential party hit.
+    internal static bool IsEnemyAttack(string? source, string? attacker) =>
+        (attacker?.Contains("eny_", StringComparison.Ordinal) == true || source?.Contains("eny_", StringComparison.Ordinal) == true)
+        && CharacterKey(source, attacker) is null && EnemyKey(source, attacker) is not null;
+
     private static string? ExtractKey(IEnumerable<string?> values, bool enemy)
     {
         foreach (var value in values)

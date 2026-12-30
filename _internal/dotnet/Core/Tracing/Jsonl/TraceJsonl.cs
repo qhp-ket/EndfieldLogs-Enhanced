@@ -1,0 +1,111 @@
+using System.Text;
+using EndfieldLogs.Core.Compatibility;
+
+namespace EndfieldLogs.Core.Tracing;
+
+/// <summary>Disk-only JSON boundary. Live consumers receive TraceEvent objects directly.</summary>
+public static class TraceJsonl
+{
+    public const int CurrentVersion = 3;
+    internal static readonly UTF8Encoding Encoding = new(false, true);
+    private static EvidenceObject Object(params (string Key, EvidenceValue Value)[] fields) =>
+        new(fields.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal));
+    private static EvidenceText Text(string value) => new(value);
+    private static EvidenceInteger Number(long value) => new(value);
+    private static EvidenceObject RequireObject(EvidenceValue value) => value as EvidenceObject ?? throw new InvalidDataException("Expected trace object");
+    private static string RequireText(EvidenceValue value) => value is EvidenceText { Value.Length: > 0 } text ? text.Value
+        : throw new InvalidDataException("Expected nonempty trace text");
+    private static long RequireInteger(EvidenceValue value) => value is EvidenceInteger integer && integer.Value >= long.MinValue && integer.Value <= long.MaxValue
+        ? (long)integer.Value : throw new InvalidDataException("Expected trace integer");
+    private static int RequireInt32(EvidenceValue value) => RequireInteger(value) is var integer && integer >= int.MinValue && integer <= int.MaxValue
+        ? (int)integer : throw new InvalidDataException("Trace integer out of range");
+
+    public static EvidenceObject ToObject(TraceRecord record) => record switch
+    {
+        TraceHeader header => Object(("format", Text("endfield.trace")), ("version", Number(header.Version)),
+            ("recording_id", Text(header.RecordingId)), ("volume", Number(header.Volume)),
+            ("previous_volume", header.PreviousVolume is { } previous
+                ? Object(("volume", Number(previous.Volume)), ("file", Text(previous.FileName))) : EvidenceNull.Value),
+            ("generator", Object(("language", Text(header.Language)), ("version", Text(header.GeneratorVersion)))),
+            ("timezone", Object(("id", Text(header.TimeZoneId)), ("offset_minutes", Number(header.TimeZoneOffsetMinutes)))),
+            ("resources", new EvidenceObject(header.Resources.ToDictionary(pair => pair.Key, pair => (EvidenceValue)Text(pair.Value), StringComparer.Ordinal)))),
+        TraceEvent item => EventObject(item),
+        _ => throw new InvalidDataException("Unsupported trace record"),
+    };
+
+    private static EvidenceObject EventObject(TraceEvent item)
+    {
+        var result = Object(("seq", Number(item.Sequence)), ("captured_at_ms", Number(item.CapturedAtMs)),
+            ("source", item.Source), ("type", Text(item.Type)), ("data", item.Data));
+        if (item.ClientTickMs is long tick) ((Dictionary<string, EvidenceValue>)result.Fields)["client_tick_ms"] = Number(tick);
+        return result;
+    }
+
+    private static void Finite(EvidenceValue value)
+    {
+        switch (value)
+        {
+            case EvidenceReal real when !double.IsFinite(real.Value): throw new InvalidDataException("Non-finite trace number requires explicit evidence status");
+            case EvidenceObject obj: foreach (var child in obj.Fields.Values) Finite(child); break;
+            case EvidenceArray array: foreach (var child in array.Items) Finite(child); break;
+        }
+    }
+
+    public static string Serialize(TraceRecord record)
+    {
+        var value = ValidatedObject(record);
+        return PythonSortedJson.Serialize(value, compact: true) + "\n";
+    }
+
+    internal static EvidenceObject ValidatedObject(TraceRecord record)
+    {
+        var value = ToObject(record); Validate(value, record is TraceHeader); Finite(value); return value;
+    }
+
+    public static TraceRecord Parse(string line, bool header)
+        => Parse(line, header, null);
+
+    internal static TraceRecord Parse(string line, bool header, EvidenceJson.ReadOnlyContext? context)
+        => Validate(ReadObject(line, context), header);
+
+    internal static EvidenceObject ReadObject(string line, EvidenceJson.ReadOnlyContext? context)
+    {
+        EvidenceObject value;
+        try { value = RequireObject(context is null ? EvidenceJson.ParseReadOnly(line) : context.Parse(line)); }
+        catch (FormatException error) { throw new InvalidDataException("Invalid trace JSON", error); }
+        Finite(value);
+        return value;
+    }
+
+    internal static TraceRecord Validate(EvidenceObject value, bool header)
+    {
+        if (header)
+        {
+            if (RequireText(value.Get("format")) != "endfield.trace" || RequireInteger(value.Get("version")) is not (1 or 2 or 3))
+                throw new InvalidDataException("Unsupported trace format or version");
+            var volume = RequireInt32(value.Get("volume"));
+            if (volume < 1) throw new InvalidDataException("Trace volume must be positive");
+            TracePreviousVolume? previous = null;
+            if (value.Get("previous_volume") is not EvidenceNull)
+            {
+                var raw = RequireObject(value.Get("previous_volume"));
+                previous = new(RequireInt32(raw.Get("volume")), RequireText(raw.Get("file")));
+            }
+            if ((volume == 1 && previous is not null) || (volume > 1 && (previous is null || previous.Volume != volume - 1)))
+                throw new InvalidDataException("Trace previous-volume reference is inconsistent");
+            var generator = RequireObject(value.Get("generator")); var timezone = RequireObject(value.Get("timezone"));
+            return new TraceHeader(RequireText(value.Get("recording_id")), volume, previous,
+                RequireText(generator.Get("language")), RequireText(generator.Get("version")),
+                RequireText(timezone.Get("id")), RequireInt32(timezone.Get("offset_minutes")),
+                RequireObject(value.Get("resources")).Fields.ToDictionary(pair => pair.Key, pair => RequireText(pair.Value), StringComparer.Ordinal), RequireInt32(value.Get("version")));
+        }
+        var sequence = RequireInteger(value.Get("seq"));
+        if (sequence < 1) throw new InvalidDataException("Trace sequence must be positive");
+        var source = RequireObject(value.Get("source"));
+        if (source.Fields.TryGetValue("owner_id", out var owner) && owner is not EvidenceNull
+            && (owner is not EvidenceText ownerText || ownerText.Value.Length == 0 || ownerText.Value.Any(unit => unit is < '0' or > '9')))
+            throw new InvalidDataException("Trace instance IDs must be decimal strings");
+        return new TraceEvent(sequence, RequireInteger(value.Get("captured_at_ms")), RequireText(value.Get("type")),
+            RequireObject(value.Get("data")), source, value.Get("client_tick_ms") is EvidenceNull ? null : RequireInteger(value.Get("client_tick_ms")));
+    }
+}

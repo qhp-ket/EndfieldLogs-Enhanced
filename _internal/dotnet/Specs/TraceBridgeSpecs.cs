@@ -278,7 +278,7 @@ internal static class TraceBridgeSpecs
             """{"type":"GAME_CLOCK_TICK","timestamp_ms":9400,"source":"OTHER","tick_ms":42}""", """{"type":"CS_PING","client_ts":0}""" }) bridge.Handle(E(source));
         check(events.Count == 4, "Invalid tick and missing capture time do not fabricate a clock event");
         bridge.EndCaptureSession();
-        check(events[4].Type == "buff_start" && events[4].CapturedAtMs == 1000
+        check(events[4].Type == "buff_apply" && events[4].CapturedAtMs == 1000
             && events.Select(item => item.Sequence).SequenceEqual(Enumerable.Range(1, events.Count).Select(index => (long)index)), "Clock bypass preserves original buffered timestamps and shared sequence");
         var clocks = events.Take(4).Select(item => (TraceEvent)TraceJsonl.Parse(TraceJsonl.Serialize(item), header: false)).ToArray();
         check(clocks[0].Data.Get("client_ts") is EvidenceInteger { Value: var client } && client == 9007199254740993

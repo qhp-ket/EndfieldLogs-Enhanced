@@ -87,6 +87,8 @@ public sealed partial class TraceBridge
             if (Id(row.Get("skill_inst_id")) is not { } id) continue;
             var resolved = skills.GetValueOrDefault(id) ?? ResolveSkill(row.Get("template_str_id"), row.Get("template_int_id"));
             if (resolved is not null) skills[id] = resolved;
+            if (structuredV3)
+                BindSkill(id, row, e.Get("owner_inst_id"), fromScene: true);
             var source = Text(row.Get("skill_source"));
             if (source.Length > 0 && !skillSources.ContainsKey(id)) skillSources[id] = source;
             if (row.Get("level") is EvidenceNull) continue;
@@ -136,9 +138,22 @@ public sealed partial class TraceBridge
             Line(ts, $"LOADOUT_STATS slot={N("slot")} char={character} weaponInstId={N("weapon_inst_id")} weaponTemplate={T("weapon_template", "unknown_weapon")} weaponSync={T("weapon_sync_source", "missing")} weaponBaseAtk={Present(row.Get("weapon_base_atk"))} weaponBaseAtkLv1={Present(row.Get("weapon_base_atk_lv1"))} weaponBaseAtkMax={Present(row.Get("weapon_base_atk_max"))} weaponRefineStatsSource={T("weapon_refine_stats_source", "unknown")} weaponRefineStats={{{T("weapon_refine_stats")}}} weaponSourceSkills={{{T("weapon_source_skills")}}} gemInstId={N("attached_gem")} gemWeaponId={N("gem_weapon_id")} gemTemplate={N("gem_template")} gemTerms={{{T("gem_terms")}}}");
         }
     }
+    // Keep the actual attachment or scene observation with the instance. A resolved
+    // display name alone loses the original template and the source of this level.
+    private void BindSkill(BigInteger id, EvidenceObject row, EvidenceValue actor, bool fromScene)
+    {
+        Dictionary<string, EvidenceValue> binding = [];
+        foreach (var key in new[] { "template_type", "template_int_id", "template_str_id" })
+            if (row.Get(key) is not EvidenceNull) binding[key] = row.Get(key);
+        if (row.Get(fromScene ? "level" : "skill_lv") is EvidenceInteger level) binding["level"] = level;
+        if (binding.Count == 0 && Id(actor) == null) { skillBindings.Remove(id); return; }
+        binding["origin"] = new EvidenceText(fromScene ? "scene" : "attach");
+        skillBindings[id] = (Id(actor) is { } source ? new EvidenceText(I(source)) : null, new(binding));
+    }
     private void Attach(EvidenceObject e, long ts)
     {
         var id = Id(e.Get("skill_inst_id")); var src = Id(e.Get("src_inst_id"));
+        if (structuredV3 && id is { } instance) BindSkill(instance, e, e.Get("src_inst_id"), fromScene: false);
         var source = src is null ? null : names.GetValueOrDefault(src.Value);
         var skill = ResolveSkill(e.Get("template_str_id"), e.Get("template_int_id"));
         var character = Character(skill);
@@ -164,6 +179,11 @@ public sealed partial class TraceBridge
         {
             var fields = SkillWire.Data("skill_cast", e).Fields.ToDictionary(); fields["phase"] = new EvidenceText(start ? "start" : "end");
             fields["owner"] = Value(owner == "?" ? null : owner); fields["skill"] = Value(skill); fields["skill_source"] = Value(skillSources.GetValueOrDefault(id));
+            if (skillBindings.TryGetValue(id, out var binding))
+            {
+                fields["binding"] = binding.Details;
+                if (binding.Source != null) fields["source_actor_id"] = binding.Source;
+            }
             EmitStructured(ts, "skill_cast", new(fields), e); return;
         }
         var label = start ? "START" : "END"; var timing = start ? "startMs" : "endMs";

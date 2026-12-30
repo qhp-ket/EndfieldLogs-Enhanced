@@ -8,14 +8,14 @@ internal sealed class SpecialResources(ResourceWeights? weights = null)
 {
     private readonly MifuKaitian? kaitian = (weights ?? ResourceWeights.Default).IncludeMifuKaitian ? new() : null;
     private readonly Qingting swords = new();
-    private readonly QingtingConduction conversion = new();
+    private readonly ConductionSignals conversion = new();
     private readonly Typhoeus arrows = new();
     private readonly MoltenFlame flame = new();
     private readonly SiCombo si = new();
     private readonly PulsePotential potential = new();
 
     internal static bool Tracked(string key) => key is Qingting.Trigger or Qingting.Target or Qingting.Strike
-        or Qingting.UltStrike or QingtingConduction.PulseBurst or Qingting.Free or Qingting.Extra or SiCombo.Marker or PulsePotential.Key or MifuKaitian.Unlock
+        or Qingting.UltStrike or ConductionSignals.PulseBurst or Qingting.Free or Qingting.Extra or SiCombo.Marker or PulsePotential.Key or MifuKaitian.Unlock
         || MoltenFlame.Tracked(key) || Typhoeus.Tracked(key);
 
     internal ConductionInputs? Observe(EvidenceObject row, ResourceProvenance book)

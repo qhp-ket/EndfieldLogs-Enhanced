@@ -38,13 +38,13 @@ internal static class TimedBuffNames
         return null;
     }
 
-    internal static string? Attachment(string code) => code switch
+    internal static string? Attachment(string code) => EndfieldLogs.Core.Ingestion.AttachmentTemplate.Element(code) switch
     {
-        "buff_physical_no_guard" => "破防",
-        "buff_common_energy_shard_attached_pulse" => "电磁附着",
-        "buff_common_energy_shard_attached_fire" => "灼热附着",
-        "buff_common_energy_shard_attached_cryst" => "寒冷附着",
-        "buff_common_energy_shard_attached_natural" => "自然附着",
+        "physical" => "破防",
+        "pulse" => "电磁附着",
+        "fire" => "灼热附着",
+        "cryst" => "寒冷附着",
+        "natural" => "自然附着",
         _ => null,
     };
 

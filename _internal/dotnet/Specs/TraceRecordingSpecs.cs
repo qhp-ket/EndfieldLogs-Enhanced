@@ -84,7 +84,7 @@ internal static class TraceRecordingSpecs
                 "Rotation releases the old handle without resetting live calculation or its current result");
             recording.Handle(new BattleLogEvent("synthetic", 1200, "BattleOpFinishBuff", new Dictionary<string, object?> { ["buff_inst_id"] = 71L }));
             var continued = Read(nextPath).OfType<TraceEvent>().ToArray();
-            check(continued.Select(item => item.Type).SequenceEqual(["buff_start", "buff_creation", "buff_end"])
+            check(continued.Select(item => item.Type).SequenceEqual(["buff_apply", "buff_end"])
                 && continued[0].CapturedAtMs == 1100 && continued[^1].Data.Get("template") is EvidenceText { Value: "buff_test" },
                 "Pending BUFF identity, ordering and original capture time survive volume rotation");
             Observe("CS_BATTLE_OP", damage, 2000, "cs");

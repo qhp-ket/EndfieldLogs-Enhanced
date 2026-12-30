@@ -1,8 +1,32 @@
 # 结构化 trace JSONL
 
-本规范用于 Python 与 C# 的共同事件边界。当前源码新录制默认使用 JSONL；新配置、未声明格式的已有配置及无效格式均使用该默认值。显式 `service.trace_format: "legacy"` 或 `"jsonl"` 按原选择读取、保存，旧 `.log` 仍可分析及导出。inputlog 格式不变。默认切换的源码修改和专项回归不代表整机性能、资源及最终候选验收已经通过。
+C# 客户端新录制的 trace 默认使用 **JSONL v3**。首行 `format` 和 `version` 决定读取方法，`generator.version` 仅标识生成日志的客户端版本。原始 session 和输入侧录各有自己的格式。显式配置的 `service.trace_format` 保持原选择。
 
-GUI 未抓包时不记录；开始抓包会同时开始记录。首页按钮或 `Ctrl+I` 可独立启停 session、trace 及启用的输入侧录，每次开始创建新文件组；手动停止记录不会停止抓包与实时分析。历史分析和单场导出共用 `HistorySelection`：按原有规则补入必要的角色、敌人属性等前文，排除前场伤害，回放日期取首个回放事件在录制时区的日期，首击 Unix 时间仍用于记录身份。
+| 输入 | 读取和分析 |
+| --- | --- |
+| JSONL v3 | 当前 C# 原生事件。逐条记录施加明细，按卷展开共享字段 |
+| JSONL v2 | 继续展开会话、实体和模板定义，读取分开的生命周期和包级观测 |
+| JSONL v1 | 由 `TraceV1` 处理早期标量布局和装备表示 |
+| 旧 `.log`、原始 session | 沿用对应入口，原文件无需转换或重写 |
+
+下文涉及 Python 的约定适用于早期共同格式。只支持 v1／v2 的旧客户端无法直接打开 v3。跨版本交换单场战斗可导出 ZMDLogs 兼容 `.log`，其中只包含旧格式能够表达的证据。
+
+## 读写入口
+
+以下路径相对于 `_internal/dotnet/`。
+
+| 入口文件 | 职责 |
+| --- | --- |
+| [Core/Tracing/Jsonl/TraceVolumeCodec.cs](../../_internal/dotnet/Core/Tracing/Jsonl/TraceVolumeCodec.cs) | 文件头、行边界和事件序号校验。`TraceVolumeCodec` 按文件头选择 `V1/`、`V2/` 或 `V3/`，每卷独立维护引用表。v2 与 v3 共用捕获会话定义 |
+| [Runtime/Tracing/TraceBridge.cs](../../_internal/dotnet/Runtime/Tracing/TraceBridge.cs) | `Recording/` 管理录制和上下文，`Replay/` 识别连接切换时的重放。`Jsonl/` 将采集数据整理成结构化事件，`Jsonl/V3/` 记录逐次施加和减层 |
+| [Core/Ingestion/BattleIngestionStream.cs](../../_internal/dotnet/Core/Ingestion/BattleIngestionStream.cs) | `Structured/` 接收实时与 JSONL 事件，`ZmdLogs/` 接收旧文本。两个入口共用角色、命中、技能和效果状态 |
+| [Runtime/Tracing/ZmdLogs/TraceLegacyExporter.cs](../../_internal/dotnet/Runtime/Tracing/ZmdLogs/TraceLegacyExporter.cs) | 将选中战斗的结构化证据写成 ZMDLogs 兼容文本 |
+
+## 录制与单场选择
+
+开始抓包会同时开始记录。首页按钮或 `Ctrl+I` 可独立启停 session、trace 及启用的输入侧录，每次开始创建新文件组。停止记录后仍可抓包和实时分析。
+
+历史列表按原始顺序划分战斗，再略过仅含明确敌方攻击的片段。混合战斗保留开场受击，来源不明的记录仍可见，后续战斗沿用原编号。历史分析和单场导出共用 `HistorySelection`，补入必要的角色、敌人属性等前文，排除前场伤害。回放日期取首个回放事件在录制时区的日期，首击 Unix 时间仍用于记录身份。
 
 兼容正文只有时分秒。导出修改日期对应首条实际输出事件的录制本地日期；界面调用 `TraceExportService.DefaultBattleFileName`，默认名 `trace_战斗N-官网兼容.log` 不含日期。旧文本导入优先取文件名中的 `YYYYMMDD`，所以源录制日和首击日均不能直接用于单场默认命名。跨午夜计时、次日后续战斗、两种来源格式及东八区／西五区由契约回归覆盖。
 
@@ -18,8 +42,8 @@ GUI 未抓包时不记录；开始抓包会同时开始记录。首页按钮或 
 | `ENTITY_STATS`、`ENTITY_ATTR_UPDATE`、`ENTITY_VALUE`、`ENTITY_DIE` | actors、observations；属性值／基础值，血量、终结能量和死亡观测；缺失字段不同于零 | entities、enemy observations；`EntityObservationState`、展示适配器 | `entity_stats`、`entity_attributes`、`entity_value`、`entity_die`；属性为数组，保留属性类型、值、基础值与 presence |
 | `LOADOUT`、`LOADOUT_STATS` | actors；队伍头、槽位装备、强化、精炼、套装、宝石和同步来源；未知装备与已知空装备不同 | loadouts、loadout parser；`LoadoutObservations`、`LoadoutSnapshotParser` | `loadout_group`、`loadout_slot`、`loadout_stats`；保存结构，不保存已拼装的整行 |
 | `SKILL_CAST_START`、`SKILL_CAST_END`、`ATB_UPDATE`、`POISE_V1` | skills、resources；技能生命周期、技力、失衡；没有目标的失衡观测不能补造目标 | skills、packet_evidence；`SkillObservationState`、`PacketObservationState`；分析技能／技力／敌方页面 | `skill_cast`、`atb`、`poise`；阶段、实例、来源及时间依据 |
-| `BUFF_START`、`BUFF_END`、`BB[uid]` | buffs；合并后的生命周期、原始黑板和顺序；延迟组仍使用原捕获时间 | buffs、buff_observations；`BuffInstanceState` | `buff_start`、`buff_end`、`buff_blackboard`；黑板独立事件，不按时间邻近塞入伤害 |
-| `BUFF_CREATE_OBSERVED`、`BUFF_ORIGIN`、`BUFF_ENABLE`、`BUFF_ACTION_UNRESOLVED` | buffs；operation/session/generation、动作 oneof、来源与模板身份、创建／刷新证据及验证错误 | buff_observations；`BuffPacketObservations`、`BuffCreationObservations` | `buff_creation`、`buff_origin`、`buff_enable`、`buff_unresolved`；保留源字段和未解析状态 |
+| `BUFF_START`、`BUFF_END`、`BB[uid]` | 生命周期、初始黑板和顺序 | `BuffApplication`、`BuffInstanceState` | v3 为 `buff_apply`、`buff_reduce`、`buff_end`。旧版的 `buff_start`、`buff_blackboard` 继续可读 |
+| `BUFF_CREATE_OBSERVED`、`BUFF_ORIGIN`、`BUFF_ENABLE`、`BUFF_ACTION_UNRESOLVED` | 动作类型、来源、模板身份和验证错误 | `BuffPacketObservations`、`BuffCreationObservations` | v3 从 `buff_apply` 读取创建和来源证据，旧版读取 `buff_creation`、`buff_origin`。两者均保留 `buff_enable`、`buff_unresolved` |
 | `BUFF_KEYWORD_UPDATE`、`BUFF_KEYWORD_UPDATE_UNRESOLVED` | observations；更新序号、层数索引／值、presence 和验证错误 | buff_observations；`BuffKeywordObservations` | `buff_keyword`；`validation_errors` 非空表示未解析，不转为有效状态 |
 | `BB_MODIFY_DYNAMIC`、`BUFF_ATTR_REFRESH`、`BUFF_ATTR_REFRESH_UNRESOLVED`、`BB_READ_SKILL_SETTING`、`BB_READ_SKILL_SETTING_UNRESOLVED` | blackboard；完整 operation 身份、模板 oneof、runtime／序列化证据 | dynamic_evidence；`BuffDynamicObservations`、`BuffCreationRuntimeProof` | `blackboard_dynamic`、`buff_attribute_refresh`、`blackboard_skill_setting`；保留空 runtime 与缺失 runtime 的区别 |
 | `BB_SIMPLE_CALC`、`BB_MULTI_MODIFY`、`BB_SET_PRESET`、`INK_RELEASE` | blackboard、skills；动作、输入／结果、字段存在性及墨迹释放关系 | ink provenance、分析原始证据 | `blackboard_calculation`、`blackboard_modify`、`blackboard_preset`、`ink_release`；独立来源引用 |
@@ -39,19 +63,20 @@ GUI 未抓包时不记录；开始抓包会同时开始记录。首页按钮或 
 
 ## 文件与事件
 
-UTF-8，无 BOM，每个 JSON 对象一行，以 LF 结束。文件头只在各卷第一行出现：
+每卷第一行是文件头。文件采用 UTF-8，无 BOM，每行一个 JSON 对象，以 LF 结束。
 
 ```json
-{"format":"endfield.trace","version":2,"recording_id":"example","volume":1,"previous_volume":null,"generator":{"language":"python","version":"0.3.0"},"timezone":{"id":"Asia/Shanghai","offset_minutes":480},"resources":{"runtime_sha256":"..."}}
+{"format":"endfield.trace","version":3,"recording_id":"example","volume":1,"previous_volume":null,"generator":{"language":"csharp","version":"0.3.4"},"timezone":{"id":"China Standard Time","offset_minutes":480},"resources":{}}
 ```
 
-后续为公共对象定义及业务事件；定义不占业务 `seq`，引用只能指向本卷已声明对象：
+后续为公共定义及业务事件。定义不占业务 `seq`。以下示例将相同操作的时钟采样与两条明细分别保存，两个明细的序号与明细下标各自独立。
 
 ```json
 {"type":"definition","kind":"capture_session","ref":1,"session_id":"example-session"}
-{"type":"definition","kind":"entity","ref":1,"id":"101"}
-{"type":"definition","kind":"template","ref":1,"template":"skill_template"}
-{"seq":1,"captured_at_ms":1793412000123,"client_tick_ms":1234,"source":{"session_ref":1,"operation_seq":7,"owner_id":{"entity_ref":1},"generation":0,"detail_index":0},"type":"damage","data":{"action":{"skill":{"template_ref":1},"action_id":14}}}
+{"seq":1,"captured_at_ms":1793412000123,"source":{"session_ref":1,"operation_seq":7},"type":"clock_tick","data":{"source":"CS_BATTLE_OP","tick_ms":1234}}
+{"type":"definition","kind":"buff","ref":1,"fields":{"template":"buff_physical_no_guard","buff_num_id":643}}
+{"seq":2,"source":{"clock_ref":1,"owner_id":"101","generation":0,"detail_index":0},"type":"buff_apply","data":{"buff_ref":1,"buff_inst_id":"501","target_id":"201","source_actor_id":"102","buff_seq":1,"origin":{"trigger_type":0,"action_id":6}}}
+{"seq":3,"source":{"clock_ref":1,"owner_id":"101","generation":0,"detail_index":1},"type":"buff_apply","data":{"buff_ref":1,"buff_inst_id":"4294967295","target_id":"201","source_actor_id":"102","buff_seq":2,"origin":{"trigger_type":0,"action_id":6}}}
 ```
 
 - `captured_at_ms` 为完整 Unix 毫秒；不把跨午夜或迟到事件压成递增时间。`client_tick_ms` 只在上游实际有该时钟时出现。
@@ -59,16 +84,48 @@ UTF-8，无 BOM，每个 JSON 对象一行，以 LF 结束。文件头只在各�
 - 文件头的 `recording_id` 标识整个连续录制，`volume` 从1开始。`previous_volume` 为前卷文件名及其卷号；关联缺失必须在分析／导出中给出不完整提示。
 - 事件 `type` 使用表内小写名称。`source` 只包含已存在的上游身份；不把缺失字段补成0或字符串 `unknown`。`data` 为事件专用字段，不能嵌入旧文本行或整个 session。
 - 实例ID（actor、buff、skill、projectile、equipment 等）使用十进制字符串。序号、索引、模板数值ID与计数使用整数，数值证据保留原精度。无效上游值保存在未解析证据中，不冒充有效ID。
-- 每种定义从1连续编号，同一值不重复定义；每卷独立声明，重连新增捕获会话。读取器将 `session_ref`、身份字段中的 `entity_ref` 及技能／模板字段中的 `template_ref` 展开成统一原生模型；原始调试对象里碰巧同名的键不解释成引用。实体与模板的实际映射仍由独立业务事件提供，定义本身不推断绑定。
+- 每种定义从 1 连续编号，每卷独立声明，重连新增捕获会话。v2 读取器保留 `entity_ref` 和 `template_ref`。v3 直接写十进制实例 ID。实体和模板的映射仍由业务观测提供。
 - 仅去除从同一操作复制的 `packet_context` 与序号、会话等公共字段；冲突来源单独保留。操作所有者、事件所有者、攻击者、目标和各时钟表达不同事实，即使值相同也不能删除。
 - 缺失键表示未观测；`null` 表示显式无值；`0`、`false`、`[]`、`{}` 各有自身含义。读取器不统一替换。IEEE非有限值以显式状态及原始类别表示，不输出非标准JSON数字。
 - 伤害自身的修正项、属性报告／presence、计算参数及调试证据位于 `data.evidence`。源动作有多个details时分别发出事件，`detail_index` 保留原索引；独立BUFF、属性和黑板事件不合并进伤害。
 
-正常分析经 `TraceModel.Data`／`trace_model.event_data` 读取原生字段，不依赖旧标量类型、对象顺序或布局。v2 禁止 `data.legacy_layout`。声明的整数接受捕获来源的整数文本并规范为 JSON 整数；非法身份／整数为 null，`normalization_errors` 保留字段路径、状态和必要原值。非有限数值使用 `number_status`，不参与有效数值计算；不解释任意调试参数的同名数值字段。
+正常分析使用原生字段。v2 和 v3 禁止 `data.legacy_layout`。声明的整数接受捕获来源的整数文本并规范为 JSON 整数。非法身份或整数写为 null，`normalization_errors` 保存字段路径、状态和必要原值。非有限数值使用 `number_status`，不参与有效数值计算。
 
 v1 仍由读取器接受，仅在 `TraceV1`／`trace_v1` 适配器中恢复原布局并转换装备；新录制不再生成该布局。官网兼容导出器独立生成旧标记、数值、顺序和转义，从公共来源补充旧格式的重复位置。v2 验收比较完整解析结果及 uploader 必要载荷，不要求键顺序、前导零和原始标量显示逐字节一致；v1 继续保留原格式导出能力。原技能、modifier 处理器索引、字段存在性和冲突原值属于正式证据，不随格式信息一同删除。
 
+## v3 的存储与读取
+
+`TraceJsonlWriter` 在写盘时提取重复字段，`TraceJsonlReader` 在交付业务事件前展开。实时分析直接接收同一批未压缩的事件。解析器和独立导出器均无需维护引用表。
+
+- `source.clock_ref` 引用同卷前一条 `CS_BATTLE_OP` 时钟采样的业务 `seq`。仅当连续明细的会话、操作序号、捕获时间及客户端时钟四者均与该样本吻合时，才共用这四个字段。出现不匹配的事件即中断引用。采样本身仍占一条事件，无关联明细时也完整保留。
+- `TraceV3Blocks` 只在声明的事件位置提取字段。可共享的内容包括 BUFF 模板、角色标签、赋值列表、触发动作、动态观测、技能、伤害动作、双方身份、黑板和修正项证据。同一字段组首次出现时内联，重复时才写入 `definition` 并以 `<kind>_ref` 引用。定义不含对其他定义的引用。
+- 字段组按规范 JSON 精确比较，区分缺失与 null、整数与浮点数、数组顺序、重复条目和负零。对每种定义，写入端最多索引 2,048 个值、累计 1,048,576 个字符。过小、过大或超出预算的字段组继续内联。读取器拒绝越界、重复、向前引用和内联字段冲突，调试对象中的同名键不参与展开。
+- 对只有 `attr_type`、`basic_value` 和 `value` 的属性列表，`attribute_rows` 按此顺序存储三元组。含额外字段或缺项的列表保留原对象。重复的属性类型、零值和观测顺序不变。
+
+## 抓包会话切换与操作重放
+
+一次录制可以跨越多个抓包会话。`recording_id` 标识录制，`volume` 标识文件卷，业务事件的 `session_id` 标识客户端为一次连接激活创建的解码会话。变更抓包会话不会自动分卷，也不能由此断定游戏掉线。
+
+再次激活连接时，v3 在已有的 `CAPTURE_SESSION_START` 计时重置事件上附加 `data.capture_transition`。首次激活不写此项。它记录客户端观察结果，不写地址、端口或额外包内容。
+
+| 字段 | 含义 |
+| --- | --- |
+| `reason` | 上一次结束采集会话时观察到连接变更、未发现连接、未发现游戏进程或显式重置，分别为 `flow_changed`、`flow_not_observed`、`process_not_observed`、`capture_reset` |
+| `same_endpoints` | 两次选中的端点是否相同。相同的端点也可能被后续连接复用 |
+| `buffered_packets` | 本次激活时发现缓冲区中待处理的包数 |
+| `previously_submitted_packets` | 上述包中曾交给解码器的数量。淘汰的包不计入。此值与游戏业务操作的重复次数分别统计 |
+
+新抓包会话可能再次收到上一个会话末尾已记录的操作。原始 session 与 JSONL 均保留完整记录。历史索引、选场回放与兼容导出共用 `CaptureReplay`。它仅在会话标识改变时核实重放，常规录制、实时计算以及同一会话内的连续命中和叠层不经过这项判断。
+
+- 读取器最多保留上一段末尾的 512 条观测和新连接开头的 512 条候选观测。新段必须完整复现旧段的一串连续操作，至少跨两个操作序号和不同的客户端时刻，并有双方实例明确的伤害证据。随后必须收到紧邻的下一操作，时钟不得倒退。
+- 对照操作时保留明细顺序、动作、来源、目标、数值和修正项。采集墙钟、本地行号及重建连接后丢失的派生标签可以不同。时钟行可能早于上一动作延迟输出的 BUFF，因此先按操作号核对时钟，再检查动作顺序。证据不一致、范围过长或重放段尚未收完时，保留原记录和分场边界。
+- 确认重放后，分析视图跳过相应的会话切换标记及第二份重放。沿用已核实的实例标签，局部行号需要时顺延。遇到新映射、实体死亡、切换队伍或场景重置即停止使用相应旧标签。原事件序号、操作序号和各次观测时刻保持不变。
+- 对已确认连续的两段，若旧录制在会话切换后丢失技能名，可使用同一角色实例、角色模板和技能实例的已知施法记录。每场最多保留 512 条这样的绑定。还可使用紧邻下一操作的技能动态黑板，但须同时核实同一会话、采集时间、游戏时钟、施法者、技能实例和技能环境。分析视图中的 `skill_resolution` 分别标记为 `prior_connection_cast` 或 `adjacent_skill_action`。已有明确技能名的施法保持原值。
+- 原始 session 的范围校验仍覆盖所有原始行。JSONL 的卷号和连续序号校验在排除重放前完成。升级时自动重建受影响的历史索引。没有可证实的重放证据时，不会按时间接近或伤害值相同合并两场战斗。
+
 ## 伤害事件边界
+
+v3 保留动作本身与 `original_source_template_id` 的类型及数值或字符串分支，包括空字符串。攻击者、动作所有者和操作所有者分别取自对应协议字段。缺少攻击者、按原规则使用动作所有者时记录 `attacker_from_owner`。各伤害明细仍独立编号。
 
 一条通过原生产器有效伤害筛选的 detail 对应一个 `damage`；跳过零伤害项不重排 `source.detail_index`。以下字段已接入迁移工作树中的两版生产器与摄取入口；实体属性及其他事件边界分述如下。
 
@@ -154,6 +211,10 @@ v1 仍由读取器接受，仅在 `TraceV1`／`trace_v1` 适配器中恢复原�
 
 ## 技能施放、技力与失衡事件边界
 
+v3 的 `skill_cast` 可携带有序目标 `cast_targets` 和施放时的技力快照 `cast_atb`。快照不额外产生消耗或恢复。独立 `atb` 事件的 `atb_tick_ms` 来自技力消息自身，和操作层的 `client_tick_ms` 分开保留。
+
+场景技能表和技能挂载提供的模板、等级与观测途径保存在 `binding` 中。绑定来源 `source_actor_id` 与当次施放者 `owner_id` 独立。技能解绑或开始新捕获会话时清除实例关联。写盘时技能配置和施放者分别使用 `cast_ref`、`caster_ref`，更换实例无需重复存储同一配置。
+
 | 事件 | 数据 |
 | --- | --- |
 | `skill_cast` | `phase` 为 `start`／`end`；`skill_inst_id`、`owner_id` 分别保存技能及角色实例；`owner`、`skill`、`skill_source` 保存该次观测时已解析的身份及来源 |
@@ -172,7 +233,28 @@ v1 仍由读取器接受，仅在 `TraceV1`／`trace_v1` 适配器中恢复原�
 
 `damage_sink` 仅替换伤害族输出，`event_sink` 接收已连接的全部生产事件族，两者互斥。Python 禁止将局部模式直接写成旧日志。验证工具的 `trace-observation-events`／`trace-observation-export` 和 Python `--connected` 覆盖已连接的事件；旧 `--entities` 参数作为验证工具兼容别名保留。两版产品录制使用完整事件入口；历史兼容事件与官方 uploader 导出继续保留独立验证。
 
-## BUFF 生命周期与黑板快照边界
+## v3 的 BUFF 施加、叠层与结束
+
+对能确定实例的施加操作，每条 `BattleOpAddBuff` 与触发阶段为 0 的每个 `create_buff_action.details[i]` 各产生一条 `buff_apply`。一条施加可同时包含生命周期、初始赋值和来源。反复出现的同值明细也分别保留。无法确定实例或缺少占位模板时保留诊断，具体规则见下文。
+
+| 字段 | 语义 |
+| --- | --- |
+| `source` | 会话、操作序号、操作所有者和代次。`detail_index` 是原操作的明细下标，与技能配置中的 `buff_input_index` 独立 |
+| `source_actor_id`、`target_id`、`origin` | 实际施加者、受体、触发动作及环境。触发者不能替代施加者 |
+| `buff_inst_id`、`template` | 实例和解析出的模板。保留原始模板选择及与解析结果冲突的证据 |
+| `buff_seq` | 仅在开始或更新可见快照时分配，供旧格式编号和生命周期索引使用。施加次数由明细决定 |
+| `initial_blackboard`、`assigned_items` | 直接施加的有序键值对或触发动作的原始赋值列表。动态键、文本、零值及重复赋值保持可查 |
+| `client_add_ts`、`buff_src_type`、`buff_src_args` | 直接施加时可获得的附加时间及来源证据 |
+
+`4294967295` 是多个效果共用的占位编号。对明确识别的破防和四种常规法术附着，按目标和模板追踪叠层。真实实例编号锚定整组，重复实例快照不自动新增一层。共享编号不绑定为常驻实例，缺少模板时不可沿用上一次的模板。缺失实例、缺失占位模板和不明触发阶段保留为 `buff_unresolved`，不能据此生成收益。
+
+直接结束操作的 `reduce_layer` 和触发动作的 `finish_layer_cnt` 都是减层证据。已观察层数足以证明仍有剩余时写入 `buff_reduce`，按剩余层数扣除较早的等价层。强制结束或不足以证明残留时沿用结束处理。中途开始记录时只补入仍有效的实例、所需施加明细、减层和开关状态，保留原始下标，不带入同一操作中的其他伤害。
+
+普通分析由 `BuffApplication` 直接接收施加，资源追踪读取逐次来源。确认附着和目标但无法识别提供者时，未知层仍占有相应权重。来源身份可以由明确的队伍实例映射补充，不用触发动作的所有者猜测。旧文本转换仅在导出时发生。兼容格式没有部分减层标记，导出器不会为此伪造整个实例结束。
+
+v1／v2 中同一次施加可能同时有 `buff_start` 与 `buff_creation`，也可能只有后者。旧版适配器只有在同一时间、会话、操作号、目标、来源及模板均匹配时才逐条抵消已计过的占位施加。其余有明确模板和操作证据的占位施加仍逐条计入。v3 不需要这一步。
+
+## v1／v2 的 BUFF 生命周期与黑板快照
 
 `buff_start`、`buff_end` 保存原 `buff_seq`、十进制字符串 `buff_inst_id` 和已解析 `template`；开始另存 `owner`、`source`、`target_id`、`source_actor_id`。未解析标签使用 `null`。结束时 `template_status: "unresolved"` 区分已观测但无法解析的模板与没有先前模板的情况；旧格式导出据此恢复原 `unknown_buff` 或空字符串。延迟组保留原捕获时间、合并顺序与对应的上游来源。
 
@@ -182,7 +264,7 @@ v1 仍由读取器接受，仅在 `TraceV1`／`trace_v1` 适配器中恢复原�
 
 独立导出器按原编号、精度、时区和换行还原 `BUFF_START`／`BB[uid]`／`BUFF_END`；固定混合场景逐个 BUFF 事件比较完整快照状态及活动／待处理索引。独立测试另检查重复 UID、迟到结束、宽实例 ID、观测哨兵、未知角色及非有限黑板值。
 
-## BUFF 包级证据边界
+## v1／v2 的创建、来源及共用包级证据
 
 `buff_creation`、`buff_origin`、`buff_enable`、`buff_keyword` 使用 `data.observation` 保存现有包级证明，字段采用 snake_case；其中 `schema_version` 是原证明版本，区别于 JSONL 文件协议版本。`buff_inst_id`、`source_actor_id`、`target_id`、`owner_id`、`operation_owner_id` 和 `environment_inst_id` 使用十进制字符串。模板、动作编号、序号、generation 与数值不是实例身份。`assigned_items` 和模板 oneof 保留原始嵌套结构，关键词 `modify` 行使用 `config_index`、`rate_after`；未知模板为 null 并以外层 `template_status: "unresolved"` 标记。
 
@@ -250,7 +332,7 @@ Python `EventBattleParser.snapshot_events` 使用相同的 generation／revision
 
 两版服务配置默认使用 `service.trace_format: "jsonl"`；显式 `"legacy"` 保留旧录制路径，C# 保存配置时也保留这一字段。新文件头记录实际生成器版本、录制时区偏移及已有运行资源清单／压缩包的 SHA-256；记录后的事件直接交给完整和摘要发布器。Python 原始 session 历史回放也直接使用事件，保留选定范围前的有效上下文和官方开始证据，不生成临时旧文本。必要的 Python 协议、录制、实时和历史接入维护在 `main/` 工作树；当前版本的独立增量性能与资源验收另行记录。
 
-保留原数值，同时保持旧分析的取整与精度规则：例如伤害 `int(abs(value)+0.5)`、旧 `raw` 两位小数以及部分六位有效数字证据。精度投影由共享观测构造明确处理，不改变计算结果。仅在用户导出时生成旧日志；需要的编号、字段存在性和子观测顺序保存在业务结构中，不存整行副本。v2 导出与固定参考比较完整解析结果，v1 原格式保真测试继续保留。
+原值保留在事件中，分析沿用伤害 `int(abs(value)+0.5)`、旧 `raw` 两位小数以及部分证据六位有效数字的精度规则。导出器依据编号、字段存在性和子观测顺序生成兼容日志，无需保存整行副本。v2 和 v3 导出均与固定参考比较完整解析结果，v1 继续验证原格式保真。
 
 记录启用时使用常驻流，停止时在完整业务事件边界刷新并关闭文件，再次开始创建新文件组；实时分析会话继续，不因记录启停重置计时／缓存／笔意账本。不增加自动分场或容量轮转。活动文件末尾未完成的一行留待下次读取，不作为完整事件处理。两版交叉读写、旧正文、完整报告、逐击／来源／质量、增量与分卷验证共用既有工具及固定样本。
 
@@ -270,4 +352,6 @@ Python `TraceRecording` 同样使用常驻流，在业务组完成后刷新并�
 
 Python 历史导入接受 `.jsonl` 和旧 `.log`。JSONL 流式提取分场元数据，与旧文本共用范围选择规则；列表阶段不执行报告计算。选中记录后只将该范围的事件交给直接分析入口，报告时间使用记录时区和范围首事件的日期，跨午夜不重复加日。卷链的路径、大小、修改时间与文件身份共同参与索引及快照失效；任一卷追加、重命名或缺失都会重新校验。同一录制从不同卷导入只显示一组记录，以首卷为文件定位和列表移除身份；重命名不改写卷内证据，列表移除不删除文件。
 
-用户导出 JSONL 时，C# `TraceLegacyExporter` 和 Python `trace.legacy` 汇总各自独立事件导出器，最终证明另记录源录制及卷名。旧参考正文保持不变，v2 导出按完整解析结果和 uploader 必要载荷验收，各自的最终证明独立校验。跨语言合成 fixture 覆盖定义、重连、迟到时间、独立相等身份及类型化装备；历史和单场导出另覆盖上下文及其他场次隔离。本地验证不执行登录或网络上传，也不替代性能、资源及最终发行验收。
+从 JSONL 导出兼容日志时，C# `TraceLegacyExporter` 汇总各类事件的独立导出结果。完整性证明另记源录制及卷名。固定样本同时核对旧文本、v2 与 v3，其中 v3 的读写还要验证完整事件往返。历史和单场导出另覆盖上下文及其他场次隔离。Python 的跨语言样本限于早期共同格式。
+
+session 按队伍参战、挑战开始与结算等业务行分场，JSONL 和兼容日志按计时、命中和重开事件分场。session 的记录编号可能跳号。对比两者时应核对挑战时间、队伍和有效命中，不能只按编号匹配。验证版本升级应使用同一批 session 生成的 v2 与 v3 文件，以免把来源边界差异混入格式对比。

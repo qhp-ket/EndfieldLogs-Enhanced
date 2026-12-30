@@ -10,11 +10,13 @@ internal sealed class MoltenFlame
         Passive = "buff_" + Actor + "_passive_teammate_cd",
         Full = "buff_" + Actor + "_has_max_energy", Spend = "buff_" + Actor + "_remove_energy",
         Reset = Spend + "_out_of_fight", Burn = "buff_common_fire_fire_burning_triggered";
-    private readonly List<(double Line, Origin Source)> energy = [];
+    private readonly List<Origin> energy = [];
+    // Overflow can displace the oldest source without ending the buff instance.
+    private readonly HashSet<double> energyLines = [];
     private readonly Queue<Origin> absorbed = [];
     private readonly Dictionary<string, (double End, Origin Source)> burns = [];
     private double absorptionTime, passive = -1, marked = -1;
-    private int defeatLayers;
+    private Origin? defeat;
     private string cast = "", instance = "";
     private Origin? empowered;
     private int reserved;
@@ -51,14 +53,15 @@ internal sealed class MoltenFlame
         if (absorptionTime != time)
         {
             absorbed.Clear();
-            defeatLayers = 0;
+            defeat = null;
         }
         switch (key)
         {
             case Reset:
                 passive = -1;
-                defeatLayers = 0;
+                defeat = null;
                 energy.Clear();
+                energyLines.Clear();
                 Begin("", "");
                 burns.Clear();
                 absorbed.Clear();
@@ -67,22 +70,36 @@ internal sealed class MoltenFlame
                 passive = time;
                 break;
             case Absorb when book.Attached("fire",time) is { } fire:
-                QueueLayers(time, fire);
-                defeatLayers = fire.Owners.Length;
+                absorptionTime = time;
+                defeat = fire;
                 book.ClearSpell(time);
                 break;
             case Energy:
                 // The energy buff is infinite. Its unused duration field is not a timeout.
                 // Defeat grants the absorbed batch. The teammate passive grants
                 // one per action; the saved stack counter is not a fresh batch.
-                var count = defeatLayers > 0 ? defeatLayers : time == passive ? 1
-                    : Math.Max(1, Layers(Number(row.Get("bb_values") as EvidenceObject, "count")) - energy.Count);
-                defeatLayers = 0;
-                for (var i = 0; i < count && energy.Count < 4; i++)
+                if (row.Get("snapshot_update") is EvidenceBoolean { Value: true })
                 {
-                    var owner = absorbed.TryDequeue(out var layer) ? layer : new Origin([time == passive ? "" : Actor]);
-                    energy.Add((Number(row, "line_no"), owner));
+                    // New evidence can carry the end of the same stock.
+                    if (energy.Count > 0 && Number(row, "end_line_no") > 0)
+                        energyLines.Add(Number(row, "line_no"));
+                    break;
                 }
+                if (energy.Count < 4)
+                {
+                    energyLines.Add(Number(row, "line_no"));
+                    if (defeat != null)
+                        LayerHistory.Grant(energy, 4, defeat, defeat.Owners.Length);
+                    else if (time == passive)
+                        energy.Add(absorbed.TryDequeue(out var layer) ? layer : new Origin([""]));
+                    else
+                    {
+                        var total = Layers(Number(row.Get("bb_values") as EvidenceObject, "count"));
+                        var count = Math.Clamp(total - energy.Count, 1, 4 - energy.Count);
+                        LayerHistory.Grant(energy, 4, new Origin([Actor]), count);
+                    }
+                }
+                defeat = null;
                 break;
             // Actions 17 / 22 check four stacks at cast time. They are not the
             // removal (29 / 65): a hit in between can grant a stack at the cap.
@@ -112,13 +129,17 @@ internal sealed class MoltenFlame
         // A real energy removal precedes the extra hit. A late end from an
         // already spent stack must never remove a new generation.
         var line = Number(row, "line_no");
-        if (!energy.Any(layer => layer.Line == line)) return;
+        if (!energyLines.Contains(line)) return;
         if (!consumed && (marked >= 0 || cast.Length != 0))
         {
             marked = Number(row, "end_ts_ms");
             Consume();
         }
-        else energy.Clear();
+        else
+        {
+            energy.Clear();
+            energyLines.Clear();
+        }
     }
 
     private void Begin(string skill, string id)
@@ -145,10 +166,11 @@ internal sealed class MoltenFlame
         if (consumed) return empowered;
         consumed = true;
         // An unobserved layer never increases a known provider's share.
-        if (reserved > 0) empowered = Origin.Pool(energy.Take(reserved).Select(layer => layer.Source), 4);
+        if (reserved > 0) empowered = Origin.Pool(energy.Take(reserved), 4);
         energy.Clear();
+        energyLines.Clear();
         absorbed.Clear();
-        defeatLayers = 0;
+        defeat = null;
         return empowered;
     }
 

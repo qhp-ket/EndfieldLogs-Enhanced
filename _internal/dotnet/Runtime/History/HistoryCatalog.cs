@@ -53,8 +53,8 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
     {
         var first = chain.Volumes[0]; var offset = TimeSpan.FromMinutes(first.Header.TimeZoneOffsetMinutes);
         HistoryTraceContext context = new();
-        return TraceBattleSplitter.FindEventBounds(context.Observe(TraceVolumes.ReadEvents(chain, token)), first.Header.TimeZoneOffsetMinutes,
-            cancellationToken: token).Select(segment =>
+        return TraceBattleSplitter.FindEventBounds(context.Observe(CaptureReplay.Events(TraceVolumes.ReadEvents(chain, token))), first.Header.TimeZoneOffsetMinutes,
+            cancellationToken: token).Where(segment => !segment.Bounds.EnemyDamageOnly).Select(segment =>
         {
             var bounds = segment.Bounds;
             var title = context.At(bounds.FirstHitLineIndex);
@@ -98,7 +98,8 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
         var match = FileDate().Match(Path.GetFileName(path));
         var reference = match.Success && DateOnly.TryParseExact(match.Groups[1].Value, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed)
             ? parsed : DateOnly.FromDateTime(Local(signature.ModifiedNanoseconds / 1_000_000));
-        return TraceBattleSplitter.FindBounds(lines, cancellationToken: cancellationToken).Select(segment =>
+        return TraceBattleSplitter.FindBounds(lines, cancellationToken: cancellationToken)
+            .Where(segment => !segment.EnemyDamageOnly).Select(segment =>
         {
             var title = context.At(segment.FirstHitLineIndex);
             var time = TimeOnly.ParseExact(segment.FirstHitHint, "HH-mm-ss-fff", CultureInfo.InvariantCulture);
@@ -150,11 +151,8 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
         string? dungeonId = null;
         (string Game, string Start)? activeOfficial = null;
         void Finish(int line) { if (current?.Finish(line, signature, Local) is { } record) records.Add(record); }
-        for (var line = 0; line < lines.Length; line++)
+        foreach (var (line, row) in CaptureReplay.SessionRows(lines, cancellationToken))
         {
-            cancellationToken.ThrowIfCancellationRequested(); EvidenceValue value;
-            try { value = EvidenceJson.Parse(lines[line]); } catch (FormatException) { continue; }
-            if (value is not EvidenceObject row) throw new InvalidDataException("日志事件应为对象");
             var type = TraceData.Present(row.Get("type"), ""); var stamp = (long)(TraceData.Int(TraceData.Truth(row.Get("timestamp_ms")) ? row.Get("timestamp_ms") : new EvidenceInteger(0)) ?? throw new FormatException("事件时间无效"));
             if (type is "DUNGEON_CONTEXT" or "CONTRACT_TAGS")
             {

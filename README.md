@@ -3,7 +3,7 @@
 《明日方舟：终末地》的第三方战斗日志客户端，基于 ZMDLogs / Endfield Logs 源码开发。
 可实时查看队伍伤害与干员贡献，也可在战斗时间轴上回看技能、增益和操作记录。
 
-**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.3** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
+**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.4** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
 
 **实时抓包需要安装 [Npcap](https://npcap.com/#download)**，安装时勾选 **Install Npcap in WinPcap API-compatible Mode**。只查看已有战斗日志可跳过这一步。
 
@@ -43,7 +43,7 @@
 
 - **实时统计**　在「设置」中选择 `Endfield.exe` 或游戏目录，回到首页点击「启动抓包」，再启动游戏。
 - **图像识别**　连携 CD、终结技充能和特殊资源可独立于抓包使用。在「悬浮窗 → 图像识别与队伍…」选择游戏窗口和干员，启用对应浮窗。
-- **历史记录**　在「战斗日志」点击「导入 trace…」，双击记录打开战斗时间轴。
+- **历史记录**　在「战斗日志」点击「导入 trace…」，双击记录打开战斗时间轴。旧版 `.jsonl` 和 `.log` 均可直接导入。
 - **更新软件**　在「设置 → 关于与更新」点击「检查更新」，发现新版后点击「一键更新」。
 
 **启动抓包时自动开始记录。** 按 `Ctrl+I` 可停止或恢复记录，实时统计不受影响。停止抓包后若需重新抓包，须重启游戏。
@@ -77,7 +77,7 @@ Git 采用源码白名单，个人状态、真实日志、原始数据、安装�
 
 | 功能 | 实现链路 | 代码入口 |
 | --- | --- | --- |
-| 采集与日志 | Npcap → TCP 重组 → 解密／分帧 → protobuf → 业务会话 → trace | `Native/`、`Capture/`、`Protocol/`、`Runtime/Capture/`、`Runtime/Tracing/` |
+| 采集与日志 | Npcap → TCP 重组 → 解密／分帧 → protobuf → 业务会话 → [trace JSONL v3](./_development/docs/trace-jsonl.md) | `Native/`、`Capture/`、`Protocol/`、`Runtime/Capture/`、`Runtime/Tracing/`、`Core/Tracing/` |
 | 实时伤害／贡献 | trace 增量摄取 → 基线／效果／逐击归因 → 简报或完整报告 → 本机发布 | `Core/Ingestion/`、`Core/Reporting/`、`Core/Realtime/`、`Runtime/Realtime/` |
 | 战斗日志与战斗时间轴 | 文件范围索引 → 选中后后台分析 → 原生时间轴及证据详情 | `Runtime/History/`、`Desktop/Presentation/` |
 | 浮窗 | v2 JSON 皮肤 → 最小数据订阅 → Direct2D／DirectWrite 绘制 → 原生窗口 | `Runtime/Overlays/`、`Desktop/Overlays/`、`Native/Windows/` |

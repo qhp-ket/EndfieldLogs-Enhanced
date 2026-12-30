@@ -9,6 +9,24 @@ using EndfieldLogs.Runtime.Sessions;
 
 internal static class SessionBusinessCases
 {
+    // The frozen Python corpus predates the additional protobuf observations.
+    // Compare every field of that contract; TraceV3ProtocolSpecs verifies the
+    // extra fields directly against serialized CS_BATTLE_OP messages.
+    private static Dictionary<string, object?> ReferencePayload(BattleLogEvent row)
+    {
+        var payload = row.ToPayload();
+        string[] additions = row.EventType switch
+        {
+            "BattleOpAddBuff" => ["client_add_ts", "buff_src_type", "buff_src_args", "operation_payload_case"],
+            "BattleOpFinishBuff" => ["operation_owner_id", "generation", "reduce_layer", "force"],
+            "BattleOpSkillStartCast" => ["cast_atb", "cast_targets"],
+            "BattleOpUpdateAtbInfo" => ["atb_tick_ms"],
+            _ => [],
+        };
+        foreach (var key in additions) payload.Remove(key);
+        return payload;
+    }
+
     public static int Run(string inputPath, string outputPath)
     {
         var cases = JsonNode.Parse(File.ReadAllText(inputPath))!.AsArray();
@@ -50,7 +68,7 @@ internal static class SessionBusinessCases
                 JsonObject skills = [];
                 foreach (var (id, rows) in session.ServerSkillSnapshot())
                     skills[id.ToString(CultureInfo.InvariantCulture)] = FieldCases.Canonical(rows);
-                JsonObject state = new() { ["events"] = FieldCases.Canonical(events.Select(row => row.ToPayload()).ToArray()),
+                JsonObject state = new() { ["events"] = FieldCases.Canonical(events.Select(ReferencePayload).ToArray()),
                     ["skills"] = skills, ["merged"] = session.MergedBattleActive,
                     ["tracked"] = new JsonArray(session.TrackedEnemyInstanceIds.Order().Select(id => JsonValue.Create((ulong)id)).ToArray()) };
                 if (config["scene_state"]?.GetValue<bool>() == true)

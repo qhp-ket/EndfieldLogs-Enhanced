@@ -77,6 +77,11 @@ internal static class ResourceAllocation
                 var (_, row, end) = ordered[cursor++];
                 var id = Text(row, "target_actor_id");
                 if (!targets.TryGetValue(id, out var book)) targets[id] = book = new(weights);
+                if (row.Get("attachment") is EvidenceText && row.Get("remaining_layers") is EvidenceInteger)
+                {
+                    book.Reduce(row);
+                    continue;
+                }
                 if (end)
                 {
                     special.Detach(row, book);

@@ -6,7 +6,9 @@ using EndfieldLogs.Capture;
 using EndfieldLogs.Capture.Cryptography;
 using EndfieldLogs.Capture.Framing;
 using EndfieldLogs.Capture.Workers;
+using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Models;
+using EndfieldLogs.Core.Tracing;
 using EndfieldLogs.Native.Capture;
 using EndfieldLogs.Native.Processes;
 using EndfieldLogs.Protocol;
@@ -37,6 +39,44 @@ internal static class CaptureRuntimeSpecs
     private static readonly FlowKey First = new(new("192.0.2.1", 30001), new("203.0.113.1", 30000));
     private static byte[] Frame(byte[] head, byte[] body) => [(byte)head.Length, (byte)body.Length, (byte)(body.Length >> 8), ..head, ..body];
     private static void Wait(Task task) => task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult();
+
+    private static void CaptureTransitions(MessageRegistry registry, Action<bool, string> check)
+    {
+        var header = new TraceHeader("synthetic", 1, null, "csharp", "test", "UTC", 0, new Dictionary<string, string>());
+        List<TraceEvent> events = [];
+        using var recording = TraceRecording.CreateStructured(events.AddRange, header);
+        CaptureFlowSession flow = new((selected, output) => new(selected, "test", registry, bytes => bytes,
+            _ => throw new InvalidOperationException(), output, new()), recording, () => { }, clock: () => 2000);
+        flow.Observe(new(true, First));
+        flow.Process(new(1000, First.Client, First.Server, 0, Frame([], []), "synthetic"));
+        flow.Observe(new(true, null));
+        flow.Process(new(1001, First.Client, First.Server, 0, Frame([], []), "synthetic"));
+        flow.Observe(new(true, First));
+        var other = new FlowKey(new("192.0.2.1", 30002), First.Server);
+        flow.Observe(new(true, other));
+        flow.Observe(new(false, null));
+        flow.Observe(new(true, other));
+        var changes = events.Select(row => row.Data.Get("capture_transition")).OfType<EvidenceObject>().ToArray();
+        check(events.Count == 4 && changes.Length == 3 && changes[0].Fields.Count == 4 &&
+            changes[0].Get("reason") is EvidenceText { Value: "flow_not_observed" } &&
+            changes[0].Get("same_endpoints") is EvidenceBoolean { Value: true } &&
+            changes[0].Get("buffered_packets").Equals(new EvidenceInteger(2)) &&
+            changes[0].Get("previously_submitted_packets").Equals(new EvidenceInteger(1)),
+            "Only a transition adds evidence and distinguishes a new packet from one fed to the last session");
+        check(changes[1].Get("reason") is EvidenceText { Value: "flow_changed" } &&
+            changes[1].Get("same_endpoints") is EvidenceBoolean { Value: false } &&
+            changes[2].Get("reason") is EvidenceText { Value: "process_not_observed" } &&
+            changes.All(change => !PythonSortedJson.Serialize(change).Contains(First.Client.Ip)),
+            "Connection observations, not network addresses or unobserved causes, are written to the trace");
+        flow.Observe(new(true, null));
+        for (var i = 0; i < 8192; i++)
+            flow.Process(new(2000 + i, First.Client, First.Server, 0, Frame([], []), "synthetic"));
+        flow.Observe(new(true, First));
+        check(events[^1].Data.Get("capture_transition") is EvidenceObject rollover &&
+            rollover.Get("buffered_packets").Equals(new EvidenceInteger(8192)) &&
+            rollover.Get("previously_submitted_packets").Equals(new EvidenceInteger(0)),
+            "Previously submitted packets are no longer counted once evicted from the discovery queue");
+    }
 
     public static void Run(Action<bool, string> check)
     {
@@ -73,6 +113,7 @@ internal static class CaptureRuntimeSpecs
         List<string> lines = [];
         using var recording = new TraceRecording(line => { lines.Add(line); live.FeedLine(line); }, timeZone: TimeZoneInfo.Utc);
         MessageRegistry registry = new("[{\"msg_id\":1,\"class_name\":\"CS_BATTLE_OP\"}]", "[]");
+        CaptureTransitions(registry, check);
         var key = Enumerable.Range(0, 32).Select(index => (byte)index).ToArray(); byte[] nonce = new byte[12];
         var resets = 0;
         CaptureFlowSession flow = new((selected, output) => new(selected, Guid.NewGuid().ToString(), registry, bytes => bytes, _ => key, output, new RuntimeMetrics()),

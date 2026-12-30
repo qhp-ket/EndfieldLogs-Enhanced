@@ -13,6 +13,8 @@ public sealed partial class TraceRecording : IDisposable
     private readonly TraceBridge bridge;
     internal Action<System.Numerics.BigInteger, string>? SkillStarted { set => bridge.SkillStarted = value; }
     internal Action<BuffChange>? BuffChanged { set => bridge.BuffChanged = value; }
+    internal string ResolveBuff(EndfieldLogs.Core.Compatibility.EvidenceValue text,
+        EndfieldLogs.Core.Compatibility.EvidenceValue number) => bridge.ResolveBuff(text, number);
     private readonly Action<string>? liveSink;
     private readonly Action? onChanged;
     private StreamWriter? writer;
@@ -61,10 +63,9 @@ public sealed partial class TraceRecording : IDisposable
     {
         Execute(() => bridge.Handle(value));
     }
-    public void BeginSession(long timestampMs)
-    {
-        Execute(() => bridge.BeginCaptureSession(timestampMs));
-    }
+    public void BeginSession(long timestampMs) => BeginSession(timestampMs, null);
+    internal void BeginSession(long timestampMs, CaptureTransition? transition) =>
+        Execute(() => bridge.BeginCaptureSession(timestampMs, transition));
     public void EndSession(long? timestampMs = null)
     {
         Execute(() => bridge.EndCaptureSession(timestampMs));

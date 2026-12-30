@@ -22,28 +22,22 @@ internal sealed class Typhoeus
     private readonly Dictionary<string,Origin> bursts = [];
     private readonly Dictionary<string,string> forcedIds = [];
     private readonly Dictionary<string,Origin> consumed = [];
-    private readonly Dictionary<string,Origin> triggers = [];
+    private readonly InspirationGains gains = new();
     private readonly Dictionary<string, double> shotRates = [];
     private double stamp = -1, cast = -1, reload = -1;
     private bool volleyStarted;
     private (string Target, Origin? Arrow)? firstTarget;
-    private int gained, pendingConsumption;
     private Origin? combo;
 
-    internal static bool Tracked(string key) => key is Energy or Ammo or ArrowField or Consumption or Burst or Forced;
+    internal static bool Tracked(string key) => key is Energy or Ammo or ArrowField or Consumption or Burst or Forced
+        or Energy + "_buffer_1" or Energy + "_buffer_3";
     internal Origin? Effect(int line) => fields.GetValueOrDefault(line);
 
     private void Advance(double time, bool converting)
     {
         // A combo can immediately spend the last point in the same packet.
         if (stamp == time && !converting) return;
-        // One simultaneous burst on several enemies generates only one point.
-        if (triggers.Count > 0 && points.Count < 8) points.Add(Origin.Pool(triggers.Values,triggers.Count));
-        foreach (var source in consumed.Values)
-            if (points.Count < 8) points.Add(source);
-        for (int i = Math.Min(1, triggers.Count) + consumed.Count; i < gained && points.Count < 8; i++) points.Add(Native);
-        gained = pendingConsumption = 0;
-        triggers.Clear();
+        gains.Apply(points, Native);
         consumed.Clear();
         forcedIds.Clear();
         stamp = time;
@@ -68,12 +62,13 @@ internal sealed class Typhoeus
         }
         if (!Tracked(key) && key is not (Combo or AirCombo or Ult or AirUlt)) return;
         var time = Number(row,"ts_ms");
+        var line = Number(row, "line_no");
         var target = Text(row,"target_actor_id");
         var bb = row.Get("bb_values") as EvidenceObject;
         Advance(time, key is Combo or AirCombo);
         if (key == Burst)
         {
-            triggers[target] = book.Attached("natural",time) ?? new([""]);
+            gains.Burst(line, target, book.Attached("natural",time) ?? new([""]));
             book.ClearEndedSpell(time);
             return;
         }
@@ -81,17 +76,20 @@ internal sealed class Typhoeus
         switch (key)
         {
             case Energy:
-                gained += Math.Max(1,Layers(Number(bb,"count")));
+                gains.Observed(line, Math.Max(1, Layers(Number(bb,"count"))));
+                break;
+            case Energy + "_buffer_1" or Energy + "_buffer_3":
+                gains.BurstGrant(line);
                 break;
             case Consumption:
                 // Actions 15/21 place this marker on the shooter. The following
                 // damage action identifies the enemy whose natural layer was spent.
-                pendingConsumption++;
+                gains.MarkConsumption(line);
                 break;
             case Forced:
                 forcedIds[target] = Text(row,"uid");
                 // The passive generates fresh energy. Never feed old arrow ownership back into it.
-                triggers[target] = Native;
+                gains.Burst(line, target, Native);
                 break;
             case Combo or AirCombo:
                 volleyStarted = false;
@@ -139,11 +137,8 @@ internal sealed class Typhoeus
             if (firstTarget != null) volleyStarted = false;
             firstTarget = (target, arrow);
         }
-        if (stamp == time && pendingConsumption > 0 && !consumed.ContainsKey(target))
-        {
-            pendingConsumption--;
-            consumed[target] = victim?.TakeNatural(time) ?? new([""]);
-        }
+        if (stamp == time && !consumed.ContainsKey(target) && gains.Consume(victim, time) is { } spent)
+            consumed[target] = spent;
         if (stamp == time && forcedIds.Remove(target,out var uid) && uid.Length > 0)
         {
             var calc = hit.Get("calc_bb_values") as EvidenceObject;

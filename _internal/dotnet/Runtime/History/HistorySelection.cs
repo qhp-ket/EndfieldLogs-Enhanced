@@ -32,7 +32,7 @@ public static class HistorySelection
         {
             var chain = TraceVolumes.Resolve(record.FilePath, token);
             if (!TraceVolumes.SameSources(record.StructuredSource, chain)) throw new InvalidDataException("trace 分卷已变化，请刷新记录后重新加载");
-            foreach (var item in TraceVolumes.ReadEvents(chain, token))
+            foreach (var item in CaptureReplay.Events(TraceVolumes.ReadEvents(chain, token)))
             {
                 if (ordinal == record.SourceStartLine) selected.AddRange(prefix.HistoryEventContext());
                 if (ordinal < record.SourceEndLine) Accept(item);
@@ -51,18 +51,25 @@ public static class HistorySelection
         var zone = TimeZoneInfo.CreateCustomTimeZone("session-selection", TimeSpan.FromMinutes(offset), "session-selection", "session-selection");
         using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         TraceBridge bridge = new(_ => throw new InvalidOperationException("Selection emitted legacy text"), identities, zone, eventSink: Accept);
-        foreach (var raw in SessionVolumes.ReadLines(session, token, allowAppend: record.SourcePrefixSha256.Length > 0).Take(record.SourceEndLine))
+        var consumed = 0;
+        IEnumerable<string> VerifiedLines()
         {
-            token.ThrowIfCancellationRequested();
+            // Every original line participates in the integrity check, including replays.
+            foreach (var raw in SessionVolumes.ReadLines(session, token, allowAppend: record.SourcePrefixSha256.Length > 0).Take(record.SourceEndLine))
+            {
+                hash.AppendData(Encoding.UTF8.GetBytes(raw.TrimEnd('\r') + "\n"));
+                consumed++;
+                yield return raw;
+            }
+        }
+        foreach (var (line, row) in CaptureReplay.SessionRows(VerifiedLines(), token))
+        {
+            ordinal = line;
             if (ordinal == record.SourceStartLine) selected.AddRange(prefix.HistoryEventContext());
-            hash.AppendData(Encoding.UTF8.GetBytes(raw.TrimEnd('\r') + "\n"));
-            EvidenceValue value;
-            try { value = EvidenceJson.Parse(raw); } catch (FormatException) { ordinal++; continue; }
-            if (value is not EvidenceObject row) throw new InvalidDataException("日志事件应为对象");
-            bridge.Handle(row); ordinal++;
+            bridge.Handle(row);
         }
         bridge.EndCaptureSession();
-        if (ordinal != record.SourceEndLine || record.SourcePrefixSha256.Length > 0
+        if (consumed != record.SourceEndLine || record.SourcePrefixSha256.Length > 0
             && Convert.ToHexStringLower(hash.GetCurrentHash()) != record.SourcePrefixSha256)
             throw new InvalidDataException("所选战斗的原始 session 内容已变化，请刷新记录后重新加载");
         return new(selected, offset);

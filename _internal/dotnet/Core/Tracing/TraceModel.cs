@@ -9,7 +9,7 @@ namespace EndfieldLogs.Core.Tracing;
 public static class TraceModel
 {
     internal static readonly HashSet<string> Identities = new(["attacker_id", "target_id", "event_inst_id", "event_owner_id", "part_inst_id", "buff_inst_id", "entity_id", "object_id", "weapon_id", "gem_id", "gem_weapon_id", "owner_id", "skill_inst_id", "source_actor_id", "operation_owner_id", "environment_inst_id", "projectile_id", "game_inst_id", "game_unique_id", "interactive_obj_id", "npc_proxy_id", "npc_obj_id", "battle_inst_id"], StringComparer.Ordinal);
-    internal static readonly HashSet<string> OpaqueFields = new(["bb", "debug", "debug_args", "processor_debug_args", "invalid_fields", "normalization_errors"], StringComparer.Ordinal);
+    internal static readonly HashSet<string> OpaqueFields = new(["bb", "debug", "debug_args", "processor_debug_args", "invalid_fields", "normalization_errors", "initial_blackboard", "assignment_extra"], StringComparer.Ordinal);
     private static readonly HashSet<string> Integers = new(["operation_seq", "operation_generation", "generation", "client_tick_ms",
         "tick_ms", "client_ts", "server_ts", "logical_ts", "message_id", "hit_seq", "detail_index", "action_id", "skill_level",
         "template_int_id", "original_template_int_id", "damage_unit_index", "char_level", "weapon_lv", "slot", "potential", "refine", "breakthrough"], StringComparer.Ordinal);
@@ -121,6 +121,9 @@ public static class TraceModel
         var context = item.Source.Fields.ToDictionary();
         if (item.ClientTickMs is long tick) context["client_tick_ms"] = new EvidenceInteger(tick);
         var fields = data.Fields.ToDictionary();
+        if (item.Type == "buff_unresolved" && data.Get("origin") is EvidenceObject origin)
+            foreach (var name in new[] { "action_id", "trigger_type" })
+                if (origin.Fields.TryGetValue(name, out var value)) fields.TryAdd(name, value);
         foreach (var (key, common) in new[] { ("operation_seq", "operation_seq"), ("client_tick_ms", "client_tick_ms"), ("packet_session_id", "session_id") })
             if (!fields.ContainsKey(key) && context.TryGetValue(common, out var value)) fields[key] = value;
         if (data.Get("observation") is EvidenceObject observation)

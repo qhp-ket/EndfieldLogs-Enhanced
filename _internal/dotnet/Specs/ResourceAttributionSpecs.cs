@@ -18,6 +18,9 @@ internal static partial class ResourceAttributionSpecs
     internal static void Run(Action<bool,string> check)
     {
         ConversionChains(check);
+        IndependentLevels(check);
+        RepeatedApplications(check);
+        BatchOrder(check);
         Kaitian(check);
         const string chen = "chr_0005_chen", actor = "chr_admin", pulse = "buff_common_energy_shard_attached_pulse";
         var records = Enumerable.Range(1, 4).Select(i => Buff(Guard, chen, i, i == 1 ? "1" : "")).ToList();
@@ -82,7 +85,7 @@ internal static partial class ResourceAttributionSpecs
         tracker.Observe(Buff(Thunder, Minghe, 6, "43"));
         tracker.Observe(Buff(Crush, actor, 7, "44"));
         var detonation = Hit(Explosion, Minghe, """ "dynamic_bb_values":{"7":3.3,"8":6.6}, """);
-        check(tracker.Direct(detonation)?.Weights is { } weights && weights[Minghe] == 2d/3 && weights[chen] == 1d/3 && tracker.Direct(detonation) == null,
+        check(tracker.Direct(detonation)?.Weights is { } weights && weights[Minghe] == .75 && weights[chen] == .25 && tracker.Direct(detonation) == null,
             "Thunder inherits the native level, converter and consumed layer, then clears on explosion");
         check(!StatusEffect(Conduct, "physical") && !StatusEffect(Conduct, "ether") && StatusEffect(Conduct, "fire"),
             "Minghe keeps the special physical and ether benefits");

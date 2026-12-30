@@ -25,14 +25,15 @@ public sealed class BuffPacketObservations(BuffInstanceState state, Func<BuffRec
         return true;
     }
 
-    public void ObserveUnresolved(IReadOnlyDictionary<string, string> fields, int lineNumber, long timestampMs)
+    public void ObserveUnresolved(IReadOnlyDictionary<string, string> fields, int lineNumber, long timestampMs,
+        string reason = "unresolved_buff_action_phase")
     {
         state.UnresolvedActions.Add(new(BuffEvidence.Object(
             ("uid", BuffEvidence.Text(fields.GetValueOrDefault("uid"))), ("seq", BuffEvidence.Text(fields.GetValueOrDefault("seq"))),
             ("ts_ms", new EvidenceInteger(timestampMs)), ("line_no", new EvidenceInteger(lineNumber)),
             ("trigger_type", BuffEvidence.Text(fields.GetValueOrDefault("triggerType"))), ("action_id", BuffEvidence.Text(fields.GetValueOrDefault("actionId"))),
             ("target_actor_id", BuffEvidence.Text(fields.GetValueOrDefault("ownerId"))), ("source_actor_id", BuffEvidence.Text(fields.GetValueOrDefault("srcId"))),
-            ("reason", new EvidenceText("unresolved_buff_action_phase")))));
+            ("reason", new EvidenceText(reason)))));
     }
     public bool Observe(string line, int lineNumber, long timestampMs)
     {

@@ -89,11 +89,15 @@ public sealed partial class TraceBridge
     }
     private void ClearBattle() { battleActive = false; battleStartTs = null; battleStartTick = null; dungeonEmitted = false; }
     private void ClearOfficial() { officialActive = officialExpected = false; officialObservedStart = null; officialGameId = ""; }
-    private void TimerReset(long ts, string source, BigInteger? scene = null, EvidenceObject? origin = null)
+    private void TimerReset(long ts, string source, BigInteger? scene = null, EvidenceObject? origin = null,
+        CaptureTransition? transition = null)
     {
         if (eventOutput is not null)
         {
             var data = Make(("phase", "reset"), ("source", source)).Fields.ToDictionary();
+            if (structuredV3 && transition is { } change)
+                data["capture_transition"] = Make(("reason", change.Reason), ("same_endpoints", change.SameEndpoints),
+                    ("buffered_packets", change.Buffered), ("previously_submitted_packets", change.PreviouslySubmitted));
             if (scene is { } number) data["scene_num_id"] = new EvidenceInteger(number);
             EmitStructured(ts, "battle_timer", new(data), origin ?? Make());
         }

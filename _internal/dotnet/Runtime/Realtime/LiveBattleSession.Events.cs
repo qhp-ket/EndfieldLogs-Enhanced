@@ -51,7 +51,8 @@ public sealed partial class LiveBattleSession
 
     private static string? Phase(TraceEvent item) => (item.Data.Get("phase") as EvidenceText)?.Value;
     private static bool EventContext(TraceEvent item) => item.Type is "dungeon" or "battle_result" or "squad" or "entity_stats"
-        or "loadout_group" or "loadout_slot" or "loadout_stats" or "buff_start" or "buff_blackboard"
+        or "loadout_group" or "loadout_slot" or "loadout_stats" or "buff_start" or "buff_blackboard" or "buff_apply"
+        or "buff_creation" or "buff_origin" or "buff_enable" or "buff_keyword" or "buff_reduce" or "buff_end"
         or "legacy_attribute_modifier" or "legacy_damage_modifier";
     private static bool EventBoundary(TraceEvent item) => item.Type == "battle_timer" && Phase(item) is "start" or "end" or "reset"
         || item.Type == "official_timer" && Phase(item) == "end";
@@ -79,8 +80,27 @@ public sealed partial class LiveBattleSession
         }
         List<TraceEvent> kept = [];
         if (sync >= 0 && sync < boundary) kept.Add(events[sync]);
+        // Keep state transitions for starts in this prefix, never orphan ends from
+        // a previous fight. Older traces store the creation proof as separate rows.
+        HashSet<string> started = new(StringComparer.Ordinal);
         for (var i = boundary + 1; i < events.Count; i++)
-            if (i == sync || EventContext(events[i])) kept.Add(events[i]);
+        {
+            var item = events[i];
+            if (i != sync && !EventContext(item)) continue;
+            if (item.Type is "buff_apply" or "buff_start" or "buff_creation" or "buff_origin"
+                or "buff_enable" or "buff_keyword" or "buff_reduce" or "buff_end")
+            {
+                var data = item.Data.Get("observation") as EvidenceObject ?? item.Data;
+                var uid = (data.Get("buff_inst_id") as EvidenceText)?.Value;
+                if (item.Type is "buff_apply" or "buff_start")
+                {
+                    if (uid != null) started.Add(uid);
+                }
+                else if (uid == null || !started.Contains(uid)) continue;
+                else if (item.Type == "buff_end") started.Remove(uid);
+            }
+            kept.Add(item);
+        }
         return kept.ToArray();
     }
 

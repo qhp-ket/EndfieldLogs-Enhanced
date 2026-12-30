@@ -9,7 +9,7 @@ public static class StructuredSkill
     public static void Accept(TraceEvent item, int evidenceIndex, SkillObservationState skills, PacketObservationState packets)
     {
         if (item.Type is not ("skill_cast" or "atb" or "poise")) throw new InvalidDataException("Expected skill/resource event");
-        foreach (var key in new[] { "owner_id", "skill_inst_id", "attacker_id" })
+        foreach (var key in new[] { "owner_id", "skill_inst_id", "attacker_id", "source_actor_id" })
             if (item.Data.Get(key) is not EvidenceNull && (item.Data.Get(key) is not EvidenceText id || id.Value.Length == 0 || id.Value.Any(unit => unit is < '0' or > '9')))
                 throw new InvalidDataException("Instance identities must be decimal strings");
         if (item.Type == "skill_cast" && (item.Data.Get("phase") is not EvidenceText { Value: "start" or "end" } || !item.Data.Fields.ContainsKey("skill_inst_id")))

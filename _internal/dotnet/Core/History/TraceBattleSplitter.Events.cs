@@ -40,7 +40,11 @@ public static partial class TraceBattleSplitter
             Row row = new(index, absolute, hint, hit, item.Type == "dungeon", marker == "OFFICIAL_TIMER_START",
                 marker == "GAME_TIMER_START", marker == "OFFICIAL_TIMER_END", marker == "GAME_TIMER_END",
                 marker is "GAME_TIMER_RESET" or "GAME_INST_RESTART" or "GAME_INST_LEAVE", elapsed > 0 ? elapsed : null,
-                fields.GetValueOrDefault("gameId"), fields.GetValueOrDefault("challengeStartTs"), fields.GetValueOrDefault("source"), fields.GetValueOrDefault("startMs"));
+                fields.GetValueOrDefault("gameId"), fields.GetValueOrDefault("challengeStartTs"), fields.GetValueOrDefault("source"), fields.GetValueOrDefault("startMs"))
+            {
+                EnemyAttack = hit && item.Data.Get("actors") is EvidenceObject actors
+                    && actors.Get("attacker") is EvidenceText actor && ActorIdentity.IsEnemyAttack(null, actor.Value)
+            };
             rows.Add(row);
             if (hit) { hits.Add(row); hitTimes[index] = item.CapturedAtMs; }
             if (item.Type is "loadout_slot" or "loadout_stats") loadouts.Add(index);

@@ -7,7 +7,7 @@ internal static class TraceV2Specs
     private static EvidenceObject Obj(string text) => (EvidenceObject)EvidenceJson.Parse(text);
     public static void Run(Action<bool, string> check)
     {
-        TraceHeader header = new("v2-test", 1, null, "csharp", "test", "UTC", 0, new Dictionary<string, string>());
+        TraceHeader header = new("v2-test", 1, null, "csharp", "test", "UTC", 0, new Dictionary<string, string>(), 2);
         var data = Obj("""{"actors":{"attacker_id":"101","target_id":"201"},"action":{"skill":"skill_template"},"evidence":{"debug":{"entity_ref":88}},"same_number":101}""");
         TraceEvent[] events = [new(1, 1000, "damage", data, Obj("""{"session_id":"捕获一","owner_id":"101","operation_seq":8}""")),
             new(2, 999, "damage", data, Obj("""{"session_id":"捕获一","owner_id":"101","operation_seq":9}""")),

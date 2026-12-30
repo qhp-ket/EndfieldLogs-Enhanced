@@ -55,7 +55,7 @@ internal static partial class ResourceAttributionSpecs
             ResourceAllocation.Apply(shot, [fire[0], Row(burn, Other, 6, 75, end: 100,
                 extra: """ "end_is_observation_boundary":true, """)]).Totals.Count == 2,
             "An active status or report boundary alone cannot confirm a spend");
-        foreach (var actor in new[] { QingtingConduction.Pelica, "chr_0035_liino" })
+        foreach (var actor in new[] { ConductionSignals.Pelica, "chr_0035_liino" })
         {
             var direct = ResourceAllocation.Apply(shot, [pulse[0],
                 Row(Conduct, actor, 2, 50, uid: "9", end: 100, bb: """{"count":1,"consumed_layer":0}""")]);

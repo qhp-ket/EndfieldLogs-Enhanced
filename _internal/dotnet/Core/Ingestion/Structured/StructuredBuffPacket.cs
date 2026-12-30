@@ -23,7 +23,8 @@ public static class StructuredBuffPacket
             if (observation.Get(key) is not EvidenceNull && (observation.Get(key) is not EvidenceText id || id.Value.Length == 0 || id.Value.Any(unit => unit is < '0' or > '9')))
                 throw new InvalidDataException("Instance identities must be decimal strings");
         var data = TraceModel.Data(item);
-        if (item.Type == "buff_unresolved") packets.ObserveUnresolved(UnresolvedFields(data), evidenceIndex, item.CapturedAtMs);
+        if (item.Type == "buff_unresolved") packets.ObserveUnresolved(UnresolvedFields(data), evidenceIndex, item.CapturedAtMs,
+            (data.Get("reason") as EvidenceText)?.Value ?? "unresolved_buff_action_phase");
         else packets.Observe(item.Type, BuffPacketWire.Observation(data), evidenceIndex, item.CapturedAtMs);
     }
 }

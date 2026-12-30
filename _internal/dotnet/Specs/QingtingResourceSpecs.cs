@@ -6,7 +6,7 @@ internal static partial class ResourceAttributionSpecs
 {
     private static void QingtingChain(Action<bool,string> check)
     {
-        const string z = Qingting.Actor, p = QingtingConduction.Pelica;
+        const string z = Qingting.Actor, p = ConductionSignals.Pelica;
         var signals = new ResourceSignals();
         void Signal(int line, int ms, string type, string data) =>
             signals.Observe(line, new(line, ms, type, Obj(data), Obj("{}")));
@@ -31,9 +31,9 @@ internal static partial class ResourceAttributionSpecs
             var hit = Ordinary(Range(action));
             var result = ResourceAllocation.Apply(hit,rows,signals.Snapshot());
             // Half the swords are native (20% eligible); half inherited (100%).
-            // Half of 60,000 goes to the three weighted providers, including self.
-            check(Math.Abs(result.Totals[Provider]-10000)<1e-6 && Math.Abs(result.Totals[p]-10000)<1e-6 &&
-                Math.Abs(result.Totals[z]-80000)<1e-6 && result.Totals["chr_support"]==28000,
+            // Pelica owns one whole rank. Only the other rank shares the converter vote.
+            check(Math.Abs(result.Totals[Provider]-7500)<1e-6 && Math.Abs(result.Totals[p]-15000)<1e-6 &&
+                Math.Abs(result.Totals[z]-77500)<1e-6 && result.Totals["chr_support"]==28000,
                 $"Ultimate strike {action} uses the cast snapshot, not the pool after a sword's death");
             var off = ResourceAllocation.Apply(hit,rows,signals.Snapshot(),new(IncludeSkillConverter:false));
             check(Math.Abs(off.Totals[Provider]-15000)<1e-6 && Math.Abs(off.Totals[p]-15000)<1e-6,
@@ -48,7 +48,7 @@ internal static partial class ResourceAttributionSpecs
         book.Observe(Row(Conduct,p,2,30,uid:"10",end:30,bb:"""{"count":1,"consumed_layer":0}"""));
         check(book.Attached("pulse",30)?.Owners.Single()==Provider && book.Effect(2)==null,
             "A direct Pelica rank cannot spend an unrelated pulse ending at the same time");
-        book.Observe(Row(QingtingConduction.PulseBurst,Other,3,30));
+        book.Observe(Row(ConductionSignals.PulseBurst,Other,3,30));
         book.Observe(Row(Conduct,z,4,30,uid:"11",end:50,bb:"""{"count":2}"""),new(2,false));
         check(book.Conduction?.Source.Owners.SequenceEqual([Provider,Other,z])==true,
             "An observed same-element burst can supply exactly one independently confirmed missing layer");
