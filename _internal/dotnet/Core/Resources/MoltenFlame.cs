@@ -3,7 +3,7 @@ using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
 
-internal sealed class MoltenFlame
+internal sealed class MoltenFlame(ResourceClock clock = default)
 {
     internal const string Actor = "chr_0016_laevat", Skill = Actor + "_normal_skill", UltSkill = Skill + "_during_ult";
     internal const string Absorb = "buff_" + Actor + "_absorb_fire_inflict", Energy = "buff_" + Actor + "_energy",
@@ -11,9 +11,10 @@ internal sealed class MoltenFlame
         Full = "buff_" + Actor + "_has_max_energy", Spend = "buff_" + Actor + "_remove_energy",
         Reset = Spend + "_out_of_fight", Burn = "buff_common_fire_fire_burning_triggered";
     private readonly List<Origin> energy = [];
-    // Overflow can displace the oldest source without ending the buff instance.
+    // Several observations can refer to the same unspent stock.
     private readonly HashSet<double> energyLines = [];
     private readonly Queue<Origin> absorbed = [];
+    private readonly Queue<int> pendingLayers = [];
     private readonly Dictionary<string, (double End, Origin Source)> burns = [];
     private double absorptionTime, passive = -1, marked = -1;
     private Origin? defeat;
@@ -29,20 +30,24 @@ internal sealed class MoltenFlame
     internal bool Released(double time, Origin layers)
     {
         if (time != passive) return false;
-        QueueLayers(time, layers);
+        foreach (var owner in layers.Owners)
+        {
+            if (pendingLayers.TryDequeue(out var slot)) energy[slot] = new([owner]);
+            else absorbed.Enqueue(new([owner]));
+        }
         return true;
     }
 
-    private void QueueLayers(double time, Origin layers)
+    private void ClearAbsorption()
     {
-        if (time != absorptionTime) absorbed.Clear();
-        absorptionTime = time;
-        foreach (var owner in layers.Owners) absorbed.Enqueue(new([owner]));
+        absorbed.Clear();
+        pendingLayers.Clear();
+        defeat = null;
     }
 
     internal void Observe(EvidenceObject row, ResourceProvenance book)
     {
-        var time = Number(row,"ts_ms");
+        var time = clock.Time(row);
         var key = Text(row,"event_key");
         if (key is Skill or UltSkill)
         {
@@ -52,21 +57,21 @@ internal sealed class MoltenFlame
         if (Text(row,"source_character_key") != Actor) return;
         if (absorptionTime != time)
         {
-            absorbed.Clear();
-            defeat = null;
+            ClearAbsorption();
+            absorptionTime = time;
         }
         switch (key)
         {
             case Reset:
                 passive = -1;
-                defeat = null;
+                ClearAbsorption();
                 energy.Clear();
                 energyLines.Clear();
                 Begin("", "");
                 burns.Clear();
-                absorbed.Clear();
                 break;
             case Passive:
+                ClearAbsorption();
                 passive = time;
                 break;
             case Absorb when book.Attached("fire",time) is { } fire:
@@ -89,14 +94,18 @@ internal sealed class MoltenFlame
                 {
                     energyLines.Add(Number(row, "line_no"));
                     if (defeat != null)
-                        LayerHistory.Grant(energy, 4, defeat, defeat.Owners.Length);
+                        LayerHistory.Fill(energy, 4, defeat, defeat.Owners.Length);
                     else if (time == passive)
-                        energy.Add(absorbed.TryDequeue(out var layer) ? layer : new Origin([""]));
+                    {
+                        // A partial reduction may be reported after its energy grant.
+                        if (!absorbed.TryDequeue(out var layer)) pendingLayers.Enqueue(energy.Count);
+                        energy.Add(layer ?? new Origin([""]));
+                    }
                     else
                     {
                         var total = Layers(Number(row.Get("bb_values") as EvidenceObject, "count"));
                         var count = Math.Clamp(total - energy.Count, 1, 4 - energy.Count);
-                        LayerHistory.Grant(energy, 4, new Origin([Actor]), count);
+                        LayerHistory.Fill(energy, 4, new Origin([Actor]), count);
                     }
                 }
                 defeat = null;
@@ -117,7 +126,7 @@ internal sealed class MoltenFlame
                     (source is not (Skill or UltSkill) || cast.Length != 0 && source != cast)) break;
                 if (Consume() is { } origin)
                 {
-                    burns[uid] = (ObservedEnd(row), origin);
+                    burns[uid] = (clock.End(row), origin);
                     book.Status.Burning = burns[uid];
                 }
                 break;
@@ -132,13 +141,14 @@ internal sealed class MoltenFlame
         if (!energyLines.Contains(line)) return;
         if (!consumed && (marked >= 0 || cast.Length != 0))
         {
-            marked = Number(row, "end_ts_ms");
+            marked = clock.End(row);
             Consume();
         }
         else
         {
             energy.Clear();
             energyLines.Clear();
+            ClearAbsorption();
         }
     }
 
@@ -169,14 +179,13 @@ internal sealed class MoltenFlame
         if (reserved > 0) empowered = Origin.Pool(energy.Take(reserved), 4);
         energy.Clear();
         energyLines.Clear();
-        absorbed.Clear();
-        defeat = null;
+        ClearAbsorption();
         return empowered;
     }
 
     internal Origin? Direct(EvidenceObject hit)
     {
-        var time = Number(hit,"ts_ms");
+        var time = clock.Time(hit);
         var key = Text(hit,"skill_key");
         var id = Text(hit, "event_inst_id");
         if (key == Burn && burns.TryGetValue(id, out var burn) && (burn.End == 0 || time <= burn.End))

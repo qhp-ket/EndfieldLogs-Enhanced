@@ -27,13 +27,7 @@ public sealed class HitAllocator(AllocationContextBuilder context, EffectStackPo
         baselines.CheckRemaining(state);
         AllocationMultipliers.Compute(state);
         var shares = LogMarginalAllocation.Allocate(state);
-        if (input.TrackResources && state.Attacker == Resources.ResourceRules.Minghe && state.Element == "pulse"
-            && PacketAllocationEvidence.Bucket("dmg_inc", state.Hit.Get("dpd_raw") as EvidenceObject) is double zone)
-        {
-            var own = zone - state.ExternalSums.GetValueOrDefault("dmg_inc");
-            if (double.IsFinite(own) && own > 1)
-                ((Dictionary<string,EvidenceValue>)state.Hit.Fields)["_resource_damage_factor"] = new EvidenceReal(own);
-        }
+        if (input.TrackResources) Resources.ResourceAllocation.RecordPersonalFactors(state);
         if (state.ResourceEffects != null) Resources.ResourceAllocation.RecordEffects(state);
         return new(state.Hit, state.Windows, explanation.Project(state, shares))
         {

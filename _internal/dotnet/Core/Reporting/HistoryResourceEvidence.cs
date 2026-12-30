@@ -2,6 +2,7 @@ using System.Numerics;
 using EndfieldLogs.Core.Allocation;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
+using EndfieldLogs.Core.Resources;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Reporting;
@@ -12,10 +13,10 @@ internal static class HistoryResourceEvidence
 {
     private static readonly string[] HitFields = ["line_no", "ts_ms", "skill_key", "skill_level", "action_id",
         "damage_unit_index", "event_inst_id", "event_owner_id", "dynamic_bb_values", "calc_bb_values",
-        "_resource_damage_factor", "_resource_effects"];
+        "_resource_damage_factor", "_resource_attack_basis", "_resource_effects"];
     private static readonly string[] RecordFields = ["line_no", "ts_ms", "uid", "event_key", "raw_event_key",
         "target_actor_id", "source_character_key", "source_skill_key", "skill_inst_id", "bb_values", "end_line_no",
-        "end_ts_ms", "end_is_observation_boundary", "snapshot_end_ts_ms", "snapshot_end_line_no"];
+        "end_ts_ms", "end_is_observation_boundary", "snapshot_update", "raw_duration_ms", "snapshot_end_ts_ms", "snapshot_end_line_no"];
     private static readonly IReadOnlyDictionary<BigInteger, EvidenceValue> Empty = new Dictionary<BigInteger, EvidenceValue>();
 
     private static Dictionary<string, EvidenceValue> Select(EvidenceObject row, string[] fields)
@@ -43,8 +44,29 @@ internal static class HistoryResourceEvidence
         if (hits.Any(row => row is null)) throw new InvalidDataException("伤害事件索引不完整");
         var records = evidence.Records.Where(row => Tracked(Text(row, "event_key")))
             .Select(row => (EvidenceValue)new EvidenceObject(Select(row, RecordFields))).ToArray();
+        var stamps = (evidence.Stamps ?? []).Select(s => (EvidenceValue)new EvidenceArray([
+            new EvidenceInteger(s.Line), new EvidenceInteger(s.Session), new EvidenceInteger(s.Operation), new EvidenceInteger(s.Tick)
+        ])).ToArray();
         return BuffEvidence.Object(("hits", new EvidenceArray(hits)), ("records", new EvidenceArray(records)),
-            ("signals", new EvidenceArray(evidence.Signals)));
+            ("signals", new EvidenceArray(evidence.Signals)), ("resource_clock", new EvidenceArray(stamps)));
+    }
+
+    private static ResourceStamp[] ReadClock(EvidenceObject input)
+    {
+        if (input.Get("resource_clock") is EvidenceNull) return [];
+        if (input.Get("resource_clock") is not EvidenceArray clock) throw new InvalidDataException("资源时钟无效");
+        var stamps = new ResourceStamp[clock.Items.Count];
+        for (var i = 0; i < stamps.Length; i++)
+        {
+            if (clock.Items[i] is not EvidenceArray { Items: [EvidenceInteger line, EvidenceInteger session,
+                    EvidenceInteger operation, EvidenceInteger tick] } ||
+                line.Value <= (i > 0 ? stamps[i-1].Line : 0) || line.Value > int.MaxValue ||
+                session.Value < 0 || session.Value > int.MaxValue || operation.Value < -1 || operation.Value > long.MaxValue ||
+                tick.Value < -1 || tick.Value > long.MaxValue)
+                throw new InvalidDataException("资源事件的时钟记录无效");
+            stamps[i] = new((int)line.Value, (int)session.Value, (long)operation.Value, (long)tick.Value);
+        }
+        return stamps;
     }
 
     internal static (ResourceEvidence Evidence, int[] Rows) Read(EvidenceObject report, EvidenceObject input, CancellationToken token)
@@ -80,6 +102,6 @@ internal static class HistoryResourceEvidence
             row => Text(row, "character_key"), row => Number(row, "total_rd"), StringComparer.Ordinal);
         DamageShareResult ordinary = new(hits, [], totals, BuffEvidence.Object());
         return (new(ordinary, new(hits, false), records.Items.OfType<EvidenceObject>().ToArray(),
-            signals.Items.OfType<EvidenceObject>().ToArray()), rows);
+            signals.Items.OfType<EvidenceObject>().ToArray(), ReadClock(input)), rows);
     }
 }

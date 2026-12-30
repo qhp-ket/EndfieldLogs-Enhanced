@@ -64,11 +64,14 @@
 /_development/docs/images/*
 !/_development/docs/images/combat-overlays.jpg
 !/_development/docs/csharp-migration.md
+!/_development/docs/operator-mechanics.md
+!/_development/docs/resource-attribution.md
 !/_development/docs/endaxis.md
 !/_development/docs/development-environment.md
 !/_development/docs/overlay-templates.md
 !/_development/docs/vision-hud.md
 !/_development/docs/portable-packaging.md
+!/_development/docs/release-process.md
 !/_development/docs/licensing.md
 !/_development/docs/runtime-resources.md
 !/_development/docs/snapshot-quality-contract.md

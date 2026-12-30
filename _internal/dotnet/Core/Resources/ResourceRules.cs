@@ -7,6 +7,7 @@ internal static class ResourceRules
 {
     internal const string Frozen = "buff_common_frozen", FrozenMarker = "buff_common_do_frozen";
     internal const string ForcedFreeze = "buff_common_cryst_cryst_frozen_triggered_do";
+    internal const string ForcedCorrosion = "buff_common_natural_natural_corrupt_do";
     internal const string Shatter = "buff_common_cryst_triggered_physical_break";
     internal const string Guard = Ingestion.AttachmentTemplate.Guard;
     internal const string Crush = "buff_physical_do_crushed";
@@ -23,13 +24,11 @@ internal static class ResourceRules
         EvidenceInteger i => (double)i.Value,
         _ => 0
     };
-    internal static double ObservedEnd(EvidenceObject row) =>
-        row.Get("end_is_observation_boundary") is EvidenceBoolean { Value: true } ? 0 : Number(row, "end_ts_ms");
     internal static int Layers(double n) => n is >= 1 and <= 12 && n == Math.Truncate(n) ? (int)n : 0;
     internal static string? Attachment(string key) => Ingestion.AttachmentTemplate.Element(key);
 
     internal static bool Tracked(string key) => Attachment(key) != null || Reaction(key) != null ||
-        SpecialResources.Tracked(key) || key is CorrosionConversion.Wrapper or CorrosionConversion.Alias
+        SpecialResources.Tracked(key) || key is LastRiteTalent.Key or LastRiteTalent.Child or CorrosionConversion.Wrapper or CorrosionConversion.Alias
             or CorrosionConversion.Physical or CorrosionConversion.Spell or Crush or Fracture or Thunder or Shatter or Frozen or FrozenMarker or "buff_common_try_natural_fire_triggered"
             or "buff_common_try_natural_cryst_triggered" or "buff_common_try_natural_pulse_triggered";
 
@@ -42,24 +41,41 @@ internal static class ResourceRules
         "buff_common_cryst_triggered" or "buff_common_cryst_fire_triggered" or "buff_common_cryst_pulse_triggered"
             or "buff_common_cryst_natural_triggered" or ForcedFreeze => "cryst",
         "buff_common_natural_triggered" or "buff_common_natural_fire_triggered" or "buff_common_natural_cryst_triggered"
-            or "buff_common_natural_pulse_triggered" or "buff_common_natural_natural_corrupt_do" => "natural",
+            or "buff_common_natural_pulse_triggered" or ForcedCorrosion => "natural",
         _ => null
     };
 
-    internal static bool DirectConduction(EvidenceObject row, string actor, int rank, EvidenceObject? bb)
+    // A directly applied status has exactly one owner, regardless of converter
+    // options. Check the raw template first: a normalized reaction is not innate.
+    internal static Origin? DirectSource(EvidenceObject row)
     {
-        if (Text(row, "event_key") != Conduct || Text(row, "raw_event_key") is not ("" or Conduct)) return false;
-        var zero = bb?.Get("consumed_layer") is EvidenceReal { Value: 0 } or EvidenceInteger { Value.IsZero: true };
-        return actor switch
+        var key = Text(row,"event_key");
+        var actor = Text(row,"source_character_key");
+        if (Text(row,"raw_event_key") is { Length: > 0 } raw && raw != key && Reaction(raw) != null) return null;
+        var bb = row.Get("bb_values") as EvidenceObject;
+        if (Number(bb,"consumed_layer") > 0) return null;
+        var skill = Text(row, "source_skill_key");
+        const string sweetpie = "chr_0040_sweetpie_combo_skill";
+        var direct = (key, actor) switch
         {
-            ConductionSignals.Pelica => rank == 1 && (zero || Text(row, "source_skill_key") == actor + "_combo_skill"),
-            "chr_0035_liino" => zero || Text(row, "source_skill_key") == actor + "_ultimate_skill_projhit_damage_02",
+            (Conduct, Minghe or ConductionSignals.Pelica) => Number(bb,"count") == 1,
+            (Conduct, "chr_0035_liino") => true,
+            (MoltenFlame.Burn, "chr_0006_wolfgd" or "chr_0040_sweetpie") => true,
+            (ForcedFreeze, "chr_0014_aurora") => true,
+            (ForcedFreeze, "chr_0017_yvonne") => bb?.Get("consumed_layer") is EvidenceReal { Value: 0 } or EvidenceInteger { Value.IsZero: true } ||
+                skill is "chr_0017_yvonne_combo_skill" or "buff_chr_0017_yvonne_combo_skill_finish",
+            (ForcedCorrosion, CorrosionConversion.Actor) => true,
+            (ForcedCorrosion, "chr_0032_lizhiyan") => skill == actor + "_ultimate_skill",
+            (Typhoeus.Burst, "chr_0040_sweetpie") =>
+                skill is sweetpie or sweetpie + "_projhit" or sweetpie + "_projhit_2" or sweetpie + "_projhit_3",
             _ => false
         };
+        return direct ? new([actor]) : null;
     }
 
     internal static bool ConsumesAttachment(string key, string actor, string school, string input) => key switch
     {
+        MoltenFlame.Burn => false,
         ForcedFreeze when actor == "chr_0024_deepfin" => input == "cryst",
         ForcedFreeze when actor == "chr_0017_yvonne" => input is "cryst" or "natural",
         Conduct => true,
@@ -78,13 +94,14 @@ internal static class ResourceRules
 
     internal static bool StatusEffect(string key, string element, string provider = "") => key switch
     {
+        LastRiteTalent.Key or LastRiteTalent.Child => provider == LastRiteTalent.Actor && element == "cryst",
         CorrosionConversion.Physical => provider == CorrosionConversion.Actor && element == "physical",
         CorrosionConversion.Spell => provider == CorrosionConversion.Actor && element is "cryst" or "pulse" or "natural" or "fire",
         Typhoeus.ArrowField => element == "natural",
         Fracture => element == "physical",
         Conduct or "buff_common_pulse_cryst_triggered" => element is "cryst" or "pulse" or "natural" or "fire",
         "buff_common_natural_fire_triggered" or "buff_common_natural_cryst_triggered"
-            or "buff_common_natural_pulse_triggered" or "buff_common_natural_natural_corrupt_do" => true,
+            or "buff_common_natural_pulse_triggered" or ForcedCorrosion => true,
         _ => false
     };
 

@@ -14,6 +14,13 @@ internal sealed class InspirationGains
         for (var i = 0; i < count; i++) receipts.Add(line);
     }
 
+    internal void ObserveStock(double line, int total, int previous)
+    {
+        // A blackboard count is cumulative. An explicit unnamed increment
+        // without that field still represents a single grant.
+        Observed(line, total == 0 ? 1 : Math.Clamp(total - previous - receipts.Count, 0, 8));
+    }
+
     internal void Burst(double line, string target, Origin source) => triggers.Add((line, target, source));
 
     internal void BurstGrant(double line) => burstGrants.Add(line);
@@ -42,6 +49,9 @@ internal sealed class InspirationGains
             for (var i = 0; i < burstGrants.Count; i++)
                 grants.Add((burstGrants[i], triggers.Count == burstGrants.Count ? triggers[i].Source : new([""])));
         }
+        // A confirmed consumption marker without a matching victim still
+        // occupies its slot. Never move the next provider into that vacancy.
+        while (pending.TryDequeue(out var unresolved)) grants.Add((unresolved, new([""])));
         grants.Sort((a, b) => a.Line.CompareTo(b.Line));
         // An energy row also reports a marked gain. Count only unmatched rows
         // as independent gains and preserve their position relative to the markers.
@@ -56,8 +66,7 @@ internal sealed class InspirationGains
             grants.Sort((a, b) => a.Line.CompareTo(b.Line));
         }
         foreach (var grant in grants)
-            if (points.Count < 8) points.Add(grant.Source);
-        pending.Clear();
+            LayerHistory.Fill(points, 8, grant.Source);
         grants.Clear();
         receipts.Clear();
         burstGrants.Clear();

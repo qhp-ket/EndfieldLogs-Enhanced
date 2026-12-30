@@ -9,18 +9,37 @@ namespace EndfieldLogs.Core.Resources;
 internal sealed class ResourceSignals(IReadOnlyDictionary<string, string>? squad = null)
 {
     private readonly AttachmentApplications applications = new();
+    private readonly ResourceClockCapture clock = new();
     private readonly List<EvidenceObject> events = [];
     private readonly HashSet<string> swords = [];
     internal EvidenceObject[] Snapshot() => events.ToArray();
+    internal ResourceStamp[] Stamps() => clock.Snapshot();
 
-    internal void Observe(int line, TraceEvent item)
+    internal void ObserveText(ResourceStamp stamp) => clock.ObserveText(stamp);
+
+    internal void Observe(int line, TraceEvent item, string? canonical = null)
+    {
+        if (clock.Begin(item)) swords.Clear();
+        var prior = events.Count;
+        ObserveSignal(line, item);
+        clock.Observe(line, item, events.Count != prior, canonical);
+    }
+
+    private void ObserveSignal(int line, TraceEvent item)
     {
         var data = item.Data;
+        if (item.Type == "buff_end" && Typhoeus.Removal(data) is { } removal)
+        {
+            events.Add(BuffEvidence.Object(("line_no", new EvidenceInteger(line)), ("event_key", new EvidenceText(removal)),
+                ("target_actor_id",data.Get("buff_inst_id")), ("ts_ms", new EvidenceInteger(item.CapturedAtMs))));
+            return;
+        }
         if (item.Type == "buff_reduce")
         {
             events.Add(BuffEvidence.Object(("line_no", new EvidenceInteger(line)), ("ts_ms", new EvidenceInteger(item.CapturedAtMs)),
                 ("target_actor_id", data.Get("target_id")), ("uid", data.Get("buff_inst_id")),
-                ("attachment", data.Get("template")), ("remaining_layers", data.Get("remaining_layers"))));
+                ("attachment", data.Get("template")), ("remaining_layers", data.Get("remaining_layers")),
+                ("reduce_layer", data.Get("reduce_layer"))));
             return;
         }
         if (item.Type == "buff_apply")
@@ -38,7 +57,27 @@ internal sealed class ResourceSignals(IReadOnlyDictionary<string, string>? squad
         var id = SkillWire.IdentityToken((detail ?? data).Get("entity_id"));
         switch (item.Type)
         {
-            case "skill_cast" when key is MoltenFlame.Skill or MoltenFlame.UltSkill && Text(data, "phase") == "start":
+            case "blackboard_calculation" when key == SiCombo.Area && Number(data, "action_id") is 19 or 22 &&
+                                                 Text(data, "key") == "combolayer_count":
+                events.Add(BuffEvidence.Object(("event_key", new EvidenceText(SiCombo.AttackCalc)),
+                    ("line_no",new EvidenceInteger(line)), ("ts_ms",new EvidenceInteger(item.CapturedAtMs)),
+                    ("target_actor_id",data.Get("owner_id")), ("action_id",data.Get("action_id")),
+                    ("value",data.Get("final_value"))));
+                return;
+            case "ability_spawn" when key == Thunder && Number(data, "action_id") == 4:
+                if (id is "unknown" or "0") return;
+                events.Add(BuffEvidence.Object(("event_key", new EvidenceText(ThunderBursts.Spawn)),
+                    ("line_no",new EvidenceInteger(line)), ("ts_ms",new EvidenceInteger(item.CapturedAtMs)),
+                    ("target_actor_id", data.Get("owner_id")), ("entity_id",new EvidenceText(id)),
+                    ("uid",new EvidenceText(SkillWire.IdentityToken(data.Get("event_inst_id"))))));
+                return;
+            case "skill_cast" when key is Explosion or SiCombo.Area && Text(data, "phase") is "start" or "end":
+                events.Add(BuffEvidence.Object(("event_key",new EvidenceText(key)), ("line_no",new EvidenceInteger(line)),
+                    ("ts_ms",new EvidenceInteger(item.CapturedAtMs)),
+                    ("target_actor_id",data.Get("owner_id")), ("phase",data.Get("phase")),
+                    ("skill_inst_id",new EvidenceText(SkillWire.IdentityToken(data.Get("skill_inst_id"))))));
+                return;
+            case "skill_cast" when key is MoltenFlame.Skill or MoltenFlame.UltSkill or PogranichnikCombo.Cast && Text(data, "phase") == "start":
                 events.Add(BuffEvidence.Object(("event_key", new EvidenceText(key)), ("line_no", new EvidenceInteger(line)),
                     ("ts_ms", new EvidenceInteger(item.CapturedAtMs)), ("target_actor_id", data.Get("owner_id")),
                     ("skill_inst_id", new EvidenceText(SkillWire.IdentityToken(data.Get("skill_inst_id"))))));
@@ -93,7 +132,7 @@ internal sealed class ResourceSignals(IReadOnlyDictionary<string, string>? squad
                 break;
             case "skill_cast" when Text(data, "phase") == "start" && key is
                 Qingting.Skill or Qingting.UltSkill or Typhoeus.Combo or Typhoeus.AirCombo
-                or Typhoeus.Ult or Typhoeus.AirUlt or "chr_0036_jsspsi_combo_skill":
+                or Typhoeus.Ult or Typhoeus.AirUlt or SiCombo.Cast:
                 id = Text(data, "owner_id");
                 break;
             case "blackboard_dynamic" when key is Qingting.Skill or Qingting.UltSkill &&

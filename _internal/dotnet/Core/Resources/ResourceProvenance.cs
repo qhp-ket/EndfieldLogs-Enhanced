@@ -30,21 +30,21 @@ internal sealed record Origin(string[] Owners, double Fraction = 1, double Until
     internal static Origin Pool(IEnumerable<Origin> items, int count) =>
         Mix(items.Take(count).Select(item => ((Origin?)item, 1d / count)).ToArray());
 
-    // A level that exists without converting the inputs keeps its own provenance.
-    // Mix by pre-cap levels, never by the number of votes inside the conversion.
-    internal static Origin WithIndependentLevel(Origin? converted, int layers, Origin? independent) =>
-        Mix((converted, (double)layers / (layers + 1)), (independent, 1d / (layers + 1)));
+    // Reserve one whole rank of the observed output. All inputs still vote
+    // inside the conversion, even when the rank cap limits its actual gain.
+    internal static Origin WithIndependentLevel(Origin? converted, int rank, Origin? independent) =>
+        Mix((converted, (rank - 1d) / rank), (independent, 1d / rank));
 }
 
-internal sealed class ResourceProvenance(ResourceWeights? options = null)
+internal sealed class ResourceProvenance(ResourceWeights? options = null, ResourceClock clock = default)
 {
     private readonly ResourceWeights weights = options ?? ResourceWeights.Default;
-    private sealed class Stack(string element, EvidenceObject first)
+    private sealed class Stack(string element, EvidenceObject first, double end)
     {
         internal readonly string Element = element;
         internal readonly List<string> Owners = []; // one identity per generation, including unknown slots
         internal readonly string Uid = Text(first, "uid");
-        internal double End = ObservedEnd(first);
+        internal double End = end;
         internal double EndLine = Number(first, "end_line_no");
         internal double Expires;
         // A same-element burst may have no separate attachment row. It is only
@@ -63,7 +63,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
     private double reductionTime = double.NaN;
     private readonly Dictionary<string, (string Key, string Actor, Origin Origin, double End)> instances = [];
     private readonly Dictionary<int, Origin> effects = [];
-    private readonly List<Origin> thunder = [];
+    internal ThunderStock? ThunderSource { get; private set; }
     internal (double Time, Origin Layers)? PulseConsumption { get; private set; }
     internal StatusConsumption Status { get; } = new();
     internal (double End, int Rank, Origin Source)? Conduction => Status.Conduction;
@@ -103,22 +103,31 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         if (AtConsumption(time)?.End == time) ClearSpell(time);
     }
 
-    internal void Reduce(EvidenceObject row)
+    internal Origin? Reduce(EvidenceObject row)
     {
         var element = Attachment(Text(row, "attachment"));
         var stack = element == "physical" ? physical : spell;
         var remaining = Layers(Number(row, "remaining_layers"));
-        var time = Number(row, "ts_ms");
+        var time = clock.Time(row);
         if (element == null || stack == null || stack.Element != element || stack.Uid != Text(row, "uid") ||
-            remaining == 0 || !stack.Available(time)) return;
+            remaining == 0 || !stack.Available(time) || remaining >= stack.Owners.Count) return null;
         if (reductionTime != time) { reducedNatural.Clear(); reductionTime = time; }
         // The consuming action can precede or follow its counter update. Reconcile
         // against the absolute count so it cannot remove the same layer twice.
-        while (stack.Owners.Count > remaining)
+        var count = stack.Owners.Count - remaining;
+        // An absolute counter can also repair a missed reduction. Only the
+        // confirmed delta belongs to the current consumer.
+        var delta = Layers(Number(row, "reduce_layer"));
+        if (delta > 0 && count > delta)
         {
-            if (element == "natural") reducedNatural.Enqueue(stack.Owners[0]);
-            stack.Owners.RemoveAt(0);
+            stack.Owners.RemoveRange(0, count - delta);
+            count = delta;
         }
+        var removed = stack.Owners.GetRange(0, count).ToArray();
+        stack.Owners.RemoveRange(0, count);
+        if (element == "natural")
+            foreach (var owner in removed) reducedNatural.Enqueue(owner);
+        return new(removed);
     }
 
     internal Origin? TakeNatural(double time)
@@ -130,11 +139,10 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         if (active.Owners.Count == 0) ClearSpell(time);
         return new([owner]);
     }
-    private double thunderExpires, thunderEnd;
-    private (double Time, int Count, Origin Source)? detonation;
-    private (double Time, string Actor, string School, string Element, Origin Origin)? reaction;
+    private (double Time, string Actor, string School, string Element, string Key, Origin Origin)? reaction;
     private CorrosionConversion? corrosion;
-    private Origin? freezeResource;
+    private LastRiteTalent? lastRite;
+    private (double Time, Origin Source)? freezeResource;
     private (double Time, string Actor, double Until, double Cap, int Count)? ordinary;
     private (double Time, string Actor, Stack Stack)? frozen;
 
@@ -147,11 +155,20 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
     {
         var key = Text(row, "event_key");
         PulseConsumption = null;
-        var time = Number(row, "ts_ms");
+        var time = clock.Time(row);
         var actor = Text(row, "source_character_key");
         var uid = Text(row, "uid");
         var bb = row.Get("bb_values") as EvidenceObject;
-        var end = ObservedEnd(row);
+        var end = clock.End(row);
+        if (key is LastRiteTalent.Key or LastRiteTalent.Child)
+        {
+            if (actor != LastRiteTalent.Actor) return;
+            var ending = AtConsumption(time) is { } current && current.End == time
+                ? current.Consume(current.Owners.Count) : null;
+            if ((lastRite ??= new()).Observe(row, time, ending) is { } vulnerability)
+                effects[(int)Number(row, "line_no")] = vulnerability;
+            return;
+        }
         if (key is CorrosionConversion.Wrapper or CorrosionConversion.Alias or CorrosionConversion.Physical or CorrosionConversion.Spell)
         {
             if (actor == CorrosionConversion.Actor) corrosion?.Observe(row, effects);
@@ -159,14 +176,10 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         }
         if (Attachment(key) is { } element)
         {
-            // A forced freeze has already consumed its batch. Its damage can
-            // follow a replacement attachment within the same millisecond.
-            if (element != "physical") reaction = null;
             ref var stack = ref (element == "physical" ? ref physical : ref spell);
-            // A real UID opens a group. Additional layers usually carry the sentinel UID.
-            if (stack is null || !stack.Available(time) || element != stack.Element || uid != "" && uid != stack.Uid)
-                stack = new(element, row);
-            else if (uid != "" && uid == stack.Uid)
+            var snapshot = row.Get("snapshot_update") is EvidenceBoolean { Value: true };
+            if (stack != null && uid != "" && uid == stack.Uid && element == stack.Element &&
+                (snapshot || stack.Available(time)))
             {
                 // A snapshot may be the only row carrying the final removal.
                 // It does not establish another application or extend the timer.
@@ -177,12 +190,18 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                 }
                 return;
             }
+            if (snapshot) return;
+            // A forced freeze has already consumed its batch. Its damage can
+            // follow a replacement attachment within the same game tick.
+            if (element != "physical") reaction = null;
+            if (stack is null || element != stack.Element || uid != "" || !stack.Available(time))
+                stack = new(element, row, end);
             if (stack.UnpairedPulse == (time, actor)) stack.UnpairedPulse = null;
             // EnhanceAndRefresh renews the entire stack even at the cap.
             var durationMs = Number(row, "raw_duration_ms");
             if (durationMs <= 0) durationMs = Number(bb, "duration") * 1000;
             stack.Expires = time + (durationMs > 0 ? durationMs : 20_000);
-            LayerHistory.Grant(stack.Owners, 4, actor);
+            LayerHistory.Refresh(stack.Owners, 4, actor);
             return;
         }
         if (key is "buff_common_try_natural_fire_triggered" or "buff_common_try_natural_cryst_triggered"
@@ -209,20 +228,15 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                 if (guard == releasedGuard) releasedGuard = null;
                 else physical = null;
             }
-            if (key == Crush && thunderEnd > 0 && thunderEnd == time && thunder.Count > 0)
-            {
-                detonation = (time, thunder.Count, Origin.Pool(thunder, thunder.Count));
-                thunder.Clear();
-                thunderEnd = 0;
-            }
+            if (key == Crush) ThunderSource?.Crush(time);
         }
         else if (key is Frozen or FrozenMarker)
         {
             // The reaction helper can end before the actual freeze. Carry its source
             // into the status that is removed by a subsequent physical break.
-            if (reaction is { School: "cryst" } cold && cold.Time == time && end > time)
+            if (freezeResource is { } cold && cold.Time == time && end > time)
             {
-                Status.Freeze(end, freezeResource, key == Frozen ? uid : null);
+                Status.Freeze(end, cold.Source, key == Frozen ? uid : null);
             }
         }
         else if (key == Shatter) origin = Status.Shatter(time);
@@ -230,9 +244,9 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         {
             string? reactionElement = null;
             var spentAttachment = false;
-            var directRank = school == "pulse" && DirectConduction(row, actor, count, bb);
+            var direct = DirectSource(row);
             var yvonne = school == "cryst" && actor == "chr_0017_yvonne";
-            if (!directRank && AtConsumption(time) is { } active && active.End == time &&
+            if (direct == null && AtConsumption(time) is { } active && active.End == time &&
                 ConsumesAttachment(key, actor, school, active.Element))
             {
                 var consumed = Layers(Number(bb, "consumed_layer"));
@@ -251,11 +265,14 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                 }
                 origin = active.Consume(forced || consumed > 0 ? consumed : active.Owners.Count);
                 spentAttachment = origin != null;
+                if (actor == LastRiteTalent.Actor && origin != null)
+                    (lastRite ??= new()).Spent(time, origin);
 
                 ClearSpell(time);
-                reaction = origin is null ? null : (time, actor, school, active.Element, origin);
+                reaction = origin is null ? null : (time, actor, school, active.Element, key, origin);
             }
-            else if (!directRank && reaction is { } prior && prior.Time == time && prior.Actor == actor && prior.School == school)
+            else if (direct == null && reaction is { } prior && prior.Time == time && prior.Actor == actor &&
+                     prior.School == school && prior.Key != key)
             {
                 origin = prior.Origin;
                 reactionElement = prior.Element;
@@ -268,54 +285,49 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                 else if (actor == "chr_0032_lizhiyan" && StatusEffect(key, "physical")) return;
             }
             if (key is "buff_common_natural_cryst_triggered" or "buff_common_natural_fire_triggered" or
-                "buff_common_natural_pulse_triggered" or "buff_common_natural_natural_corrupt_do")
-                (corrosion ??= new()).Register(end, actor, origin, weights);
-            if (key is "buff_common_fire_cryst_triggered" or "buff_common_fire_natural_triggered" or "buff_common_fire_pulse_triggered")
+                "buff_common_natural_pulse_triggered" or ForcedCorrosion)
+                (corrosion ??= new(clock)).Register(end, actor, origin, weights, direct);
+            if (key is "buff_common_fire_cryst_triggered" or "buff_common_fire_natural_triggered" or "buff_common_fire_pulse_triggered" ||
+                key == MoltenFlame.Burn && direct != null)
             {
-                var burning = weights.Convert(origin, actor, false);
+                var burning = direct ?? weights.Convert(origin, actor, false);
                 Status.Burning = burning != null && end > time ? (end, burning) : null;
             }
             if (school == "cryst")
             {
                 var converted = key == ForcedFreeze || yvonne && (reactionElement == "cryst" ||
                     Text(row, "source_skill_key") == "chr_0017_yvonne_normal_skill_projhit");
-                freezeResource = weights.Convert(origin, actor, converted);
-                Status.Freeze(end, freezeResource, "");
+                var source = direct ?? weights.Convert(origin, actor, converted);
+                freezeResource = source != null ? (time, source) : null;
+                Status.Freeze(end, source, "");
             }
             if (key is Conduct or "buff_common_pulse_cryst_triggered" or "buff_common_pulse_fire_triggered"
                 or "buff_common_pulse_natural_triggered" && count is >= 1 and <= 4)
             {
+                if (conversion is { Layers: > 0 } inputs && origin == null)
+                {
+                    // The skill read the stack, but this recording missed the
+                    // applications. Its converter vote still has a known denominator.
+                    origin = new(Enumerable.Repeat("", inputs.Layers).ToArray());
+                    reactionElement = "pulse";
+                    spentAttachment = true;
+                }
                 var forced = key == Conduct && actor == Minghe && reactionElement is null or "pulse";
                 // Minghe supplies a native level independently of the optional conversion
                 // credit. Neither changes the observed rank, status payout or potential stacks.
                 var converted = weights.Convert(origin, actor, SkillConduction(row, reactionElement));
-                var resource = forced
-                    ? Origin.WithIndependentLevel(converted, conversion?.Layers ?? origin?.Owners.Length ?? count - 1, new([actor]))
-                    : converted ?? new Origin([""]);
-                // Direct application (Pelica / Liino) leaves same-tick attachments
-                // available to their actual consumer.
-                if (directRank) resource = new([actor]);
-                if (conversion is { Upgraded: true } combo)
+                var resource = direct ?? (forced
+                    ? Origin.WithIndependentLevel(converted, count, new([actor]))
+                    : converted ?? new Origin([""]));
+                if (conversion is { Upgraded: true })
                 {
                     var previous = Conduction is { } priorStatus && priorStatus.End == time ? priorStatus.Source : null;
-                    resource = Origin.WithIndependentLevel(converted, combo.Layers, previous);
-                    origin = Origin.WithIndependentLevel(origin, combo.Layers, previous);
+                    resource = Origin.WithIndependentLevel(converted, count, previous);
+                    origin = Origin.WithIndependentLevel(origin, count, previous);
                 }
                 Status.Conduction = (end, count, resource);
                 if (actor == Minghe && row.Get("snapshot_update") is not EvidenceBoolean { Value: true })
-                {
-                    // A real buff_end accounts for pauses and duration refreshes.
-                    if (time > (thunderEnd > 0 ? thunderEnd : thunderExpires))
-                    {
-                        thunder.Clear();
-                        thunderEnd = 0;
-                    }
-                    thunderExpires = time + 60_000;
-                    // An unconfirmed conversion at the cap cannot displace old
-                    // sources. A fresh expenditure funds the whole equivalent batch.
-                    var granted = spentAttachment ? count : Math.Min(count, 12 - thunder.Count);
-                    LayerHistory.Grant(thunder, 12, resource, granted);
-                }
+                    (ThunderSource ??= new()).Grant(time, count, resource, spentAttachment);
                 if (forced && origin != null)
                 {
                     PulseConsumption = (time, origin);
@@ -329,11 +341,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
             }
         }
         else if (key == Thunder && actor == Minghe)
-        {
-            if (uid != "" && end > 0) thunderEnd = end;
-            var duration = Number(bb, "duration");
-            if (duration > 0) thunderExpires = time + duration * 1000;
-        }
+            ThunderSource?.Observe(uid, time, end, Number(bb, "duration"));
 
         if (origin is null || actor.Length == 0) return;
         if (uid != "") instances[uid] = (key, actor, origin, end);
@@ -344,7 +352,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
     {
         var key = Text(hit, "skill_key");
         var actor = Text(hit, "character_key");
-        var time = Number(hit, "ts_ms");
+        var time = clock.Time(hit);
         if (key == CorrosionConversion.Skill && actor == CorrosionConversion.Actor) corrosion?.Confirm(hit, effects);
         if (Status.Direct(hit, actor, key, time) is { } spentStatus) return spentStatus;
         if (key is Crush or Fracture or Shatter || Reaction(key) != null)
@@ -354,15 +362,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
                 return instance.Origin;
             return null;
         }
-        if (key == Explosion && actor == Minghe)
-        {
-            var dyn = hit.Get("dynamic_bb_values") as EvidenceObject;
-            var ratio = Number(dyn, "8") / Number(dyn, "7");
-            var spent = detonation;
-            detonation = null;
-            return spent is { } batch && time - batch.Time is >= 0 and <= 1000
-                && Math.Abs(ratio - batch.Count) < .001 ? batch.Source : null;
-        }
+        if (key == Explosion && actor == Minghe) return ThunderSource?.LegacyHit(hit, time);
         var stack = AtConsumption(time);
         if (frozen is { } saved && saved.Time == time && saved.Actor == actor) stack = saved.Stack;
         if (stack == null || stack.End != time) return null;
@@ -371,6 +371,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null)
         if (stack == AtConsumption(time)) ClearSpell(time);
         frozen = null;
         if (stack.Consume(count) is not { } owners) return null;
+        if (actor == LastRiteTalent.Actor) (lastRite ??= new()).Spent(time, owners);
 
         return owners with { Fraction = fraction };
     }

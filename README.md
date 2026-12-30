@@ -3,7 +3,7 @@
 《明日方舟：终末地》的第三方战斗日志客户端，基于 ZMDLogs / Endfield Logs 源码开发。
 可实时查看队伍伤害与干员贡献，也可在战斗时间轴上回看技能、增益和操作记录。
 
-**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.4** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
+**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.5** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
 
 **实时抓包需要安装 [Npcap](https://npcap.com/#download)**，安装时勾选 **Install Npcap in WinPcap API-compatible Mode**。只查看已有战斗日志可跳过这一步。
 

@@ -19,9 +19,15 @@ internal static partial class ResourceAttributionSpecs
     {
         ConversionChains(check);
         IndependentLevels(check);
+        ResourceTiming(check);
+        ResourceLifetimes(check);
+        DirectStatuses(check);
+        SnapshotOwnership(check);
         RepeatedApplications(check);
         BatchOrder(check);
         Kaitian(check);
+        PogranichnikSlashes(check);
+        ConsumedBuffs(check);
         const string chen = "chr_0005_chen", actor = "chr_admin", pulse = "buff_common_energy_shard_attached_pulse";
         var records = Enumerable.Range(1, 4).Select(i => Buff(Guard, chen, i, i == 1 ? "1" : "")).ToList();
         records.Add(Buff(Crush, actor, 6, "77", 110, """{"count":4}"""));

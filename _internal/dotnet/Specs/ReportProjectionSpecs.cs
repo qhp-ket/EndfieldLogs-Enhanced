@@ -14,6 +14,7 @@ internal static class ReportProjectionSpecs
         try
         {
             ResourceFiles files = new(root);
+            ResourceAttributionSpecs.LegacyResourceTiming(check, files);
             TeamEnergySpecs.Run(check, files);
             BattleIngestionStream stream = new(BattleIngestionResources.Load(files));
             string[] lines = [

@@ -156,6 +156,37 @@ internal static partial class ResourceAttributionSpecs
         var later = Hit(finisher,SiCombo.Actor,calc);
         ((Dictionary<string,EvidenceValue>)later.Fields)["event_inst_id"] = new EvidenceText("88");
         check(special.Direct(later)==null, "A second cast cannot spend the old marker even before its buff ends");
+        SiDragonSnapshot(check);
+    }
+
+    private static void SiDragonSnapshot(Action<bool,string> check)
+    {
+        var combo = new SiCombo();
+        var signal = new ResourceSignals();
+        combo.Spent("8", 10, new([Provider,Provider]));
+        combo.Observe(Row(SiCombo.Marker, SiCombo.Actor, 1, 10, "3", "10", 80));
+        combo.Spent("9", 20, new([Other]));
+        combo.Observe(Row(SiCombo.Marker, SiCombo.Actor, 2, 20, "3", "10", 85));
+        combo.Observe(Row(SiCombo.Cast,SiCombo.Actor,3,60,"3"));
+        signal.Observe(4, new(4, 60, "skill_cast", Obj($$"""
+            {"skill":"{{SiCombo.Area}}","owner_id":"5","phase":"start","skill_inst_id":"77"}
+            """), Obj("{}")));
+        combo.Observe(signal.Snapshot().Single());
+        combo.Spent("8", 92, new([Other]));
+        combo.Observe(Row(SiCombo.Marker,SiCombo.Actor,5,92,"3","12",160));
+        const string calc = """
+            "action_id":93,"calc_bb_values":{"88":{"combolayer_count":3},
+            "89":{"atk_scale_count":3},"91":{"atk_scale_count":6.5}},
+            """;
+        var hit = Hit(SiCombo.Area,SiCombo.Actor,calc + """ "event_owner_id":"5", """);
+        check(combo.Direct(Hit(SiCombo.Area,SiCombo.Actor,calc + """ "event_owner_id":"6", """)) == null &&
+              combo.Direct(hit) is { Owners: [Provider,Provider,SiCombo.Actor] } result && Math.Abs(result.Fraction-3d/6.5)<1e-9,
+            "Si keeps the highest spend at launch and owns exactly one independent potential layer");
+        var expired = new SiCombo();
+        expired.Spent("8",10,new([Provider]));
+        expired.Observe(Row(SiCombo.Marker,SiCombo.Actor,1,10,"3","10",50));
+        expired.Observe(Row(SiCombo.Cast,SiCombo.Actor,3,60,"3"));
+        check(expired.Direct(hit) == null, "A marker expired before launch cannot be restored by a later finisher");
     }
 
     private static void PassiveFlameChain(Action<bool,string> check)
@@ -241,7 +272,7 @@ internal static partial class ResourceAttributionSpecs
             Row("buff_common_pulse_cryst_triggered",Other,2,20,uid:"2",end:40,bb:"""{"count":1}"""),
             Row(Qingting.Strike,Qingting.Actor,8,90,"12","77") };
         var result = ResourceAllocation.Apply(strike,status,signals.Snapshot());
-        check(result.Totals[Provider]==25000 && result.Totals[Other]==25000,"Structured entity IDs bind a later strike to the correct inherited sword");
+        check(result.Totals[Provider]==12500 && result.Totals[Other]==12500,"Structured entity IDs bind a later strike to the correct inherited sword");
         Signal(9,95,"entity_die","""{"entity_id":"12"}""");
         check(ResourceAllocation.Apply(strike,status,signals.Snapshot()).Totals.Count==2,"A death signal removes the exact sword");
         var swords = new Qingting();
@@ -253,7 +284,7 @@ internal static partial class ResourceAttributionSpecs
         foreach (var id in new[]{"11","12","13","13"}) Send(Qingting.Spawn,21,id);
         Origin? Sword(int id) => swords.Direct(Hit(Qingting.Strike,Qingting.Actor,$$""" "event_owner_id":"{{id}}", """));
         Send(Qingting.Skill,30);
-        check(swords.Count==3 && Sword(11)==null && Sword(12)?.Weights?[Provider]==.5 && Sword(13)?.Weights?[Other]==.5,
+        check(swords.Count==3 && new[] {11,12,13}.All(id => Sword(id)?.Weights?[Provider]==1d/3 && Sword(id)?.Weights?[Other]==1d/3),
             "Each sword carries its own creation history into later casts");
         for (int n = 0; n < 3; n++)
         {
@@ -261,7 +292,7 @@ internal static partial class ResourceAttributionSpecs
             Send(Qingting.UltSkill,41+10*n);
             for (int i=0; i<(n==2?1:3); i++) Send(Qingting.Spawn,42+10*n,(20+3*n+i).ToString());
         }
-        check(swords.Count==9 && Sword(12)==null && Sword(13)!=null, "Overflow prefers recent swords and preserves native on a tied oldest batch");
+        check(swords.Count==9 && Sword(11)==null && Sword(12)!=null && Sword(13)!=null, "A missing removal falls back to the oldest entity in operation order");
         Send(Qingting.Remove,90,"13");
         check(swords.Count==8 && Sword(13)==null,"Removed swords no longer pay");
     }

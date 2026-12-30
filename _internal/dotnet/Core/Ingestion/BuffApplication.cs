@@ -91,10 +91,14 @@ public static class BuffApplication
 
     // A named application to the shared placeholder is useful layer evidence.
     // It has no bindable UID, so a failed persistent-instance lookup is expected.
-    internal static bool NamedPlaceholder(EvidenceObject data, IReadOnlyDictionary<string, string>? numbers = null)
+    internal static bool NamedPlaceholder(EvidenceObject data, IReadOnlyDictionary<string, string>? numbers = null) =>
+        data.Get("template") is EvidenceText template && AttachmentTemplate.Element(template.Value) != null &&
+        ExplicitPlaceholder(data, numbers);
+
+    internal static bool ExplicitPlaceholder(EvidenceObject data, IReadOnlyDictionary<string, string>? numbers = null)
     {
         if (data.Get("buff_inst_id") is not EvidenceText { Value: "4294967295" } ||
-            data.Get("template") is not EvidenceText template || AttachmentTemplate.Element(template.Value) == null ||
+            data.Get("template") is not EvidenceText { Value.Length: > 0 } template ||
             !BuffInstanceState.ValidPacketId(data.Get("target_id"))) return false;
         var literal = Identifier(data, "buff_id") as EvidenceText;
         if (literal is { Value.Length: > 0 } && literal.Value != template.Value) return false;

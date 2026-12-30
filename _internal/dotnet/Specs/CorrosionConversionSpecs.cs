@@ -50,6 +50,15 @@ internal static partial class ResourceAttributionSpecs
         var replaced = rows.ToArray();
         replaced[1] = Row("buff_common_natural_fire_triggered", Other, 2, 40, uid: "2", end: 115);
         check(ResourceAllocation.Apply(ordinary, replaced) == ordinary, "Unconsumed corrosion does not fund a new buff");
+        const string jue = "chr_0032_lizhiyan";
+        replaced[1] = Row(ResourceRules.ForcedCorrosion,jue,2,40,uid:"2",end:100,
+            extra:""" "source_skill_key":"chr_0032_lizhiyan_ultimate_skill", """);
+        var independent = ResourceAllocation.Apply(ordinary,replaced);
+        check(!independent.Totals.ContainsKey(Provider) && independent.Totals.GetValueOrDefault(jue)==10000,
+            "Jue's innate ultimate corrosion supplies Ardelia without borrowing a coincident expiring layer");
+        replaced[1] = Row(ResourceRules.ForcedCorrosion,Actor,2,40,uid:"2",end:100);
+        check(ResourceAllocation.Apply(ordinary,replaced)==ordinary,
+            "Ardelia's own forced corrosion never borrows the source of a coincident expiration");
         var extended = new CorrosionConversion();
         extended.Register(80, Other, new Origin([Provider]) { Until = 50 }, ResourceWeights.Default);
         var ledger = new Dictionary<int, Origin>();

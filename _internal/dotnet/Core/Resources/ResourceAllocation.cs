@@ -13,6 +13,27 @@ internal sealed record StatusCredit(int Line, string Zone, string Provider, doub
 
 internal static class ResourceAllocation
 {
+    // Keep the ordinary calculation intact. Personal bonuses use only the
+    // post-support denominator, excluding any attack already identified as Si P2.
+    internal static void RecordPersonalFactors(HitAllocation state)
+    {
+        if (state.InvalidNumericAllocation) return;
+        if (state.Attacker == SiCombo.Actor && state.Attack.Kind is AttackDependence.Linear or AttackDependence.Affine &&
+            state.AttackBaselineError == null && !state.UnresolvedStackZones.Contains("atk"))
+        {
+            var basis = 1 + state.SelfByZone.GetValueOrDefault("atk") - state.SiAttackIncluded;
+            if (double.IsFinite(basis) && basis > 0)
+                ((Dictionary<string,EvidenceValue>)state.Hit.Fields)["_resource_attack_basis"] = new EvidenceReal(basis);
+        }
+        if ((state.Attacker, state.Element) is (Minghe, "pulse") or (DaPanTalent.Actor, "physical") &&
+            PacketAllocationEvidence.Bucket("dmg_inc", state.Hit.Get("dpd_raw") as EvidenceObject) is double zone)
+        {
+            var own = zone - state.ExternalSums.GetValueOrDefault("dmg_inc");
+            if (double.IsFinite(own) && own > 1)
+                ((Dictionary<string,EvidenceValue>)state.Hit.Fields)["_resource_damage_factor"] = new EvidenceReal(own);
+        }
+    }
+
     // External status credit comes directly from the ordinary log allocator, after arts attribution.
     // A self-applied status is folded into attacker share, so retain its own marginal fraction.
     internal static void RecordEffects(HitAllocation state)
@@ -27,6 +48,9 @@ internal static class ResourceAllocation
                 var denominator = status.Zone switch
                 {
                     "res" => state.ResistanceNumerator - state.ExternalSums.GetValueOrDefault(status.Zone),
+                    "fragile" when status.Provider == LastRiteTalent.Actor &&
+                        PacketAllocationEvidence.Bucket("fragile", state.Hit.Get("dpd_raw") as EvidenceObject) is double observed
+                        => observed - state.ExternalSums.GetValueOrDefault("fragile"),
                     "vuln_taken" or "fragile" => 1 + state.SelfByZone.GetValueOrDefault(status.Zone),
                     _ => null
                 };
@@ -44,42 +68,64 @@ internal static class ResourceAllocation
     // Project after the ordinary cache. Late consumption evidence can revise a previously
     // cached hit without changing its baseline or paying twice on the next live snapshot.
     internal static DamageShareResult Apply(DamageShareResult ordinary, IReadOnlyList<EvidenceObject> records, IReadOnlyList<EvidenceObject>? signals = null,
-        ResourceWeights? weights = null, ContributionSources? sources = null, bool totalsOnly = false)
+        ResourceWeights? weights = null, ContributionSources? sources = null, bool totalsOnly = false,
+        IReadOnlyList<ResourceStamp>? stamps = null)
     {
         var providerShare = (weights ?? ResourceWeights.Default).ProviderShare;
         if (providerShare == 0) return ordinary;
-        SpecialResources special = new(weights);
+        var clock = new ResourceClock(stamps);
+        SpecialResources special = new(weights, clock);
         var targets = new Dictionary<string, ResourceProvenance>(StringComparer.Ordinal);
-        var events = new List<(double Line, EvidenceObject Row, bool End)>();
-        foreach (var row in records)
+        var session = 0;
+        void Enter(double line)
         {
-            var key = Text(row, "event_key");
-            var line = Number(row, "line_no");
-            if (!Tracked(key) || line <= 0 || Text(row, "target_actor_id") is "" or "0") continue;
+            var next = clock.Session(line);
+            if (next == 0 || next == session) return;
+            if (session != 0)
+            {
+                special = new(weights, clock);
+                targets.Clear();
+            }
+            session = next;
+        }
+        var events = new List<(double Line, EvidenceObject Row, bool End)>();
+        // On the same operation an explicit single-arrow spend takes precedence
+        // over the generic lifecycle boundary carried by the ammo record.
+        foreach (var row in signals ?? []) events.Add((Number(row, "line_no"), row, false));
+        var instances = new ResourceInstances(records);
+        foreach (var record in records)
+        {
+            var key = Text(record, "event_key");
+            var line = Number(record, "line_no");
+            if (record.Get("snapshot_update") is EvidenceBoolean { Value: true } ||
+                !Tracked(key) || line <= 0 || Text(record, "target_actor_id") is "" or "0") continue;
+            var row = instances.First(record, clock);
             events.Add((line, row, false));
-            // Use the buff_end line to detach a stack before any replacement, including
-            // multiple operations inside one captured millisecond.
+            // Detach on the actual buff_end operation before any replacement.
             var end = Number(row, "end_line_no");
-            if (end > line && (Attachment(key) != null || key == MoltenFlame.Energy) &&
+            if (clock.Order(end) > clock.Order(line) &&
+                (Attachment(key) != null || key is MoltenFlame.Energy or Typhoeus.Energy or Typhoeus.Ammo) &&
                 row.Get("end_is_observation_boundary") is not EvidenceBoolean { Value: true })
                 events.Add((end, row, true));
         }
-        foreach (var row in signals ?? []) events.Add((Number(row, "line_no"), row, false));
-        var ordered = events.OrderBy(e => e.Line).ToArray();
+        var ordered = events.OrderBy(e => clock.Order(e.Line)).ToArray();
         var cursor = 0;
         var hits = totalsOnly ? null : ordinary.Hits.ToArray();
         Dictionary<string, double>? totals = null;
-        foreach (var index in Enumerable.Range(0, ordinary.Hits.Count).OrderBy(i => Number(ordinary.Hits[i].Evidence, "line_no")))
+        foreach (var index in Enumerable.Range(0, ordinary.Hits.Count).OrderBy(i => clock.Order(Number(ordinary.Hits[i].Evidence, "line_no"))))
         {
             var hit = ordinary.Hits[index].Evidence;
-            while (cursor < ordered.Length && ordered[cursor].Line < Number(hit, "line_no"))
+            var hitLine = Number(hit, "line_no");
+            var hitOrder = clock.Order(hitLine);
+            while (cursor < ordered.Length && clock.Order(ordered[cursor].Line) < hitOrder)
             {
-                var (_, row, end) = ordered[cursor++];
+                var (eventLine, row, end) = ordered[cursor++];
+                Enter(eventLine);
                 var id = Text(row, "target_actor_id");
-                if (!targets.TryGetValue(id, out var book)) targets[id] = book = new(weights);
+                if (!targets.TryGetValue(id, out var book)) targets[id] = book = new(weights, clock);
                 if (row.Get("attachment") is EvidenceText && row.Get("remaining_layers") is EvidenceInteger)
                 {
-                    book.Reduce(row);
+                    special.Reduce(row, book);
                     continue;
                 }
                 if (end)
@@ -91,9 +137,10 @@ internal static class ResourceAllocation
                 book.Observe(row, conversion);
                 special.After(row, book);
             }
+            Enter(hitLine);
             targets.TryGetValue(Text(hit, "target_actor_id"), out var ledger);
-            var direct = special.Direct(hit, ledger) ?? ledger?.Direct(hit);
-            var potential = special.PulseBonus(hit);
+            var direct = special.Direct(hit, ledger);
+            var potential = special.PersonalBonus(hit);
             if (direct is null && potential == null && hit.Get("_resource_effects") is not EvidenceArray) continue;
             var actor = Text(hit, "character_key");
             if (hit.Get("rdps_contributions") is not EvidenceObject shares || Number(shares, actor) <= 0) continue;
@@ -126,7 +173,8 @@ internal static class ResourceAllocation
                 foreach (var effect in effects.Items.OfType<EvidenceObject>())
                 {
                     var line = (int)Number(effect, "line");
-                    if ((ledger?.Effect(line) ?? special.Effect(line)) is not { } source) continue;
+                    var ownerLine = instances.Original(line);
+                    if ((ledger?.Effect(ownerLine) ?? special.Effect(ownerLine)) is not { } source) continue;
                     var provider = Text(effect, "provider");
                     var amount = Number(effect, "credit");
                     if (provider == actor)
@@ -134,9 +182,9 @@ internal static class ResourceAllocation
                         amount = available * Number(effect, "fraction");
                         available -= amount;
                     }
-                    if (Number(hit, "ts_ms") >= source.Until || Number(effect, "rate") <= 0) continue;
+                    if (clock.Time(hit) >= source.Until || Number(effect, "rate") <= 0) continue;
                     var ordinaryPart = Math.Min(1, source.Cap / Number(effect, "rate"));
-                    if (Number(hit, "ts_ms") < source.BaseUntil) ordinaryPart *= 1 - source.BaseFraction;
+                    if (clock.Time(hit) < source.BaseUntil) ordinaryPart *= 1 - source.BaseFraction;
                     Split(provider, source, amount * ordinaryPart, line);
                 }
             }

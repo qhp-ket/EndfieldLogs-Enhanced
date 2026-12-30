@@ -8,12 +8,18 @@ namespace EndfieldLogs.Core.Resources;
 // Named placeholder grants are individual operations, not persistent BUFF instances.
 internal sealed class AttachmentApplications
 {
+    // Permanent resource counters also use the shared UID on subsequent grants.
+    // Only the listed counters represent independent stock changes.
+    private static bool GrantsLayer(string key) => Attachment(key) != null ||
+        key is MoltenFlame.Energy or Typhoeus.Energy or Typhoeus.Ammo;
+
     internal static EvidenceObject? NativeGrant(int line, TraceEvent item, IReadOnlyDictionary<string, string>? squad)
     {
         var data = item.Data;
         // A new lifecycle row already supplies the same grant, including its end evidence.
-        if (data.Get("buff_seq") is EvidenceInteger || !BuffApplication.NamedPlaceholder(data)) return null;
+        if (data.Get("buff_seq") is EvidenceInteger || !BuffApplication.ExplicitPlaceholder(data)) return null;
         var key = Text(data, "template");
+        if (!GrantsLayer(key)) return null;
         var target = Text(data, "target_id");
         var source = Text(data, "source_actor_id");
         var owner = squad?.GetValueOrDefault(source) ?? ActorIdentity.CharacterKey(Text(data, "source")) ?? "";
@@ -21,9 +27,9 @@ internal sealed class AttachmentApplications
     }
 
     // Only v1/v2 need to pair separately recorded lifecycle and creation rows.
-    private readonly record struct Application(string Session, long Sequence, string Target, string Source, string Template);
+    private readonly record struct Application(string Target, string Source, string Template);
     private readonly Dictionary<Application, int> starts = [];
-    private long timestamp;
+    private (string Session, long Operation) current;
 
     internal EvidenceObject? MissingStart(int line, TraceEvent item, IReadOnlyDictionary<string, string>? squad)
     {
@@ -31,7 +37,7 @@ internal sealed class AttachmentApplications
         var row = start ? item.Data : item.Data.Get("observation") as EvidenceObject;
         if (row == null || Text(row, "buff_inst_id") != "4294967295") return null;
         var key = Text(row, "template");
-        if (Attachment(key) == null) return null;
+        if (!GrantsLayer(key)) return null;
         var target = Text(row, "target_id");
         var source = Text(row, "source_actor_id");
         var session = Text(item.Source, "session_id");
@@ -39,12 +45,12 @@ internal sealed class AttachmentApplications
             item.Source.Get("operation_seq") is not EvidenceInteger seq || seq.Value.Sign < 0 || seq.Value > long.MaxValue)
             return null;
 
-        if (timestamp != item.CapturedAtMs)
+        if (current != (session, (long)seq.Value))
         {
             starts.Clear();
-            timestamp = item.CapturedAtMs;
+            current = (session, (long)seq.Value);
         }
-        var application = new Application(session, (long)seq.Value, target, source, key);
+        var application = new Application(target, source, key);
         if (start)
         {
             starts[application] = starts.GetValueOrDefault(application) + 1;
@@ -62,7 +68,7 @@ internal sealed class AttachmentApplications
             Text(row, "observation_kind") != "creation_or_refresh" ||
             Number(row, "buff_num_id") <= 0 && Text(row, "buff_id") != key) return null;
         var owner = squad?.GetValueOrDefault(source) ?? "";
-        return Grant(line, timestamp, key, target, owner);
+        return Grant(line, item.CapturedAtMs, key, target, owner);
     }
 
     private static EvidenceObject Grant(int line, long timestamp, string key, string target, string owner) =>

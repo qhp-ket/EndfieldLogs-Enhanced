@@ -55,7 +55,7 @@ public sealed partial class BattleIngestionStream
         }
         else throw new NotSupportedException("Structured ingestion is not connected for " + item.Type);
         OfficialTimerCollector.Observe(evidenceIndex, item);
-        ResourceSignals?.Observe(evidenceIndex, item);
+        ResourceSignals?.Observe(evidenceIndex, item, Buffs.PendingRecord?.EventKey);
         Ink.Observe(evidenceIndex, item);
         EvidenceCount = Math.Max(EvidenceCount, evidenceIndex);
         TimestampClockOrigin ??= item.CapturedAtMs;

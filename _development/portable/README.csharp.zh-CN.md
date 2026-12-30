@@ -1,4 +1,4 @@
-# Endfield Logs - Enhanced 0.3.4 · C#／WPF
+# Endfield Logs - Enhanced 0.3.5 · C#／WPF
 
 适用于 Windows 10 2004 及以上版本的 x64 系统。将完整包解压到可写目录，双击 `EndfieldLogs-Enhanced.exe`。程序自带 .NET 运行时。
 

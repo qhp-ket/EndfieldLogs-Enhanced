@@ -5,7 +5,7 @@ namespace EndfieldLogs.Core.Resources;
 
 // Ardelia consumes corrosion to apply two vulnerabilities. Only a matching
 // child's actual support credit is eligible; neither the charge nor the wrapper is.
-internal sealed class CorrosionConversion
+internal sealed class CorrosionConversion(ResourceClock clock = default)
 {
     internal const string Actor = "chr_0025_ardelia", Skill = Actor + "_normal_skill",
         Wrapper = "buff_" + Skill + "_vulnerable", Alias = "buff_" + Skill + "_fragile",
@@ -18,17 +18,19 @@ internal sealed class CorrosionConversion
     private int physical, spell;
     private double basis;
 
-    internal void Register(double end, string creator, Origin? layers, ResourceWeights weights)
+    internal void Register(double end, string creator, Origin? layers, ResourceWeights weights, Origin? direct = null)
     {
-        // If only the extension kept corrosion alive, its owner supplies the whole status.
-        var source = layers != null && end >= layers.Until ? new Origin([creator]) : weights.Convert(layers, creator, false);
+        // Innate corrosion and an extension that outlived the ordinary status
+        // both have one independent supplier.
+        var source = direct ?? (layers != null && end >= layers.Until
+            ? new Origin([creator]) : weights.Convert(layers, creator, false));
         available = end > 0 && source != null ? (end, source) : null;
     }
 
     internal void Observe(EvidenceObject row, Dictionary<int, Origin> effects)
     {
         var key = Text(row, "event_key");
-        var time = Number(row, "ts_ms");
+        var time = clock.Time(row);
         var rate = Number(row.Get("bb_values") as EvidenceObject, "rate");
         if (key is Wrapper or Alias)
         {
@@ -49,7 +51,7 @@ internal sealed class CorrosionConversion
 
     internal void Confirm(EvidenceObject hit, Dictionary<int, Origin> effects)
     {
-        if (spent is not { } batch || batch.Time != Number(hit, "ts_ms") ||
+        if (spent is not { } batch || batch.Time != clock.Time(hit) ||
             Number(hit, "action_id") is not (44 or 58) || Number(hit, "damage_unit_index") != 0) return;
         var level = Layers(Number(hit, "skill_level"));
         if (level == 0) return;

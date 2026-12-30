@@ -18,8 +18,9 @@ internal static partial class ResourceAttributionSpecs
         Signal(7,50,"blackboard_dynamic",$$"""{"skill":"{{Qingting.UltSkill}}","action_id":49,"value":2}""");
         Signal(8,55,"ability_spawn",$$$"""{"skill":"{{{Qingting.Spawn}}}","action_id":8,"detail":{"entity_id":11}}""");
         Signal(9,55,"ability_spawn",$$$"""{"skill":"{{{Qingting.Spawn}}}","action_id":9,"detail":{"entity_id":12}}""");
-        Signal(10,60,"blackboard_calculation",$$"""{"skill":"{{Qingting.Area}}","action_id":0,"buff_inst_id":"77","key":"atk_scale_final","value_a":0.8,"value_b":0.2}""");
-        Signal(11,70,"entity_die","""{"entity_id":"12"}""");
+        Signal(10,55,"ability_spawn",$$$"""{"skill":"{{{Qingting.Spawn}}}","action_id":9,"detail":{"entity_id":13}}""");
+        Signal(11,60,"blackboard_calculation",$$"""{"skill":"{{Qingting.Area}}","action_id":0,"buff_inst_id":"77","key":"atk_scale_final","value_a":0.8,"value_b":0.2}""");
+        Signal(12,70,"entity_die","""{"entity_id":"12"}""");
         var rows = new[] {
             Row(Conduct,p,1,10,uid:"30",end:30,bb:"""{"count":1,"consumed_layer":0}"""),
             Row(Pulse,Provider,2,20,uid:"31",end:30),
@@ -30,13 +31,13 @@ internal static partial class ResourceAttributionSpecs
         {
             var hit = Ordinary(Range(action));
             var result = ResourceAllocation.Apply(hit,rows,signals.Snapshot());
-            // Half the swords are native (20% eligible); half inherited (100%).
+            // Two thirds of the batch depend on conduction, as does 20% of the remaining third.
             // Pelica owns one whole rank. Only the other rank shares the converter vote.
-            check(Math.Abs(result.Totals[Provider]-7500)<1e-6 && Math.Abs(result.Totals[p]-15000)<1e-6 &&
-                Math.Abs(result.Totals[z]-77500)<1e-6 && result.Totals["chr_support"]==28000,
+            check(Math.Abs(result.Totals[Provider]-27500d/3)<1e-6 && Math.Abs(result.Totals[p]-55000d/3)<1e-6 &&
+                Math.Abs(result.Totals[z]-72500)<1e-6 && result.Totals["chr_support"]==28000,
                 $"Ultimate strike {action} uses the cast snapshot, not the pool after a sword's death");
             var off = ResourceAllocation.Apply(hit,rows,signals.Snapshot(),new(IncludeSkillConverter:false));
-            check(Math.Abs(off.Totals[Provider]-15000)<1e-6 && Math.Abs(off.Totals[p]-15000)<1e-6,
+            check(Math.Abs(off.Totals[Provider]-55000d/3)<1e-6 && Math.Abs(off.Totals[p]-55000d/3)<1e-6,
                 "Disabling conversion leaves both original pulse and upgraded rank intact");
         }
         check(ResourceAllocation.Apply(Ordinary(Range(18)),rows,signals.Snapshot()).Totals.Count==2 &&
@@ -62,8 +63,42 @@ internal static partial class ResourceAttributionSpecs
         swords.Observe(Row(Qingting.Spawn,z,3,40,"11"));
         swords.Observe(Row(Qingting.Trigger,z,4,50,bb:"""{"atk_scale":0.54,"atk_up_final":0.09}"""));
         var native = swords.Direct(Hit(Qingting.Strike,z,""" "event_owner_id":"11", """));
-        check(Math.Abs(native!.Weights![Provider]-1d/6)<1e-6,
+        check(Math.Abs(native!.Weights![Provider]-7d/12)<1e-6,
             "The ordinary sword trigger already includes its increment in atk_scale");
+        swords.Observe(Row(Qingting.Spawn,z,5,51,"12"));
+        swords.Observe(Row(Qingting.Skill,z,6,60));
+        swords.Register("8", new() { Conduction = (70, 2, new Origin([Other])) });
+        swords.Observe(Row(Qingting.Generation,z,7,70,extra:""" "action_id":49,"value":2, """));
+        swords.Observe(Row(Qingting.Trigger,z,8,80,bb:"""{"atk_scale":1,"atk_up_final":0.2}"""));
+        var overlap = swords.Direct(Hit(Qingting.Strike,z,""" "event_owner_id":"12", """));
+        check(Math.Abs(overlap!.Weights![Provider] - .45)<1e-9 && Math.Abs(overlap.Weights[Other] - .15)<1e-9,
+            "Prior sword generation and current strike enhancement share only the 0.5 × 0.2 cross term");
+        swords.Observe(Row(Qingting.Remove,z,9,81,"12"));
+        check(swords.Direct(Hit(Qingting.Strike,z,""" "event_owner_id":"11", """))?.Weights?[Provider] == .45 &&
+            swords.Direct(Hit(Qingting.Strike,z,""" "event_owner_id":"12", """))?.Weights?.ContainsKey(Provider) != true,
+            "An observed removal affects only its own ID");
+
+        foreach (var fullField in new[] { false, true })
+        foreach (var potential in new[] { false, true })
+        {
+            var pool = new Qingting();
+            pool.Observe(Row(Qingting.Skill,z,1,1));
+            if (fullField)
+                foreach (var id in new[] { "11", "12", "13" }) pool.Observe(Row(Qingting.Spawn,z,2,2,id));
+            if (potential) pool.Observe(Row(Qingting.Extra,z,3,3,end:12));
+            pool.Observe(Row(Qingting.Skill,z,4,10));
+            pool.Register("8", new() { Conduction = (20, 4, new Origin([Provider])) });
+            pool.Observe(Row(Qingting.Generation,z,5,20,extra:""" "action_id":49,"value":4, """));
+            pool.Observe(Row(Qingting.Generation,z,6,20,extra:""" "action_id":50,"value":5, """));
+            pool.Observe(Row(Qingting.Generation,z,7,20,extra:""" "action_id":53,"value":3, """));
+            if (potential) pool.Observe(Row(Qingting.Generation,z,8,20,extra:""" "action_id":57,"value":4, """));
+            var expected = (fullField ? 3d : 2d) / (potential ? 4 : 3);
+            var count = potential ? 4 : 3;
+            for (var i=0; i<count; i++) pool.Observe(Row(Qingting.Spawn,z,9+i,30,(20+i).ToString()));
+            var first = pool.Direct(Hit(Qingting.Strike,z,""" "event_owner_id":"20", """));
+            check(first?.Weights?[Provider] == expected && pool.Count == count + (fullField ? 3 : 0),
+                "The no-conduction field threshold and extra potential sword survive the generation cap");
+        }
 
         foreach (var expires in new[] { 10, 40 })
         {
@@ -77,7 +112,7 @@ internal static partial class ResourceAttributionSpecs
             pool.Observe(Row(Qingting.Spawn, z, 5, 40, "51"));
             pool.Observe(Row(Qingting.Spawn, z, 6, 40, "52"));
             var triggered = pool.Direct(Hit(Qingting.UltStrike, z, """ "event_owner_id":"52", """));
-            check(expires == 10 ? triggered?.Weights?[Provider] == 1 : triggered == null,
+            check(expires == 10 ? triggered?.Weights?[Provider] == .5 : triggered == null,
                 "Only a live free-cast marker prevents conduction from funding the second sword");
         }
     }

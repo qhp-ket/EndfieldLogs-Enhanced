@@ -6,6 +6,7 @@ public sealed partial class BattleIngestionStream
     public bool Accept(int lineNumber, string line)
     {
         EvidenceCount = Math.Max(EvidenceCount, lineNumber);
+        if (ResourceSignals != null) ObserveResourceClock(lineNumber, line);
         Ink.Observe(lineNumber, line);
         HasIdentityInference |= line.Contains(" IDENTITY_INFERENCE ", StringComparison.Ordinal);
         // Session reset applies even to a row with no usable timestamp.
@@ -47,5 +48,38 @@ public sealed partial class BattleIngestionStream
     public void Accept(IEnumerable<(int LineNumber, string Text)> batch)
     {
         foreach (var (line, text) in batch) Accept(line, text);
+    }
+
+    private long textTick = -1;
+    private int textSession = 1;
+
+    // GAME_CLOCK_TICK precedes the operations of a game tick. BUFF rows in
+    // the text format omit the tick, while HP_V2 also has its own clock.
+    private void ObserveResourceClock(int lineNumber, string line)
+    {
+        if (line.Contains("GAME_TIMER_RESET source=CAPTURE_SESSION_START", StringComparison.Ordinal))
+        {
+            textSession++;
+            textTick = -1;
+        }
+        if (line.Contains(" GAME_CLOCK_TICK source=CS_BATTLE_OP ", StringComparison.Ordinal) ||
+            line.Contains(" GAME_TIMER_TICK ", StringComparison.Ordinal))
+        {
+            if (long.TryParse(TraceFields.Token(line, "tickMs"), out var tick) && tick >= 0)
+            {
+                if (tick < textTick) textSession++;
+                textTick = tick;
+            }
+            return;
+        }
+        if (textTick < 0) return;
+        if (line.Contains(" HP_V2 ", StringComparison.Ordinal))
+        {
+            var time = long.TryParse(TraceFields.Token(line, "clientTick"), out var hit) && hit >= 0 ? hit : textTick;
+            var op = long.TryParse(TraceFields.Token(line, "packetSeq"), out var sequence) ? sequence : -1;
+            ResourceSignals!.ObserveText(new(lineNumber, textSession, op, time));
+        }
+        else if (line.Contains(" BUFF_START ", StringComparison.Ordinal) || line.Contains(" BUFF_END ", StringComparison.Ordinal))
+            ResourceSignals!.ObserveText(new(lineNumber, textSession, -1, textTick));
     }
 }

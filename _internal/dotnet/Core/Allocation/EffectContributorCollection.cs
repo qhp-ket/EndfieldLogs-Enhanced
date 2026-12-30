@@ -219,6 +219,9 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
                 state.CapturedByAttribute[attribute] = state.CapturedByAttribute.GetValueOrDefault(attribute) + source.Rate;
             }
             var self = source.Provider == state.Attacker;
+            if (state.Input.TrackResources && self && candidate.Attacker && matched.Zone == "atk" &&
+                state.Attacker == Resources.SiCombo.Actor && Text(candidate.Window.Get("event_key")) == Resources.SiCombo.Potential)
+                state.SiAttackIncluded += source.Rate;
             var record = state.IncludeDebug ? debug.ArtsProvenance(candidate.Window, effect, source.Provider, source.Rate, source.Provenance, self ? "self" : "external") : null;
             Resources.StatusCredit? resource = null;
             if (state.Input.TrackResources && candidate.Enemy && source.Provider == candidate.Source &&

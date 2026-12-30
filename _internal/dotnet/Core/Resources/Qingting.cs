@@ -1,10 +1,9 @@
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Reporting;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
 
-internal sealed class Qingting
+internal sealed class Qingting(ResourceClock clock = default)
 {
     internal const string Actor = "chr_0030_zhuangfy";
     internal const string Skill = Actor + "_normal_skill", UltSkill = Skill + "_ult";
@@ -14,12 +13,11 @@ internal sealed class Qingting
     internal const string Trigger = "buff_" + Skill + "_trigger_sword", Target = Trigger + "_tar";
     internal const string Strike = "buff_" + Actor + "_sword_triggerd", UltStrike = Strike + "_ult";
     internal const string Free = "buff_" + Actor + "_ult_skill_free", Extra = "buff_" + Actor + "_potential1_more_sword";
-    private sealed record Sword(string Id, Origin Owner, bool Native, double Created);
+    private sealed record Sword(string Id, Origin? Conduction, double ExtraFraction);
     private readonly List<Sword> swords = [];
     private readonly Dictionary<string, (double Created, Origin? Source)> ranges = [];
     private bool ultimate;
     private readonly Dictionary<string, string> bindings = [];
-    private readonly HashSet<string> seen = [];
     // Keep a reference to the victim's stock. An earlier consumer in the same
     // packet must leave no second copy for a sword or another skill.
     private readonly Dictionary<string, StatusConsumption> conducts = [];
@@ -28,20 +26,19 @@ internal sealed class Qingting
     private int rank, generated, native, expected;
     private Origin? consumed;
     private EvidenceObject? freeMarker, extraMarker;
-    private bool free;
+    private bool free, extra;
     internal int Count => swords.Count;
 
     internal void Register(string id, StatusConsumption status) => conducts[id] = status;
 
     private void Begin(EvidenceObject row, bool inUltimate)
     {
-        var time = Number(row, "ts_ms");
+        var time = clock.Time(row);
         bool Valid(EvidenceObject? marker) => marker != null && Text(marker, "target_actor_id") == Text(row, "target_actor_id")
-            && ReportSourcePreparation.DuringBuff(marker, row);
+            && clock.During(marker, row);
         free = inUltimate && Valid(freeMarker);
-        var extra = Valid(extraMarker);
+        extra = Valid(extraMarker);
         freeMarker = extraMarker = null;
-        swords.RemoveAll(x => time - x.Created > 46000);
         foreach (var entry in conducts)
             if (entry.Value.Conduction is not { } pulse || pulse.End < time) conducts.Remove(entry.Key);
         foreach (var id in ranges.Where(x => time - x.Value.Created > 5000).Select(x => x.Key).ToArray()) ranges.Remove(id);
@@ -49,7 +46,7 @@ internal sealed class Qingting
         ultimate = inUltimate;
         generated = rank = 0;
         expected = free ? 3 : 0;
-        native = (free ? 3 : swords.Count < 3 ? 1 : 0) + (extra ? 1 : 0);
+        native = free ? 3 : 0;
         consumed = null;
         increment = basis = 0;
         bindings.Clear();
@@ -59,7 +56,7 @@ internal sealed class Qingting
     {
         var key = Text(row,"event_key");
         var id = Text(row,"target_actor_id");
-        var time = Number(row,"ts_ms");
+        var time = clock.Time(row);
         var bb = row.Get("bb_values") as EvidenceObject;
         switch (key)
         {
@@ -70,10 +67,12 @@ internal sealed class Qingting
             case Extra: extraMarker = row; break;
             case Target: target = (id,time); break;
             // The first ultimate cast generates native swords without consuming conduction.
-            case Generation when !free && cast >= 0 && time - cast <= 5000:
+            case Generation when !free && cast >= 0 && time - cast is >= 0 and <= 5000:
                 var action = Number(row,"action_id");
                 if (action == 49)
                 {
+                    // Action 63 checks the field population at generation, not cast start.
+                    native = (swords.Count < 3 ? 1 : 0) + (extra ? 1 : 0);
                     rank = Layers(Number(row,"value"));
                     var matches = conducts.Where(x => x.Value.Conduction is { } status && status.End == time && status.Rank == rank &&
                         (target?.Time != time || target.Value.Target == x.Key)).Take(2).ToArray();
@@ -81,22 +80,19 @@ internal sealed class Qingting
                     expected = Math.Min(3, rank + 1);
                 }
                 if (action is 57 or 67) native = Math.Max(native, (swords.Count < 3 ? 1 : 0) + 1);
-                if (action != 49) expected = Layers(Number(row,"value"));
+                if (action != 49)
+                    expected = Math.Min(action is 57 or 67 ? 4 : 3, Layers(Number(row,"value")));
                 break;
-            case Spawn when cast >= 0 && time - cast <= 5000:
-                if (!seen.Add(id)) break;
-                // No per-projectile flag distinguishes a bonus sword within the same generation.
-                var own = generated < native || consumed == null;
-                var owner = own ? new Origin([Actor]) : consumed!;
+            case Spawn when cast >= 0 && time - cast is >= 0 and <= 5000:
+                if (swords.Any(s => s.Id == id)) break;
                 if (++generated > 4 || expected > 0 && generated > expected) break;
-                swords.Add(new(id,owner,own,time));
-                if (swords.Count > 9)
-                {
-                    // Keep the newest batch. Prefer a native sword on tied spawn times.
-                    var oldest = swords[0].Created;
-                    var index = swords.FindIndex(s => s.Created == oldest && !s.Native);
-                    swords.RemoveAt(index < 0 ? 0 : index);
-                }
+                // The game removes the exact entity before spawning its replacement.
+                // Only a missing removal can leave nine entries here (pick index 0).
+                if (swords.Count == 9) swords.RemoveAt(0);
+                // All projectiles in this cast are indistinguishable. Reserve the
+                // no-conduction output, then spread the remaining gain over the cast.
+                var fraction = consumed != null && expected > native ? (expected - native) / (double)expected : 0;
+                swords.Add(new(id, consumed, fraction));
                 break;
             case Remove:
                 swords.RemoveAll(s => s.Id == id);
@@ -133,15 +129,18 @@ internal sealed class Qingting
     private Origin? Split(Sword? sword, double fraction)
     {
         // Each hit carries its actual value, including the final strike. Only the cross term is shared.
-        if (sword is { Native: false })
-            return Origin.Mix((sword.Owner, 1 - fraction / 2), (consumed, fraction / 2));
+        if (sword is { ExtraFraction: > 0 } && sword.Conduction != null)
+        {
+            var cross = sword.ExtraFraction * fraction;
+            return Origin.Mix((sword.Conduction, sword.ExtraFraction - cross / 2), (consumed, fraction - cross / 2));
+        }
         return fraction > 0 ? Origin.Mix((consumed, fraction)) : null;
     }
 
     internal Origin? Direct(EvidenceObject hit)
     {
         if (Text(hit,"character_key") != Actor || Text(hit,"skill_key") is not (Strike or UltStrike or Area)) return null;
-        var time = Number(hit,"ts_ms");
+        var time = clock.Time(hit);
         var uid = Text(hit,"event_inst_id");
         if (Text(hit,"skill_key") == Area)
         {
@@ -150,7 +149,7 @@ internal sealed class Qingting
         }
         var id = bindings.GetValueOrDefault(uid) ?? Text(hit,"event_owner_id");
         var sword = swords.Find(s => s.Id == id);
-        if (cast < 0 || time - cast is < 0 or > 5000 || sword != null && time - sword.Created > 46000) return null;
+        if (cast < 0 || time - cast is < 0 or > 5000) return null;
         return Split(sword, Fraction(basis, increment));
     }
 }

@@ -20,8 +20,8 @@ internal static partial class ResourceAttributionSpecs
                 actor == z ? new(layers, true) : null);
             var result = book.Conduction!.Value;
             var shares = result.Source.Shares().ToDictionary();
-            var independent = 1d / (layers + 1);
-            var provider = (1 - independent) * (enabled ? 1 - independent : 1);
+            var independent = 1d / rank;
+            var provider = (1 - independent) * (enabled ? (double)layers / (layers + 1) : 1);
             check(result.Rank == rank && Math.Abs(shares[Provider] - provider) < 1e-10 &&
                 Math.Abs(shares.Values.Sum() - 1) < 1e-10 &&
                 (actor == Minghe || shares[pelica] == independent),
@@ -40,7 +40,7 @@ internal static partial class ResourceAttributionSpecs
                 Row(Conduct, Minghe, 5, 50, bb:"""{"count":4}"""),
                 Row(Thunder, Minghe, 6, 50, uid:"2", end:100), Row(Crush, Other, 7, 100)
             ], signals.Snapshot());
-        check(Math.Abs(missing.Totals[Provider] - 24000) < 1e-6,
+        check(Math.Abs(missing.Totals[Provider] - 22500) < 1e-6,
             "Action 44 confirms four inputs despite a missing owner and a capped rank");
 
         // Both variants apply one rank-four conduction after computing 4 + 1.
@@ -62,11 +62,11 @@ internal static partial class ResourceAttributionSpecs
                     Row(Pulse, Other, 4, 30), Row(Pulse, Other, 5, 40),
                     Row(Conduct, z, 8, 50, uid:"3", end:100, bb:"""{"count":4}""")
                 ], combo.Snapshot(), new(IncludeSkillConverter:enabled)).Totals;
-                var perProvider = enabled ? 16000 : 20000;
-                check(Math.Abs(totals[pelica] - 10000) < 1e-6 && Math.Abs(totals[Provider] - perProvider) < 1e-6 &&
-                    Math.Abs(totals[Other] - perProvider) < 1e-6 && Math.Abs(totals.GetValueOrDefault(z) - (enabled ? 8000 : 0)) < 1e-6 &&
+                var perProvider = enabled ? 15000 : 18750;
+                check(Math.Abs(totals[pelica] - 12500) < 1e-6 && Math.Abs(totals[Provider] - perProvider) < 1e-6 &&
+                    Math.Abs(totals[Other] - perProvider) < 1e-6 && Math.Abs(totals.GetValueOrDefault(z) - (enabled ? 7500 : 0)) < 1e-6 &&
                     Math.Abs(totals[arc] - 50000) < 1e-6 && totals["chr_support"] == 28000,
-                    "A capped 4+1 conversion keeps Pelica's fifth of the pool through the final hit");
+                    "A capped 4+1 conversion keeps Pelica's quarter of the pool through the final hit");
             }
         }
     }
@@ -142,9 +142,9 @@ internal static partial class ResourceAttributionSpecs
                 Row(defeat ? MoltenFlame.Absorb : MoltenFlame.Passive, owner, 5, 40, defeat ? "8" : "3"),
                 Row(MoltenFlame.Energy, owner, 7, 40, "3"), Row(MoltenFlame.Full, owner, 8, 70, "3")
             ]);
-            check(Math.Abs(result.Totals[Provider] - 12500) < 1e-6 &&
-                Math.Abs(result.Totals.GetValueOrDefault(Other) - (defeat ? 25000 : 0)) < 1e-6,
-                "Defeat grants one mixed batch, teammate passive spends sequentially");
+            check(Math.Abs(result.Totals[Provider] - (defeat ? 12500d/3 : 12500)) < 1e-6 &&
+                Math.Abs(result.Totals.GetValueOrDefault(Other) - (defeat ? 25000d/3 : 0)) < 1e-6,
+                "Only one permanent slot is available. A defeat splits it by batch and sequential spends fill it in order");
         }
 
         foreach (var first in new[] { true, false })

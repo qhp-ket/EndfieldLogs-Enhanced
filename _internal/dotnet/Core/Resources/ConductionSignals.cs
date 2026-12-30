@@ -7,7 +7,7 @@ namespace EndfieldLogs.Core.Resources;
 // existing conduction. The resulting rank is not the number of layers spent.
 internal readonly record struct ConductionInputs(int Layers, bool Upgraded);
 
-internal sealed class ConductionSignals
+internal sealed class ConductionSignals(ResourceClock clock = default)
 {
     internal const string MingheRank = "minghe_pre_cap_rank";
     internal const string Pelica = "chr_0004_pelica";
@@ -18,7 +18,7 @@ internal sealed class ConductionSignals
 
     internal ConductionInputs? Observe(EvidenceObject row)
     {
-        var time = Number(row, "ts_ms");
+        var time = clock.Time(row);
         switch (Text(row, "event_key"))
         {
             case MingheRank:

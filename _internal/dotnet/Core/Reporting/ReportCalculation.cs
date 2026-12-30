@@ -73,9 +73,9 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         var sources = new ContributionSources(allocated.Hits, resourceAttribution, summary,
             ownsHits && summary ? cache?.HitAccounting.Direct : null);
         ResourceEvidence? evidence = null;
-        if (resourceAttribution) allocated = ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources);
+        if (resourceAttribution) allocated = ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources, stamps: input.ResourceStamps);
         else if (retainResourceEvidence)
-            evidence = new(allocated with { Windows = [] }, sources, records, input.Signals);
+            evidence = new(allocated with { Windows = [] }, sources, records, input.Signals, input.ResourceStamps);
         var explained = summary || critical is null ? new ReportCriticalResult(allocated.Hits, allocated.Windows)
             : ownsHits ? critical.AttachOwned(allocated.Hits, records, allocated.Windows) : critical.Attach(allocated.Hits, records, allocated.Windows);
         var readiness = ownsHits && summary ? preflight.BuildSummaryOwned(records, explained.Windows, startMs, endMs,

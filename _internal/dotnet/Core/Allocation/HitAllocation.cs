@@ -91,6 +91,7 @@ public sealed class HitAllocation
     internal Dictionary<string, List<EvidenceObject>> ContributorsByZone { get; } = new(StringComparer.Ordinal);
     internal List<EvidenceObject> IgnoredEffects { get; } = [];
     internal List<Resources.StatusCredit>? ResourceEffects { get; set; }
+    internal double SiAttackIncluded { get; set; }
     internal bool InvalidNumericAllocation { get; set; }
     internal string? AttackBaselineError { get; set; }
     internal Dictionary<string, double> Multipliers { get; } = new(StringComparer.Ordinal);

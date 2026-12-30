@@ -7,7 +7,7 @@ namespace EndfieldLogs.Core.Reporting;
 
 // A live batch owns one immutable ordinary ledger. Only the latest requested overlay totals are retained.
 internal sealed record ResourceEvidence(DamageShareResult Ordinary, ContributionSources Sources,
-    IReadOnlyList<EvidenceObject> Records, IReadOnlyList<EvidenceObject> Signals)
+    IReadOnlyList<EvidenceObject> Records, IReadOnlyList<EvidenceObject> Signals, ResourceStamp[]? Stamps = null)
 {
     private (ResourceWeights Weights, AlternateContributions Result)? latest;
     internal ResourceWeights? SummaryWeights => latest?.Weights;
@@ -23,7 +23,7 @@ internal sealed record ResourceEvidence(DamageShareResult Ordinary, Contribution
     internal AlternateContributions Calculate(ResourceWeights weights, bool summary = false)
     {
         var other = Sources.WithResources(summary);
-        var adjusted = ResourceAllocation.Apply(Ordinary, Records, Signals, weights, other, totalsOnly: summary);
+        var adjusted = ResourceAllocation.Apply(Ordinary, Records, Signals, weights, other, totalsOnly: summary, stamps: Stamps);
         return new(adjusted.Totals, other, other.ResourceHits.ToDictionary(index => index,
             index => (EvidenceObject)adjusted.Hits[index].Evidence.Get("rdps_contributions")));
     }
@@ -47,8 +47,11 @@ internal sealed record AlternateContributions(IReadOnlyDictionary<string, double
             {
                 ["total_rd"] = new EvidenceReal(total),
                 ["rdps"] = new EvidenceReal(seconds > .5 ? total / seconds : 0),
-                ["rdmg_sources"] = Sources.Total(key.Value, total).Export(),
             };
+            // Loadout-only rows have no hit evidence. Cache projection must
+            // preserve that absence unless a real resource transfer reaches them.
+            if (total != 0 || row.Get("rdmg_sources") is EvidenceObject)
+                fields["rdmg_sources"] = Sources.Total(key.Value, total).Export();
             // The main report's largest credited hit need not be the largest under the second policy.
             fields.Remove("max_rd");
             actors.Add(new EvidenceObject(fields));

@@ -24,8 +24,8 @@ internal static partial class ResourceAttributionSpecs
         // One operation produces four observations but only one placeholder start.
         var signals = new ResourceSignals(squad);
         signals.Observe(2, Application(2, Guard, start:true));
-        signals.Observe(3, Application(3, Guard));
-        check(signals.Snapshot().Length == 0, "A paired placeholder start grants its layer only once");
+        signals.Observe(3, Application(3, Guard) with { CapturedAtMs = 120 });
+        check(signals.Snapshot().Length == 0, "A paired start grants one layer even across two capture timestamps");
         for (int i = 4; i <= 6; i++) signals.Observe(i, Application(i, Guard));
         check(signals.Snapshot().Length == 3, "Repeated grants within one operation survive a live snapshot");
         var guard = ResourceAllocation.Apply(Ordinary(Hit(Crush)), [
@@ -49,8 +49,22 @@ internal static partial class ResourceAttributionSpecs
             Row(Conduct, Minghe, 8, 50, bb:"""{"count":4}"""),
             Row(Thunder, Minghe, 9, 50, uid:"2", end:100), Row(Crush, Other, 10, 100)
         ], pulse.Snapshot());
-        check(Math.Abs(thunder.Totals[guardOwner] - 24000) < 1e-6,
+        check(Math.Abs(thunder.Totals[guardOwner] - 22500) < 1e-6,
             "Four pulse grants then one newer grant leave 3:1 before the independent conduction level");
+
+        foreach (var key in new[] { MoltenFlame.Energy, Typhoeus.Energy, Typhoeus.Ammo })
+        {
+            var stream = new ResourceSignals(squad);
+            stream.Observe(1, Application(1, key, start:true));
+            stream.Observe(2, Application(2, key));
+            stream.Observe(3, Application(3, key));
+            var native = Application(4, key, start:true) with { Type = "buff_apply" };
+            stream.Observe(4, native);
+            stream.Observe(5, Application(5, key, uid:"10"));
+            stream.Observe(6, Application(6, key, templateId:0));
+            check(stream.Snapshot().Select(row => Number(row,"line_no")).SequenceEqual([3d,4d]),
+                "Repeated named counter grants survive both wire formats without duplicating a snapshot: " + key);
+        }
 
         foreach (var key in new[] { Guard, Pulse, Fire, Nature, "buff_common_energy_shard_attached_cryst" })
         {
