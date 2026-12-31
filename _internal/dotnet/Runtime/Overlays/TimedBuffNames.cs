@@ -9,34 +9,14 @@ internal static class TimedBuffNames
 {
     public static (IReadOnlyDictionary<string, string> Labels, Dictionary<string, string> Gear) Load(ResourceFiles files)
     {
-        Dictionary<string, string> gear = new(StringComparer.Ordinal);
+        var gear = ItemEffectCatalog.SuitNames(files);
         foreach (var (id, weapon) in new WeaponCatalog(files).Entries)
             if (weapon.Get("weapon_name") is EvidenceText { Value: { Length: > 0 } name } && name != id)
                 gear["buff_" + id] = name;
-        foreach (var (id, passive, name) in new EquipmentCatalog(files).SuitPassives())
-        {
-            gear["buff_equip" + id] = name;
-            if (passive.StartsWith("passive_equipsuit_", StringComparison.Ordinal))
-                gear["buff_" + passive["passive_".Length..]] = name;
-        }
         return (BuffDisplay.Names(files), gear);
     }
 
-    public static string? Equipment(string code, Dictionary<string, string>? gear)
-    {
-        if (gear is null || !(code.StartsWith("buff_wpn_", StringComparison.Ordinal) ||
-                              code.StartsWith("buff_equipsuit_", StringComparison.Ordinal))) return null;
-        // The temporary attack bonus uses a separate id instead of the passive's usual suffix.
-        if (code == "buff_equipsuit_critsuitatk_01") code = "buff_equipsuit_critsuit_01";
-        for (var key = code; key.Length > 8; )
-        {
-            if (gear.TryGetValue(key, out var name)) return name;
-            var index = key.LastIndexOf('_');
-            if (index <= 0) break;
-            key = key[..index];
-        }
-        return null;
-    }
+    public static string? Equipment(string code, Dictionary<string, string>? gear) => ItemEffectCatalog.Find(code, gear);
 
     internal static string? Attachment(string code) => EndfieldLogs.Core.Ingestion.AttachmentTemplate.Element(code) switch
     {

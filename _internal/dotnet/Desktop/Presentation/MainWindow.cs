@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Runtime.Vision;
 using System.Collections.Concurrent;
 using System.ComponentModel;
@@ -81,8 +82,12 @@ internal sealed partial class MainWindow : Window
         Navigation.AddPage(MainPage.Overlays, "悬浮窗", "\uE737", new OverlaysPage(settings, overlays, Notify, ShowVisionSettings), newGroup: true);
         Navigation.AddPage(MainPage.History, "战斗日志", "\uE81C", historyPage);
         Navigation.AddPage(MainPage.Logs, "运行日志", "\uE8A5", diagnostic, newGroup: true);
-        Navigation.AddPage(MainPage.Settings, "设置", "\uE713", new SettingsPage(settings, ApplySettings, Notify, updates, active =>
-        { shell?.SuspendHotkeys(active); if (!active) ApplySettings(); }, ApplyResourceSettings));
+        var settingsPage = new SettingsPage(settings, ApplySettings, Notify, updates, active =>
+        {
+            shell?.SuspendHotkeys(active);
+            if (!active) shell?.Configure(settings.Current.ToggleGuiHotkey, settings.Current.ToggleOverlaysHotkey, settings.Current.ToggleRecordingHotkey);
+        }, ApplyResourceSettings);
+        Navigation.AddPage(MainPage.Settings, "设置", "\uE713", settingsPage);
         Log($"程序启动，版本 {UpdateCoordinator.Version}，PID {Environment.ProcessId}；运行日志：{runtimeLog.Path}");
         if (runtimeLog.Error is { } logError) notice.Text = "运行日志无法写入：" + logError;
         Navigation.PageChanged += key => { if (key == MainPage.History) Track(history.RefreshAsync()); };
@@ -196,9 +201,10 @@ internal sealed partial class MainWindow : Window
     { historyPage.AxisOverlay = false; history.ReturnLive(); summary.SetSnapshot(liveSnapshot); overlays.ReturnLive(); historyPage.UpdateState(); SyncAxisOverlay(); }
     private void ApplyResourceSettings()
     {
-        var enabled = overlays.Requirements.Contains(HudStreams.Attribution);
-        capture.ApplyResourceAttribution(enabled && !overlays.Feed.Historical);
-        var update = history.SetResourceDemand(enabled ? settings.Current.Service.ResourceWeights : null);
+        var views = HudStreams.Demand(overlays.Requirements.Contains);
+        capture.ApplyResourceAttribution(overlays.Feed.Historical ? AttributionViews.Ordinary : views);
+        var update = history.SetResourceDemand(views == AttributionViews.Ordinary ? null :
+            settings.Current.Service.ResourceWeights with { Views = views });
         if (!update.IsCompletedSuccessfully) { Track(update); historyPage.UpdateState(); }
     }
 
@@ -265,7 +271,7 @@ internal sealed partial class MainWindow : Window
                 foreach (var errorText in update.Errors) Notify(errorText);
                 if (update.Kind == "analysis" && history.ReadSummarySnapshot() is { } snapshot)
                 { historyPage.AxisOverlay = false; SyncAxisOverlay(); summary.SetSnapshot(snapshot, historical: true); overlays.ShowHistory(snapshot, history.Record?.Label ?? "已加载"); }
-                if (update.OpenDetails && history.ReadOnlySnapshot(update.ResourceDetails) is { } report)
+                if (update.OpenDetails && history.ReadOnlySnapshot(update.ResourceDetails, update.SupportDetails, update.SelfDetails) is { } report)
                 {
                     ShowAnalysis(report, history.Record);
                 }

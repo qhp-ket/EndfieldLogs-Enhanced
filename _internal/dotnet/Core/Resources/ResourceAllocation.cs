@@ -5,12 +5,6 @@ using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
 
-// One observable status instance, never the provider's aggregate across multiple buffs.
-internal sealed record StatusCredit(int Line, string Zone, string Provider, double Rate, double FullRate)
-{
-    internal double Credit { get; set; }
-}
-
 internal static class ResourceAllocation
 {
     // Keep the ordinary calculation intact. Personal bonuses use only the
@@ -32,37 +26,6 @@ internal static class ResourceAllocation
             if (double.IsFinite(own) && own > 1)
                 ((Dictionary<string,EvidenceValue>)state.Hit.Fields)["_resource_damage_factor"] = new EvidenceReal(own);
         }
-    }
-
-    // External status credit comes directly from the ordinary log allocator, after arts attribution.
-    // A self-applied status is folded into attacker share, so retain its own marginal fraction.
-    internal static void RecordEffects(HitAllocation state)
-    {
-        if (state.InvalidNumericAllocation) return;
-        List<EvidenceValue> rows = [];
-        foreach (var status in state.ResourceEffects!)
-        {
-            double fraction = 0;
-            if (status.Provider == state.Attacker)
-            {
-                var denominator = status.Zone switch
-                {
-                    "res" => state.ResistanceNumerator - state.ExternalSums.GetValueOrDefault(status.Zone),
-                    "fragile" when status.Provider == LastRiteTalent.Actor &&
-                        PacketAllocationEvidence.Bucket("fragile", state.Hit.Get("dpd_raw") as EvidenceObject) is double observed
-                        => observed - state.ExternalSums.GetValueOrDefault("fragile"),
-                    "vuln_taken" or "fragile" => 1 + state.SelfByZone.GetValueOrDefault(status.Zone),
-                    _ => null
-                };
-                if (denominator is not double total || !double.IsFinite(total) || total <= status.Rate) continue;
-                fraction = status.Rate / total;
-            }
-            else if (status.Credit <= 0) continue;
-            rows.Add(BuffEvidence.Object(("line", new EvidenceInteger(status.Line)), ("provider", new EvidenceText(status.Provider)),
-                ("rate", new EvidenceReal(status.FullRate)), ("fraction", new EvidenceReal(fraction)),
-                ("credit", new EvidenceReal(status.Credit))));
-        }
-        if (rows.Count != 0) ((Dictionary<string, EvidenceValue>)state.Hit.Fields)["_resource_effects"] = new EvidenceArray(rows);
     }
 
     // Project after the ordinary cache. Late consumption evidence can revise a previously
@@ -144,11 +107,11 @@ internal static class ResourceAllocation
             if (direct is null && potential == null && hit.Get("_resource_effects") is not EvidenceArray) continue;
             var actor = Text(hit, "character_key");
             if (hit.Get("rdps_contributions") is not EvidenceObject shares || Number(shares, actor) <= 0) continue;
-            var available = Number(shares, actor);
+            var available = Number(shares, actor) - Number(hit, "_arts_support") - Number(hit, "_self_support");
             var changes = new Dictionary<string, double>(StringComparer.Ordinal);
             var audit = totalsOnly ? null : new List<EvidenceValue>();
-            List<(string Payer, string Owner, double Amount)>? splits = null;
-            void Split(string payer, Origin source, double amount, int line)
+            List<(string Payer, string Owner, double Amount, bool Support, ItemAmounts Items)>? splits = null;
+            void Split(string payer, Origin source, double amount, int line, bool support = false, ItemAmounts itemFraction = default)
             {
                 if (!double.IsFinite(amount) || amount <= 0) return;
                 foreach (var (owner, weight) in source.Shares())
@@ -159,7 +122,7 @@ internal static class ResourceAllocation
                     var remaining = Number(shares, payer) + changes.GetValueOrDefault(payer);
                     if (credit > remaining && credit - remaining <= amount * 1e-12) credit = remaining;
                     if (credit <= 0 || !double.IsFinite(credit)) continue;
-                    if (sources != null) (splits ??= []).Add((payer, owner, credit));
+                    if (sources != null) (splits ??= []).Add((payer, owner, credit, support, itemFraction * credit));
                     if (owner == payer) continue;
                     changes[owner] = changes.GetValueOrDefault(owner) + credit;
                     changes[payer] = changes.GetValueOrDefault(payer) - credit;
@@ -173,11 +136,15 @@ internal static class ResourceAllocation
                 foreach (var effect in effects.Items.OfType<EvidenceObject>())
                 {
                     var line = (int)Number(effect, "line");
+                    // The caster's own arts portion must not become direct resource
+                    // damage even if the status consumption is missing from this trace.
+                    if (effect.Get("reserved") is EvidenceReal reserved) available -= reserved.Value;
                     var ownerLine = instances.Original(line);
                     if ((ledger?.Effect(ownerLine) ?? special.Effect(ownerLine)) is not { } source) continue;
                     var provider = Text(effect, "provider");
                     var amount = Number(effect, "credit");
-                    if (provider == actor)
+                    var support = effect.Get("self_support") is EvidenceBoolean { Value: true };
+                    if (provider == actor && !support && effect.Get("reserved") is EvidenceNull)
                     {
                         amount = available * Number(effect, "fraction");
                         available -= amount;
@@ -185,20 +152,25 @@ internal static class ResourceAllocation
                     if (clock.Time(hit) >= source.Until || Number(effect, "rate") <= 0) continue;
                     var ordinaryPart = Math.Min(1, source.Cap / Number(effect, "rate"));
                     if (clock.Time(hit) < source.BaseUntil) ordinaryPart *= 1 - source.BaseFraction;
-                    Split(provider, source, amount * ordinaryPart, line);
+                    Split(provider, source, amount * ordinaryPart, line, support, ItemAmounts.Read(effect.Get("_item_fraction")));
                 }
             }
             if (potential is { } bonus)
             {
-                var portion = available * bonus.Fraction;
-                Split(actor, bonus.Source, portion, bonus.Line);
-                available -= portion;
+                if (hit.Get("_talent_support") is EvidenceReal talent)
+                    Split(actor, bonus.Source, talent.Value, bonus.Line, support: true);
+                else
+                {
+                    var portion = available * bonus.Fraction;
+                    Split(actor, bonus.Source, portion, bonus.Line);
+                    available -= portion;
+                }
             }
             // Incoming status transfers never fund a direct split, even when paid to the attacker.
             if (direct != null) Split(actor, direct, available, 0);
             if (changes.Any(p => !double.IsFinite(p.Value) || Number(shares, p.Key) + p.Value < 0)) continue;
             if (splits != null)
-                foreach (var split in splits) sources!.Record(index, actor, split.Payer, split.Owner, split.Amount);
+                foreach (var split in splits) sources!.Record(index, actor, split.Payer, split.Owner, split.Amount, split.Support, split.Items);
             if (changes.Count == 0) continue;
             totals ??= new(ordinary.Totals, StringComparer.Ordinal);
             var adjusted = totalsOnly ? null : new Dictionary<string, EvidenceValue>(shares.Fields);

@@ -51,6 +51,8 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
                     var entry = ReadOverlay(raw, sourceType, sourceValue);
                     if (sourceType == "builtin" && sourceValue == "combo_skill" && entry.Name is "连携 CD（图像识别）" or "连携cd监控")
                         entry = entry with { Name = "连携 CD" };
+                    if (sourceType == "builtin" && sourceValue == "buff_duration" && entry.Name == "BUFF 倒计时")
+                        entry = entry with { Name = "BUFF 监控" };
                     var skin = NativeSkins.For(entry, context);
                     var retired = skin.UidOnly ? "shape" : sourceType == "builtin" && sourceValue == "combo_skill" ? "art_style" : null;
                     if (retired != null && entry.TemplateSettings.Fields.ContainsKey(retired))
@@ -61,6 +63,10 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
                     else if (!raw.Fields.ContainsKey("overlay_theme")) entry = entry with { Theme = skin.DefaultTheme };
                     overlays.Add(entry with
                     {
+                        SelfAttribution = skin.Subscriptions.Contains("analysis_summary") &&
+                            raw.Get("self_attribution") is EvidenceBoolean { Value: true },
+                        SupportAttribution = skin.Subscriptions.Contains("analysis_summary") &&
+                            raw.Get("support_attribution") is EvidenceBoolean { Value: true },
                         ResourceAttribution = skin.Subscriptions.Contains("analysis_summary") &&
                             (raw.Get("resource_attribution") is EvidenceBoolean mode ? mode.Value : legacyResource),
                         Opacity = skin.UidOnly ? 1 : entry.Opacity,
@@ -104,14 +110,18 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
                     IncludeReactionTrigger: service.Get("resource_reaction_trigger") is not EvidenceBoolean { Value: false },
                     IncludeSkillConverter: service.Get("resource_skill_converter") is not EvidenceBoolean { Value: false },
                     IncludeMifuKaitian: service.Get("resource_mifu_kaitian") is not EvidenceBoolean { Value: false },
-                    AttackerPercent: SettingsData.Int(service.Get("resource_attacker_percent"), defaults.ResourceWeights.AttackerPercent, 0, 100)),
+                    AttackerPercent: SettingsData.Int(service.Get("resource_attacker_percent"), defaults.ResourceWeights.AttackerPercent, 0, 100),
+                    DirectPercent: SettingsData.Int(service.Get("direct_percent"), defaults.ResourceWeights.DirectPercent, 0, 100)),
                 MergeMultiPhaseEnemyBattles = SettingsData.Truth(service.Get("merge_multi_phase_enemy_battles")),
             },
             Overlays = overlays, OverlayMigrationCount = removed, OverlayRestoreIds = restore,
+            TimelineSelfAttribution = payload.Get("timeline_self_attribution") is EvidenceBoolean { Value: true },
+            TimelineSupportAttribution = payload.Get("timeline_support_attribution") is EvidenceBoolean { Value: true },
             TimelineResourceAttribution = payload.Get("timeline_resource_attribution") is EvidenceBoolean timeline
                 ? timeline.Value : legacyResource,
             ThemeMode = Theme(payload.Get("theme_mode")), FontPercent = Font(payload.Get("gui_font_percent")),
             BattleFontPercent = Font(SettingsData.Get(payload, "battle_font_percent", 115)),
+            FollowInterfaceFont = (payload.Get("battle_font_follow_interface") as EvidenceBoolean)?.Value,
             ToggleOverlaysHotkey = Hotkey(payload.Get("toggle_overlays_hotkey")), ToggleGuiHotkey = SettingsData.Or(payload.Get("toggle_gui_hotkey"), "Ctrl+Shift+O"),
             ToggleRecordingHotkey = SettingsData.Or(payload.Get("toggle_recording_hotkey"), "Ctrl+I"),
             StartCaptureOnLaunch = SettingsData.IsTrue(payload.Get("start_capture_on_launch")),
@@ -142,6 +152,8 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
         if (!service.ResourceWeights.IncludeReactionTrigger) fields["resource_reaction_trigger"] = new EvidenceBoolean(false);
         if (!service.ResourceWeights.IncludeSkillConverter) fields["resource_skill_converter"] = new EvidenceBoolean(false);
         if (!service.ResourceWeights.IncludeMifuKaitian) fields["resource_mifu_kaitian"] = new EvidenceBoolean(false);
+        if (service.ResourceWeights.DirectPercent != 50)
+            fields["direct_percent"] = new EvidenceInteger(service.ResourceWeights.DirectPercent);
         fields["resource_attacker_percent"] = new EvidenceInteger(service.ResourceWeights.AttackerPercent);
         fields["trace_format"] = new EvidenceText(service.TraceFormat);
         var payload = SettingsData.Make(
@@ -157,6 +169,9 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
             ("toggle_recording_hotkey", settings.ToggleRecordingHotkey),
             ("imported_trace_files", settings.ImportedTraceFiles), ("hidden_history_records", settings.HiddenHistoryRecords));
         var options = (IDictionary<string, EvidenceValue>)payload.Fields;
+        if (settings.FollowInterfaceFont is bool follow) options["battle_font_follow_interface"] = new EvidenceBoolean(follow);
+        if (settings.TimelineSelfAttribution) options["timeline_self_attribution"] = new EvidenceBoolean(true);
+        if (settings.TimelineSupportAttribution) options["timeline_support_attribution"] = new EvidenceBoolean(true);
         if (settings.TimelineResourceAttribution) options["timeline_resource_attribution"] = new EvidenceBoolean(true);
         if (settings.HideAllOverlayTitles) options["hide_all_overlay_titles"] = new EvidenceBoolean(true);
         if (settings.LockAllOverlays) options["lock_all_overlays"] = new EvidenceBoolean(true);
@@ -164,17 +179,23 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
         return PortableSettingsPaths.Transform(payload, context, saving: true);
     }
 
-    public static EvidenceObject EncodeOverlay(OverlaySettings entry) => SettingsData.Make(("id", entry.Id), ("name", entry.Name), ("source_type", entry.SourceType), ("source_value", entry.SourceValue),
-        ("enabled", entry.Enabled), ("hidden", entry.Hidden), ("hide_title_bar", entry.HideTitleBar), ("borderless", entry.Borderless),
-        ("resource_attribution", entry.ResourceAttribution),
-        ("locked", entry.Locked), ("click_through", entry.ClickThrough), ("opacity", entry.Opacity), ("scale", entry.Scale),
-        ("font_scale", entry.FontScale), ("template_settings", entry.TemplateSettings), ("bar_mode", entry.BarMode), ("visible_columns", entry.VisibleColumns), ("overlay_theme", entry.Theme),
-        ("geometry", entry.Geometry is { } geometry ? SettingsData.Make(("x", geometry.X), ("y", geometry.Y), ("width", geometry.Width), ("height", geometry.Height)) : null));
+    public static EvidenceObject EncodeOverlay(OverlaySettings entry)
+    {
+        var result = SettingsData.Make(("id", entry.Id), ("name", entry.Name), ("source_type", entry.SourceType), ("source_value", entry.SourceValue),
+            ("enabled", entry.Enabled), ("hidden", entry.Hidden), ("hide_title_bar", entry.HideTitleBar), ("borderless", entry.Borderless),
+            ("resource_attribution", entry.ResourceAttribution),
+            ("locked", entry.Locked), ("click_through", entry.ClickThrough), ("opacity", entry.Opacity), ("scale", entry.Scale),
+            ("font_scale", entry.FontScale), ("template_settings", entry.TemplateSettings), ("bar_mode", entry.BarMode), ("visible_columns", entry.VisibleColumns), ("overlay_theme", entry.Theme),
+            ("geometry", entry.Geometry is { } geometry ? SettingsData.Make(("x", geometry.X), ("y", geometry.Y), ("width", geometry.Width), ("height", geometry.Height)) : null));
+        if (entry.SelfAttribution) ((Dictionary<string, EvidenceValue>)result.Fields)["self_attribution"] = new EvidenceBoolean(true);
+        if (entry.SupportAttribution) ((Dictionary<string, EvidenceValue>)result.Fields)["support_attribution"] = new EvidenceBoolean(true);
+        return result;
+    }
 
     private static OverlaySettings ReadOverlay(EvidenceObject row, string sourceType, string value)
     {
         var name = SettingsData.Or(row.Get("name"), "").Trim();
-        if (name.Length == 0) name = value switch { "damage" => "伤害统计", "combo_skill" => "连携 CD", "ultimate" => "终结技充能", "special_resource" => "特殊资源", "buff_duration" => "BUFF 倒计时", "uid_mask" => "UID遮挡", _ => "悬浮窗" };
+        if (name.Length == 0) name = value switch { "damage" => "伤害统计", "combo_skill" => "连携 CD", "ultimate" => "终结技充能", "special_resource" => "特殊资源", "buff_duration" => "BUFF 监控", "uid_mask" => "UID遮挡", _ => "悬浮窗" };
         return new()
         {
             Id = SettingsData.Or(row.Get("id"), Guid.NewGuid().ToString()), Name = name, SourceType = sourceType, SourceValue = value,

@@ -15,9 +15,12 @@ internal sealed partial class LiveHitPreparationCache
     internal long ReusedHits { get; private set; }
     internal long ContextChanges { get; private set; }
 
-    internal void Begin(object builder, IReadOnlyDictionary<string, EvidenceObject> selected)
+    internal void Begin(object builder, IReadOnlyDictionary<string, EvidenceObject> selected,
+        IReadOnlyList<EvidenceObject>? abilityStates = null)
     {
-        EvidenceObject next = new(selected.ToDictionary(pair => pair.Key, pair => (EvidenceValue)pair.Value, StringComparer.Ordinal));
+        var fields = selected.ToDictionary(pair => pair.Key, pair => (EvidenceValue)pair.Value, StringComparer.Ordinal);
+        if (abilityStates is { Count: > 0 }) fields["_ability_states"] = new EvidenceArray(abilityStates);
+        EvidenceObject next = new(fields);
         if (ReferenceEquals(owner, builder) && loadouts is not null && EffectRecordCache.Same(loadouts, next)) return;
         owner = builder;
         snapshots.Clear();

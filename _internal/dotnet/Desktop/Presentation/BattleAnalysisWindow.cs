@@ -14,13 +14,13 @@ internal sealed partial class BattleAnalysisWindow : Window
     private readonly BattleTimeline timeline;
     private readonly DataGrid contributions = Ui.Table(), hits = Ui.Table();
     private readonly TextBox overview = EvidenceBox(), raw = EvidenceBox();
-    private readonly ComboBox character = new() { MinWidth = 120, Margin = new(4) };
-    private readonly Slider timeZoom = new() { Minimum = 1, Maximum = 10, Value = 1, Width = 110, Margin = new(4) };
+    private readonly ComboBox character = new() { MinWidth = 120 };
+    private readonly Slider timeZoom = new() { Minimum = 1, Maximum = 10, Value = 1, Width = 110 };
     private const double MaximumGraphScale = 2.5;
-    private readonly Slider graphScale = new() { Minimum = .75, Maximum = MaximumGraphScale, Value = MaximumGraphScale / 2, Width = 100, Margin = new(4) };
-    private readonly CheckBox showBuffs = new() { Content = "BUFF", IsChecked = false, Margin = new(6) }, frames = new() { Content = "帧（30F/s）", Margin = new(6) };
+    private readonly Slider graphScale = new() { Minimum = .75, Maximum = MaximumGraphScale, Value = MaximumGraphScale / 2, Width = 100 };
+    private readonly CheckBox showBuffs = new() { Content = "BUFF", IsChecked = false }, frames = new() { Content = "帧（30F/s）" };
     private readonly DamagePlot plot = new() { Height = 155 };
-    private readonly ComboBox metric = new() { ItemsSource = new[] { "累计 rDMG", "累计 DMG", "rDPS", "DPS", "关闭曲线" }, SelectedIndex = 0, MinWidth = 105, Margin = new(4) };
+    private readonly ComboBox metric = new() { ItemsSource = new[] { "累计 rDMG", "累计 DMG", "rDPS", "DPS", "关闭曲线" }, SelectedIndex = 0, MinWidth = 105 };
     private readonly EvidenceObject snapshot;
     private string? curveOwner, curveMetric;
     private readonly InputEvidencePanel inputPanel;
@@ -28,21 +28,32 @@ internal sealed partial class BattleAnalysisWindow : Window
     private readonly TablePreferences tables;
     private readonly AvatarCache avatars;
     private readonly TextBlock fallbackStatus = Ui.Text("固定起止回退已开启");
+    internal ContributionCompositionPage CompositionPage { get; }
     internal SkillCompositionPage SkillsPage { get; }
-    private readonly ScrollViewer diagramScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
+    private readonly TimelineScrollViewer diagramScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     internal ScrollViewer DiagramScroll => diagramScroll;
     internal BattleTimeline Timeline => timeline;
     internal DamagePlot Plot => plot;
     internal InputEvidencePanel InputPanel => inputPanel;
     internal EnemyEvidencePage EnemyPage { get; }
     internal TextBlock SummaryHeader { get; }
-    internal BattleAnalysisWindow(EvidenceObject snapshot, SettingsStore settings, HistoryRecord? record = null, Action<string>? notify = null, ResourceFiles? resources = null)
+    internal BattleAnalysisWindow(EvidenceObject snapshot, SettingsStore settings, HistoryRecord? record = null, Action<string>? notify = null,
+        ResourceFiles? resources = null, Window? placementAnchor = null)
     {
         this.snapshot = snapshot; this.settings = settings; tables = new(settings); avatars = new(settings.Context.ApplicationRoot);
-        Title = snapshot.Get("resource_attribution_enabled") is EvidenceBoolean { Value: true }
-            ? "战斗分析 · 附着伤害贡献 · Endfield Logs" : "战斗分析 · Endfield Logs";
+        var identity = "";
+        if (record != null)
+        {
+            var row = new HistoryRow(record);
+            identity = row.Name == row.Started ? row.Started + " · " : $"{row.Name} · {row.Started} · ";
+        }
+        Title = identity + "战斗分析" +
+            (snapshot.Get("self_attribution_enabled") is EvidenceBoolean { Value: true } ? " · 自拐视为拐" : "") +
+            (snapshot.Get("support_attribution_enabled") is EvidenceBoolean { Value: true } ? " · 直伤归因贡献" : "") +
+            (snapshot.Get("resource_attribution_enabled") is EvidenceBoolean { Value: true } ? " · 附着资源贡献" : "") +
+            " · Endfield Logs";
         Width = 1200; Height = 800; MinWidth = 800; MinHeight = 500;
-        WindowPlacement.Initialize(this);
+        WindowPlacement.Initialize(this, placementAnchor);
         resources ??= new ResourceFiles(Path.Combine(settings.Context.ApplicationRoot, "_internal"));
         timeline = new(snapshot, EnergyObservations.Rules(resources), resources); DockPanel root = new() { Margin = new(12) }; Content = root;
         timeline.SetLaneConfigs(settings.Current.BattleLaneConfigs);
@@ -58,19 +69,23 @@ internal sealed partial class BattleAnalysisWindow : Window
         string State(string key) => EvidenceView.Text((quality?.Get(key) as EvidenceObject)?.Get("status")) switch
             { "verified" => "已验证", "provisional" => "暂定", "unavailable" => "证据不足", _ => "未知" };
         SummaryHeader.ToolTip = $"rDPS：{State("rdps")} · 计时：{State("timing")}。详细证据见显示设置中的角色统计与快照质量。";
-        DockPanel.SetDock(SummaryHeader, Dock.Top); root.Children.Add(SummaryHeader);
+        DockPanel heading = new() { Margin = new(0, 0, 0, 5) };
+        var display = Ui.Button("显示设置", DisplayOptions);
+        display.ToolTip = "调整分析字号、头像与时间轴显示";
+        DockPanel.SetDock(display, Dock.Right);
+        display.Margin = new(0, 0, 8, 0);
+        SummaryHeader.VerticalAlignment = VerticalAlignment.Center;
+        SummaryHeader.Margin = new(0, 0, 8, 0);
+        heading.Children.Add(display);
+        heading.Children.Add(SummaryHeader);
+        DockPanel.SetDock(heading, Dock.Top);
+        root.Children.Add(heading);
+        InstallAnalysisStyles(root);
         root.Children.Add(analysisArea); analysisArea.Children.Add(pages);
-        DockPanel timelinePage = new(); WrapPanel controls = new(); DockPanel.SetDock(controls, Dock.Top); timelinePage.Children.Add(controls);
+        DockPanel timelinePage = new();
         var options = new[] { new KeyValuePair<string, string>("", "全部角色") }.Concat(EvidenceView.Rows(snapshot.Get("participants")).Select(row => new KeyValuePair<string, string>(EvidenceView.Text(row.Get("character_key")), EvidenceView.Text(row.Get("character_name"))))).ToArray();
         character.ItemsSource = options; character.DisplayMemberPath = "Value"; character.SelectedValuePath = "Key"; character.SelectedIndex = 0;
-        controls.Children.Add(character); controls.Children.Add(showBuffs); controls.Children.Add(inputPanel); controls.Children.Add(Ui.Text("时间缩放")); controls.Children.Add(timeZoom);
-        controls.Children.Add(frames); controls.Children.Add(Ui.Text("图形大小")); controls.Children.Add(graphScale);
-        graphScale.ToolTip = "调整技能块、头像、标记及曲线区域大小；文字大小可在显示设置中单独调整。";
-        controls.Children.Add(Ui.Button("适合窗口", () => { timeZoom.Value = 1; timeline.FitToWindow(diagramScroll.ViewportWidth); diagramScroll.ScrollToHorizontalOffset(0); }));
-        controls.Children.Add(metric);
-        controls.Children.Add(Ui.Button("详情", () => SetDetails(!DetailsExpanded)));
-        controls.Children.Add(Ui.Button("显示设置", DisplayOptions));
-        fallbackStatus.Visibility = Visibility.Collapsed; controls.Children.Add(fallbackStatus);
+        timelinePage.Children.Add(TimelineToolbar());
         StackPanel diagrams = new(); diagrams.Children.Add(plot); diagrams.Children.Add(timeline);
         diagramScroll.Content = diagrams; timelinePage.Children.Add(diagramScroll);
         diagramScroll.ScrollChanged += (_, _) =>
@@ -85,10 +100,12 @@ internal sealed partial class BattleAnalysisWindow : Window
         pages.Items.Add(new TabItem { Header = "战斗时间轴", Content = timelinePage });
         SkillsPage = new(snapshot); tables.Attach("skills", SkillsPage.Table);
         pages.Items.Add(new TabItem { Header = "技能构成", Content = SkillsPage });
+        CompositionPage = new(snapshot, resources);
+        pages.Items.Add(new TabItem { Header = "武器装备贡献", Content = CompositionPage });
         EnemyPage = new(snapshot, timeline.Enemies); pages.Items.Add(new TabItem { Header = "敌方数据", Content = EnemyPage });
         if (snapshot.Get("axis_resources") is EvidenceArray)
         {
-            Title = "Endaxis · 本地模拟";
+            Title = "Endaxis · 战斗时间轴 · 本地模拟";
             SummaryHeader.Text = "理论模拟 · " + SummaryHeader.Text + $" · DPS 计时 {EvidenceView.Format(battle.Get("axis_seconds"), "N2")} 秒";
             SummaryHeader.ToolTip = "本地估算，使用普通贡献算法。时间轴以模拟起点为零，DPS 计至末次伤害。";
             inputPanel.Visibility = Visibility.Collapsed;
@@ -96,11 +113,59 @@ internal sealed partial class BattleAnalysisWindow : Window
         InitializeDetails();
         tables.Attach("contributions", contributions); tables.Attach("hits", hits); tables.Attach("enemy_stats", EnemyPage.Stats); tables.Attach("enemy_poise", EnemyPage.Poise);
         timeline.MarksSelected += ShowMarks;
+        timeline.SkillDetailsRequested += () => { if (!DetailsExpanded) SetDetails(true); };
         character.SelectionChanged += (_, _) => Configure(); showBuffs.Checked += (_, _) => Configure(); showBuffs.Unchecked += (_, _) => Configure();
         frames.Checked += (_, _) => Configure(); frames.Unchecked += (_, _) => Configure(); timeZoom.ValueChanged += (_, _) => Configure(); graphScale.ValueChanged += (_, _) => Configure();
         metric.SelectionChanged += (_, _) => Configure();
         ApplyAppearance(); Configure();
     }
+    private WrapPanel TimelineToolbar()
+    {
+        WrapPanel controls = new();
+        DockPanel.SetDock(controls, Dock.Top);
+        // Wrap each label and slider as one control. Center each row at its natural height.
+        static StackPanel Scale(string name, Slider slider)
+        {
+            var label = Ui.Text(name);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.Margin = new(0);
+            slider.VerticalAlignment = VerticalAlignment.Center;
+            slider.Resources["SliderTrackFill"] = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(144, 144, 144));
+            slider.Margin = new(4, 0, 0, 0);
+            return new() { Orientation = Orientation.Horizontal, Children = { label, slider } };
+        }
+
+        controls.Children.Add(character);
+        controls.Children.Add(showBuffs);
+        controls.Children.Add(inputPanel);
+        var timeControls = Scale("时间缩放", timeZoom);
+        var fit = Ui.Button("适合窗口", () =>
+        {
+            timeZoom.Value = 1;
+            timeline.FitToWindow(diagramScroll.ViewportWidth);
+            diagramScroll.ScrollToHorizontalOffset(0);
+        });
+        fit.Margin = new(8, 0, 0, 0);
+        fit.Padding = new(14, 2, 14, 2);
+        timeControls.Children.Add(fit);
+        controls.Children.Add(timeControls);
+        controls.Children.Add(frames);
+        controls.Children.Add(Scale("图形大小", graphScale));
+        graphScale.ToolTip = "调整技能块、头像、标记及曲线区域大小；文字大小可在显示设置中单独调整。";
+        controls.Children.Add(metric);
+        controls.Children.Add(Ui.Button("详情", () => SetDetails(!DetailsExpanded)));
+        fallbackStatus.Visibility = Visibility.Collapsed; controls.Children.Add(fallbackStatus);
+        foreach (FrameworkElement child in controls.Children)
+        {
+            child.VerticalAlignment = VerticalAlignment.Center;
+            child.Margin = new(4, 3, 4, 3);
+            if (child is Button button) button.Padding = new(14, 2, 14, 2);
+            if (child is ComboBox box) box.MinHeight = 32;
+            if (child is CheckBox toggle) toggle.VerticalContentAlignment = VerticalAlignment.Center;
+        }
+        return controls;
+    }
+
     internal void EditRoleLanes(string owner)
     {
         RoleLanesWindow dialog = new(EvidenceView.Rows(snapshot.Get("participants")).Where(row => EvidenceView.Text(row.Get("character_key")) == owner)

@@ -38,10 +38,16 @@ internal sealed partial class OverlaysPage
             if (skin.HasDamage)
             {
                 SourceRow(form);
-                var attribution = Toggle("计算附着伤害贡献", entry.ResourceAttribution,
+                var attribution = Toggle("附着资源贡献", entry.ResourceAttribution,
                     value => Change(entry.Id, current => current with { ResourceAttribution = value }));
-                attribution.ToolTip = "只影响该浮窗的 rDMG 和 rDPS。可在设置页调整分配规则。Endaxis 模拟使用普通算法。";
-                form.Row("实验性算法", attribution);
+                attribution.ToolTip = AttributionHints.Overlay(AttributionHints.Resource);
+                var support = Toggle("直伤归因贡献", entry.SupportAttribution,
+                    value => Change(entry.Id, current => current with { SupportAttribution = value }));
+                support.ToolTip = AttributionHints.Overlay(AttributionHints.Direct);
+                var self = Toggle("自拐视为拐", entry.SelfAttribution,
+                    value => Change(entry.Id, current => current with { SelfAttribution = value }));
+                self.ToolTip = AttributionHints.Overlay(AttributionHints.Self);
+                form.Row("实验性算法", new WrapPanel { Children = { attribution, support, self } });
             }
             if (!mask)
             {
@@ -205,7 +211,7 @@ internal sealed partial class OverlaysPage
         summary.Opacity = .72;
         var key = (id, title);
         Expander section = new() { Header = new ActionRow(label, summary), Content = content, IsExpanded = expanded.Contains(key) };
-        section.SetResourceReference(StyleProperty, "OverlayDetails");
+        section.SetResourceReference(StyleProperty, "DetailsSection");
         AutomationProperties.SetName(section, title);
         section.Expanded += (_, _) => expanded.Add(key);
         section.Collapsed += (_, _) => expanded.Remove(key);

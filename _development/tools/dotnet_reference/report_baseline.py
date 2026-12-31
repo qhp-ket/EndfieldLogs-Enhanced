@@ -72,7 +72,8 @@ def main():
         dict(attrIndex=2, attrType=87, modifierType=5, modifyAttributeType=0, attrValues=[20., 25.]),
         dict(attrIndex=3, attrType=2, modifierType=6, modifyAttributeType=0, attrValues=[.1, .2]),
     ])
-    character = dict(raw=dict(mainAttrType=39, subAttrType=40, attributes=[
+    # The reference parser reads 78/79, the Wisd/Will conversion coefficients.
+    character = dict(raw=dict(mainAttrType=41, subAttrType=42, attributes=[
         dict(breakStage=0, Attribute=dict(attrs=[dict(attrType=0, attrValue=1), dict(attrType=2, attrValue=100)])),
         dict(breakStage=1, Attribute=dict(attrs=[dict(attrType=0, attrValue=2), dict(attrType=2, attrValue=120)])),
     ]))
@@ -135,7 +136,7 @@ def main():
             evidence.update(changes)
             return dict(evidence=evidence)
 
-        numeric = dict(attacker_stats_basic_attrs={'2': 110}, attacker_stats_attrs={'39': 10.9, '40': 5.9, '78': .01, '79': .02})
+        numeric = dict(attacker_stats_basic_attrs={'2': 110}, attacker_stats_attrs={'41': 10.9, '42': 5.9, '78': .01, '79': .02})
         add('empty')
         add('row-no-hits', row)
         add('hit-no-loadout', hits=[hit()])
@@ -145,9 +146,9 @@ def main():
         for loadout_level, observed_level in itertools.product([None, -1, 0, 1, 2, 3, 1., '1', True], [None, 0, 1, 2, '1', True]):
             add('level-selection', dict(row, character_level=loadout_level), [hit(attacker_stats_level=observed_level)])
         for main, sub, scale in itertools.product([None, -1, 0, 10.9, '10.9', True, float('inf')], [None, 0, 5.9], [None, -1, 0, .01, '0.01']):
-            values = {'39': main, '40': sub, '78': scale, '79': .02}
+            values = {'41': main, '42': sub, '78': scale, '79': .02}
             add('ability-factor', row, [dict(hit(), numeric={'attacker_stats_attrs': values})])
-        add('text-attributes-are-not-integer-keys', row, [hit(attacker_stats_basic_attrs={'2': 999}, attacker_stats_attrs={'39': 99, '40': 99, '78': .01, '79': .01})])
+        add('text-attributes-are-not-integer-keys', row, [hit(attacker_stats_basic_attrs={'2': 999}, attacker_stats_attrs={'41': 99, '42': 99, '78': .01, '79': .01})])
         add('numeric-attributes-take-own-keys', row, [dict(hit(attacker_stats_basic_attrs={'2': 999}), numeric=numeric)])
         for existing in [0, 1.5, 'existing']:
             add('retain-unreplaced-derived-fields', dict(row, weapon_base_atk=0), [hit(base_attack_for_percent=existing, attack_ability_factor=existing)])

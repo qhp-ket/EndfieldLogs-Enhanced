@@ -19,7 +19,9 @@ internal sealed partial class MainWindow
     }
     private bool Belongs(Window window)
     {
-        for (Window? candidate = window; candidate is not null; candidate = candidate.Owner) if (candidate == this) return true;
+        for (Window? candidate = window; candidate is not null; candidate = candidate.Owner)
+            if (candidate == this || candidate is BattleAnalysisWindow analysis && analysisWindows.Contains(analysis))
+                return true;
         return false;
     }
     internal void ToggleGui()

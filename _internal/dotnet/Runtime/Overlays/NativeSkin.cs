@@ -31,14 +31,15 @@ public static partial class NativeSkins
         ["damage"] = ["bar_mode", "columns", "theme", "show_character_avatars", "avatar_size_percent"],
         ["ultimate"] = ["bar_height", "bar_width", "slot_gap", "portrait_size", "number_size", "theme"],
         ["special_resource"] = ["segment_width", "theme"],
-        ["buff_duration"] = ["scope", "max_rows", "theme"],
+        ["buff_duration"] = ["wolf_blood", "show_enemies", "scope", "slots", "max_rows", "theme"],
         ["combo_skill"] = ["display_style", "theme", "show_character_avatars", "avatar_size_percent"],
         ["uid_mask"] = [],
     };
     private static readonly Dictionary<string, string[]> Options = new(StringComparer.Ordinal)
     {
         ["bar_mode"] = ["dps", "rdps"], ["columns"] = ["damage", "damage_rate", "rdamage", "rdamage_rate"],
-        ["scope"] = ["all", "team", "active"],
+        ["scope"] = ["all", "team", "active", "slot", "none"], ["slots"] = ["1", "2", "3", "4"],
+        ["wolf_blood"] = ["on", "off"], ["show_enemies"] = ["on", "off"],
         ["theme"] = ["light", "dark", "transparent", "endfield"], ["show_character_avatars"] = ["on", "off"],
         ["display_style"] = ["circles", "bars"],
     };
@@ -57,7 +58,7 @@ public static partial class NativeSkins
     private static bool Valid(string key, EvidenceValue value) => key switch
     {
         _ when Sliders.TryGetValue(key, out var range) => ExactInt(value, range.Min, range.Max),
-        "columns" => value is EvidenceArray array && array.Items.All(item => item is EvidenceText text && Options[key].Contains(text.Value)),
+        "columns" or "slots" => value is EvidenceArray array && array.Items.All(item => item is EvidenceText text && Options[key].Contains(text.Value)),
         _ => value is EvidenceText text && Options[key].Contains(text.Value),
     };
     public static NativeSkin Read(string path)
@@ -164,7 +165,7 @@ public static partial class NativeSkins
             {
                 active.Add(target);
                 var item = declarations[target];
-                var expected = Sliders.TryGetValue(key, out var range) ? "slider" : key == "columns" ? "multiselect" : "select";
+                var expected = Sliders.TryGetValue(key, out var range) ? "slider" : key is "columns" or "slots" ? "multiselect" : "select";
                 if (item.Get("type") is not EvidenceText kind || kind.Value != expected || !Valid(key, item.Get("default"))) throw Invalid("模块绑定与设置类型或默认值不匹配");
                 if (expected == "slider")
                 {
@@ -181,7 +182,7 @@ public static partial class NativeSkins
         }
         foreach (var key in retired.Except(active)) declarations.Remove(key);
         if (modules.Count > 1 && subscriptions.Overlaps([HudStreams.Ultimate, HudStreams.Resources, HudStreams.Buffs]))
-            throw Invalid("终结技、特殊资源与 BUFF 倒计时需要独立窗口");
+            throw Invalid("终结技、特殊资源与 BUFF 监控需要独立窗口");
         var layout = ObjectField("layout"); Keys(layout, "direction");
         var direction = SettingsData.Get(layout, "direction", "single");
         if (direction is not EvidenceText layoutText || layoutText.Value is not ("single" or "horizontal" or "vertical") || modules.Count > 1 && layoutText.Value == "single") throw Invalid("多个模块需要横向或纵向排列");

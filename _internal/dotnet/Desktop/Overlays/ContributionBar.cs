@@ -7,9 +7,13 @@ namespace EndfieldLogs.Desktop.Overlays;
 internal static class ContributionBar
 {
     internal static string Tip(RDamageSources? sources) => sources is { } s
-        ? $"\n伤害者区（淡红） {s.Attacker:N2}\n拐区（淡橙） {s.Support:N2}"
+        ? $"\n伤害者区（淡红） {s.Attacker:N2}" + Items(s.Items.Direct)
+            + $"\n拐区（淡橙） {s.Support:N2}" + Items(s.Items.Support)
             + (s.Resource is { } resource ? $"\n资源区（淡绿） {resource:N2}" : "")
         : "";
+
+    private static string Items(ItemAmounts items) => items.Total <= 0 ? "" :
+        $"\n  其中  武器 {items.Weapon:N2}  装备 {items.Equipment:N2}  套装 {items.Suit:N2}";
 
     internal static void Draw(OverlayDrawContext context, Rect area, RDamageSources s)
     {

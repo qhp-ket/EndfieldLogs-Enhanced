@@ -17,10 +17,12 @@ internal readonly record struct BuffSlide(double Distance, long Start)
 }
 
 internal sealed record BuffRow(string Name, string Source, string Target, string Code, double Remaining, double Duration,
-    int Layer = 0, int LayerCount = 0)
+    int Layer = 0, int LayerCount = 0, int Stacks = 0, int Capacity = 0)
 {
+    internal bool Counting => Capacity > 0 && Remaining <= 0;
+    internal double Progress => Math.Clamp(Counting ? (double)Stacks / Capacity : Duration > 0 ? Remaining / Duration : 0, 0, 1);
     internal string Suffix { get; } = LayerCount > 0 ? $"·共{LayerCount}层" : Layer > 0 ? $"·第{Layer}层" : "";
-    internal string DisplayName => Name + Suffix;
+    internal string DisplayName => Capacity > 0 && !Counting ? Name + "·满层" : Name + Suffix;
     internal BuffSlide Slide { get; set; }
 
     internal static void Arrange(BuffRow[] previous, BuffRow[] current, long now)

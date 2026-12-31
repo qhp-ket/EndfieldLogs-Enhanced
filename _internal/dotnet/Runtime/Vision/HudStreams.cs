@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Tracing;
 
@@ -10,6 +11,17 @@ public static class HudStreams
 {
     // A modifier on analysis_summary, not an additional snapshot channel.
     public const string Attribution = "resource_attribution";
+    public static readonly IReadOnlyDictionary<AttributionViews, string> Modifiers =
+        AttributionView.Alternatives.ToDictionary(view => view, view => view.Prefix() + "_attribution");
+
+    public static AttributionViews Demand(Func<string, bool> includes)
+    {
+        var views = AttributionViews.Ordinary;
+        foreach (var (view, key) in Modifiers)
+            if (includes(key)) views |= view;
+        return views;
+    }
+
     public const string Combo = "combo_snapshot", Ultimate = "ultimate_snapshot",
         Resources = "resource_snapshot", Buffs = "buff_duration_snapshot";
 

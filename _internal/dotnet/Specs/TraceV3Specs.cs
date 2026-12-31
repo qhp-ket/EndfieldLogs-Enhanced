@@ -33,6 +33,7 @@ internal static partial class TraceV3Specs
         OperationClock(check);
         Boundaries(check);
         Applications(check);
+        Corrosion(check);
         Attribution(check);
         OpeningContext(check);
         Bindings(check);

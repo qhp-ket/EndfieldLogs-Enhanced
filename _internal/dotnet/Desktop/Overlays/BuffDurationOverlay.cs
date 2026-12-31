@@ -29,21 +29,30 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
         $"{(int)seconds / 60}:{(int)seconds % 60:00}";
 
     private string Scope => EvidenceView.Text(Settings.Get("scope"));
+    private bool ShowEnemies => Settings.Get("show_enemies") is not EvidenceText { Value: "off" };
+    private static string Hint(BuffRow row)
+    {
+        var time = $"剩余约 {Seconds(row.Remaining)} / {Seconds(row.Duration)}";
+        if (row.Capacity > 0)
+            return $"{row.DisplayName} · {row.Source}\n" +
+                (row.Counting ? $"当前 {row.Stacks} / {row.Capacity} 层" : time);
+        return $"{row.DisplayName} · {(row.LayerCount > 0 ? "最近施加 " : "")}{row.Source} → {row.Target}\n{time}\n{row.Code}";
+    }
+
     public override OverlayLayout Measure(double dpi, double? width = null)
     {
         var palette = new OverlayPalette(Settings, Theme);
-        var rows = Connected ? BuffRows.Select(Snapshot, Scope, (int)Parameter("max_rows", 5)) : [];
+        var rows = Connected ? BuffRows.Select(Snapshot, Scope, (int)Parameter("max_rows", 5),
+            ShowEnemies, Settings.Get("slots") as EvidenceArray, Settings.Get("wolf_blood") is not EvidenceText { Value: "off" }) : [];
         if (Connected && Snapshot.Get("rows") is EvidenceArray)
         {
             if (visible is { } previous && SystemParameters.ClientAreaAnimation)
                 BuffRow.Arrange(previous, rows, Stopwatch.GetTimestamp());
             visible = rows;
         }
-        var top = HideTitleBar ? 0 : OverlayDrawing.Measure("效果倒计时", palette, dpi, 13, true).Height + 10;
+        var top = HideTitleBar ? 0 : OverlayDrawing.Measure("BUFF 监控", palette, dpi, 13, true).Height + 10;
         var line = OverlayDrawing.Measure("时间", palette, dpi, 14, true).Height + 14;
-        var size = new Size(24 + 326 * palette.FontScale, top + line * Math.Max(rows.Length, 1) + 5);
-        var hits = rows.Select((row, i) => new OverlayHit(new(12, top + line * i, size.Width - 24, line),
-            $"{row.DisplayName} · {(row.LayerCount > 0 ? "最近施加 " : "")}{row.Source} → {row.Target}\n剩余约 {Seconds(row.Remaining)} / {Seconds(row.Duration)}\n{row.Code}")).ToArray();
+
         var status = !Connected ? "连接断开" : EvidenceView.Text(Snapshot.Get("status"), "等待抓包");
         if (Connected && rows.Length == 0 && Snapshot.Get("rows") is EvidenceArray &&
             status is "监控中" or "暂无计时效果")
@@ -51,17 +60,32 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
             {
                 "active" => Snapshot.Get("controlled") is EvidenceText ? "主控暂无计时效果" : "等待主控观测",
                 "team" => Number(Snapshot.Get("party_size")) >= 2 ? "暂无全队计时效果" : "等待队伍信息",
+                "none" when !ShowEnemies => "",
                 _ => "暂无计时效果",
             };
-        return new(size, hits, new Data(palette, rows, top, status));
+        // Keep valid resize geometry even when a titleless, pinned-only surface is fully transparent.
+        var empty = rows.Length == 0 && status.Length == 0;
+        var contentWidth = 326 * palette.FontScale;
+        var y = top;
+        var hits = new OverlayHit[rows.Length];
+        for (var i = 0; i < rows.Length; i++)
+        {
+            var height = rows[i].Capacity > 0 ? WolfBloodCard.Height(palette, dpi) : line;
+            hits[i] = new(new(12, y, contentWidth, height), Hint(rows[i]));
+            y += height;
+        }
+        if (rows.Length == 0 && !(empty && !HideTitleBar)) y += line;
+        var size = new Size(24 + contentWidth, y + 5);
+        return new(size, hits, new Data(palette, rows, top, status)) { SuppressSurface = empty && HideTitleBar };
     }
 
     public override void Draw(OverlayDrawContext context, Rect area, OverlayLayout layout, double dpi, AvatarCache avatars, double pixelScale)
     {
         var data = (Data)layout.Data!; var palette = data.Palette; palette.PixelScale = pixelScale;
-        Header(context, area, palette, dpi, data.Top, "BUFF 倒计时",
-            Scope switch { "team" => "全队生效", "active" => "主控生效", _ => "即将结束优先" });
-        if (data.Rows.Length == 0)
+        Header(context, area, palette, dpi, data.Top, "BUFF 监控",
+            Scope switch { "team" => "全队生效", "active" => "主控生效", "slot" => "选定位置",
+                "none" => ShowEnemies ? "敌方效果" : "特定监控", _ => "即将结束优先" });
+        if (data.Rows.Length == 0 && data.Status.Length > 0)
             Write(context, data.Status, new(12, data.Top, area.Width - 24, area.Height - data.Top), palette, dpi, 13, palette["muted"]);
         var track = palette.Mode == "transparent" ? Brush("#88526074") : Alpha(palette["muted"], .18);
         var now = Stopwatch.GetTimestamp();
@@ -74,6 +98,12 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
                 // Clip to the final hit area so neighbouring rows never paint over each other.
                 context.PushClip(rect);
                 rect.Offset(0, rect.Height * offset);
+            }
+            if (row.Capacity > 0)
+            {
+                WolfBloodCard.Draw(context, rect, row, palette, dpi, row.Counting ? $"{row.Stacks}/{row.Capacity}" : Seconds(row.Remaining));
+                if (offset != 0) context.Pop();
+                continue;
             }
             var dark = palette.Mode is "dark" or "transparent";
             var color = row.Remaining <= 3 ? Brush(dark ? "#ffab70" : "#b74d1c") : dark ? Brush("#67d4d9") : palette["accent"];
@@ -92,7 +122,7 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
             Write(context, Seconds(row.Remaining), new(rect.X + name + source, rect.Y, rect.Width - name - source, rect.Height - 3),
                 palette, dpi, 14, color, true, TextAlignment.Right);
             context.DrawRectangle(track, null, new(rect.Left, rect.Bottom - 4, rect.Width, 2.5));
-            context.DrawRectangle(color, null, new(rect.Left, rect.Bottom - 4, rect.Width * Math.Min(1, row.Remaining / row.Duration), 2.5));
+            context.DrawRectangle(color, null, new(rect.Left, rect.Bottom - 4, rect.Width * row.Progress, 2.5));
             if (offset != 0) context.Pop();
         }
     }

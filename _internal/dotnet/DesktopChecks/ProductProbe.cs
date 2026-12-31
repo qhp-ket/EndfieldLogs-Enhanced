@@ -66,10 +66,17 @@ internal static partial class ProductProbe
         PngBitmapEncoder portraitEncoder = new(); portraitEncoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(16, 16, 96, 96, PixelFormats.Bgra32, null, portraitPixels, 64)));
         using (var imageFile = File.Create(Path.Combine(portraitDirectory, "portrait.png"))) portraitEncoder.Save(imageFile);
         File.WriteAllText(Path.Combine(portraitDirectory, "manifest.json"), """{"portraits":{"chr_0001_test":{"path":"portrait.png"}},"aliases":{}}""");
-        var config = codec.Decode((EvidenceObject)EvidenceJson.Parse("{}")) with { CheckUpdatesOnStart = false };
+        var config = codec.Decode((EvidenceObject)EvidenceJson.Parse("{}")) with
+        {
+            CheckUpdatesOnStart = false,
+            ToggleGuiHotkey = "Ctrl+Alt+Shift+F23",
+            ToggleOverlaysHotkey = "Ctrl+Alt+Shift+F24",
+            ToggleRecordingHotkey = "Ctrl+Alt+Shift+F22"
+        };
         SettingsStore settings = new(config, codec); Recorder recorder = new();
+        IndependentServiceController services = null!;
         MainWindow window = new(settings, new ResourceFiles(Path.Combine(temporary.FullName, "internal")), independentFactory: (store, streams, diagnostic) =>
-            new IndependentServiceController(recorder, new(() => new Capture(), "missing-game.exe"), streams, store, temporary.FullName, diagnostic));
+            services = new IndependentServiceController(recorder, new(() => new Capture(), "missing-game.exe"), streams, store, temporary.FullName, diagnostic));
         Dictionary<string, object?> result = []; int code = 1;
         void Check(string name, bool passed) { result[name] = passed; if (!passed) throw new InvalidOperationException(name); }
         window.Loaded += async (_, _) =>
@@ -109,7 +116,9 @@ internal static partial class ProductProbe
                 Check("home_keeps_summary_without_detail_evidence", window.Summary.Snapshot!.Get("timeline_events") is EvidenceNull
                     && window.History.ReadSnapshot()!.Get("timeline_events") is EvidenceArray);
                 var analysis = application.Windows.OfType<BattleAnalysisWindow>().Single(); analysis.UpdateLayout();
-                Check("analysis_shares_main_taskbar_entry", analysis.Owner == window && !analysis.ShowInTaskbar);
+                // Tray hiding intentionally releases the history controller's full report.
+                var observedFields = window.History.ReadSnapshot()!.Fields.ToDictionary();
+                await VerifyAnalysisWindows(window, analysis, records, Check);
                 Check("analysis_uses_actual_timeline_evidence", analysis.Timeline.Marks.Any(mark => mark.Lane == "命中" && mark.Evidence.Count > 0));
                 Check("damage_curve_defaults_rdmg", analysis.Plot.Series.Metric == "rdmg");
                 Check("analysis_header_preserves_duration", analysis.SummaryHeader.Text.EndsWith("0.40 秒", StringComparison.CurrentCulture));
@@ -141,7 +150,6 @@ internal static partial class ProductProbe
                 var beforeExpansion = analysis.Timeline.VisibleRows.Count; analysis.Timeline.ToggleLane(owner, "其他"); analysis.UpdateLayout();
                 Check("expansion_keeps_input_role_identity", analysis.Timeline.VisibleRows.Count >= beforeExpansion && analysis.Timeline.VisibleRows.All(row => row.Owner == owner));
                 settings.Update(current => current with { BattleLaneConfigs = oldTracks }); analysis.Timeline.SetLaneConfigs(oldTracks); analysis.UpdateLayout();
-                var observedFields = window.History.ReadSnapshot()!.Fields.ToDictionary();
                 observedFields["atb_events"] = EvidenceJson.Parse("""[{"character_key":"chr_0001_test","ts_ms_from_start":100,"value":80,"recovery_speed":8},{"character_key":"chr_0001_test","ts_ms_from_start":250,"value":100}]""");
                 var example = EvidenceView.Rows(observedFields["timeline_events"]).First(row => EvidenceView.Text(row.Get("event_type")) == "damage");
                 EvidenceObject EnemyHit(string actor, int time, int poise, bool conflict)
@@ -258,7 +266,7 @@ internal static partial class ProductProbe
                 appearanceTimer.Tick += (_, _) =>
                 {
                     var dialog = application.Windows.OfType<Window>().FirstOrDefault(candidate => candidate.Title == "显示设置"); if (dialog is null) return;
-                    appearanceTimer.Stop(); Descendants<CheckBox>(dialog).Single(box => Equals(box.Content, "显示角色头像")).IsChecked = false; Descendants<Slider>(dialog).Single().Value = 180;
+                    appearanceTimer.Stop(); Descendants<CheckBox>(dialog).Single(box => Equals(box.Content, "显示角色头像")).IsChecked = false; Descendants<Slider>(dialog).Single(s => s.Maximum == 300).Value = 180;
                     Descendants<Button>(dialog).Single(button => Equals(button.Content, "保存")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 };
                 appearanceTimer.Start();
@@ -348,12 +356,18 @@ internal static partial class ProductProbe
                 Check("input_menu_unbind_clears_persisted_source", analysis.Timeline.InputSpans.Count == 0 && settings.Current.InputLogBindings.Fields.ContainsKey(records[^1].Key));
                 Screenshot(analysis, Path.ChangeExtension(output, ".png"));
                 window.Navigation.Select(MainPage.Settings); window.UpdateLayout();
-                Descendants<Button>(window).Single(button => Equals(button.Content, "保存设置")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Check("settings_save_uses_portable_codec", File.Exists(context.DefaultPath) && codec.Load().Service.LogDirectory == settings.Current.Service.LogDirectory);
+                var fontSlider = Descendants<Slider>(window).Single(x => x.Maximum == 180);
+                var previousFont = fontSlider.Value;
+                fontSlider.Value = previousFont == 100 ? 105 : 100;
+                Check("settings_save_uses_portable_codec", File.Exists(context.DefaultPath) && codec.Load().FontPercent == fontSlider.Value &&
+                    codec.Load().Service.LogDirectory == settings.Current.Service.LogDirectory);
+                fontSlider.Value = previousFont;
                 window.Navigation.Select(MainPage.Home); window.UpdateLayout();
                 await VerifyVisionSettings(application, window, settings, output, Check);
-                Descendants<Button>(window).Single(button => Equals(button.Content, "开始记录输入")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                await Until(() => recorder.Running); window.Poll(); Check("input_button_starts_independent_service", recorder.Running);
+                window.Home.InputButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Check("input_preference_waits_for_recording", services.InputEnabled && !recorder.Running);
+                await services.SetRecording(true, source);
+                await Until(() => recorder.Running); window.Poll(); Check("recording_starts_enabled_input_service", recorder.Running);
                 var pending = window.History.LoadAsync([records[0].Key]); window.ReturnLive(); await pending; window.Poll();
                 Check("return_live_rejects_late_history", window.History.DisplayedKey is null && window.Summary.Snapshot is null);
                 Check("source_bytes_preserved", File.ReadAllBytes(source).SequenceEqual(original));

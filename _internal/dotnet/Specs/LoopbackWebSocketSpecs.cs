@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using System.Net.WebSockets;
 using System.Text;
 using System.Text.Json.Nodes;
@@ -40,6 +41,10 @@ internal static class LoopbackWebSocketSpecs
     public static void Run(Action<bool, string> check)
     {
         var native = LoopbackWebSocketRequest.Parse(Request(), Token, out var status);
+        var mixed = LoopbackWebSocketRequest.Parse(Request("/ws?analysis=summary&support_attribution=1&combined_attribution=1"), Token, out _);
+        check(mixed?.Views == (AttributionViews.Support | AttributionViews.Combined) &&
+            LoopbackWebSocketRequest.Parse(Request("/ws?analysis=full&combined_attribution=1"),Token,out _)?.Views == AttributionViews.Ordinary,
+            "Independent overlay subscriptions request exactly the selected summary views");
         check(LoopbackWebSocketRequest.Parse(Request("/ws?analysis=summary&resource_attribution=1"), Token, out _) is
             { Summary: true, ResourceAttribution: true } &&
             LoopbackWebSocketRequest.Parse(Request("/ws?analysis=none&resource_attribution=1"), Token, out _) is { ResourceAttribution: false } &&

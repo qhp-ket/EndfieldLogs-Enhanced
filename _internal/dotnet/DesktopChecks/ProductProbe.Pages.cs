@@ -52,14 +52,33 @@ internal static partial class ProductProbe
                 bitmap.Render(backdrop); bitmap.Render(content);
                 PngBitmapEncoder png = new(); png.Frames.Add(BitmapFrame.Create(bitmap)); using var file = File.Create(Path.ChangeExtension(output, "." + name + ".png")); png.Save(file);
             }
+            CheckCompositionPages(Layout, Save, Check);
+            CheckHitItemPages(codec, Layout, Save, Check);
+            CheckTimelinePan(Layout, Check);
             Layout(page, "light", 940, 720);
-            var timelineResources = Descendants<CheckBox>(page).Single(box => Equals(box.Content, "附着伤害贡献"));
+            var timelineResources = Descendants<CheckBox>(page).Single(box => Equals(box.Content, "附着资源贡献"));
             Check("history_resource_light", Equals(host.Foreground, timelineResources.Foreground) && timelineResources.IsChecked == false);
             Layout(page, "dark", 520, 720);
             Check("history_resource_dark", Equals(host.Foreground, timelineResources.Foreground));
             timelineResources.IsChecked = true;
             timelineResources.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check("history_resource_waits_for_open", requests == 0 && codec.Load().TimelineResourceAttribution);
+            var timelineSelf = Descendants<CheckBox>(page).Single(box => Equals(box.Content, "自拐视为拐"));
+            Check("self_off_by_default", timelineSelf.IsChecked == false);
+            timelineSelf.IsChecked = true;
+            timelineSelf.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("self_readback", requests == 0 && codec.Load().TimelineSelfAttribution);
+            timelineSelf.IsChecked = false;
+            timelineSelf.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var timelineSupport = Descendants<CheckBox>(page).Single(box => Equals(box.Content, "直伤归因贡献"));
+            Check("support_off_by_default", timelineSupport.IsChecked == false);
+            Check("timeline_algorithm_guidance", new[] { timelineResources, timelineSupport, timelineSelf }.All(box =>
+                box.ToolTip is string hint && hint.Contains("设置 → 实验性选项") && hint.Contains("下次打开")));
+            timelineSupport.IsChecked = true;
+            timelineSupport.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("timeline_both_pending", requests == 0 && codec.Load() is { TimelineSupportAttribution:true, TimelineResourceAttribution:true });
+            timelineSupport.IsChecked = false;
+            timelineSupport.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             timelineResources.IsChecked = false;
             timelineResources.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Layout(page, "light", 940, 720);
@@ -146,14 +165,136 @@ internal static partial class ProductProbe
             var resourceChanges = 0;
             SettingsPage settingsPage = new(settings, () => { }, message => throw new InvalidOperationException(message),
                 updates, captures.Add, () => resourceChanges++);
+            var fontCodec = new SettingsCodec(new(Path.Combine(temporary.FullName, "font-drag")));
+            SettingsStore fontStore = new(settings.Current with { FontPercent = 100 }, fontCodec);
+            using var fontUpdates = new UpdatePanel(fontStore, _ => { });
+            List<string> notices = [];
+            var fonts = new SettingsPage(fontStore, () => Ui.ApplyAppearance(host, "dark", fontStore.Current.FontPercent),
+                notices.Add, fontUpdates);
+            MainNavigation fontNavigation = new();
+            fontNavigation.AddPage(MainPage.Home, "首页", "\uE80F", new Grid());
+            fontNavigation.AddPage(MainPage.Settings, "设置", "\uE713", fonts);
+            fontNavigation.Select(MainPage.Settings);
+            Layout(fontNavigation, "dark", 1160, 760);
+            var interfaceSlider = Descendants<Slider>(fonts).Single(x => x.Maximum == 180);
+            var body = Descendants<TextBlock>(fonts).Single(t => t.Text == "界面字号");
+            Check("font_initial", body.FontSize == 13);
+            Save(fontNavigation, "font-100", 1160, 760);
+            var logs = Descendants<TextBox>(fonts).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "日志目录");
+            var saveLogs = Descendants<Button>(fonts).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "保存日志目录");
+            var originalLogs = logs.Text;
+            Check("settings_no_footer", saveLogs.Visibility == Visibility.Collapsed &&
+                !Descendants<Button>(fonts).Any(b => Equals(b.Content, "保存设置")));
+            logs.Text = Path.Combine(temporary.FullName, "new-logs");
+            var avatars = Descendants<CheckBox>(fonts).Single(x => Equals(x.Content, "显示角色头像"));
+            avatars.IsChecked = !fontStore.Current.ShowCharacterAvatars;
+            avatars.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("settings_autosave_isolated", saveLogs.Visibility == Visibility.Visible &&
+                fontCodec.Load().ShowCharacterAvatars == avatars.IsChecked && fontCodec.Load().Service.LogDirectory == originalLogs);
+            saveLogs.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("settings_inline_save", saveLogs.Visibility == Visibility.Collapsed && fontCodec.Load().Service.LogDirectory == logs.Text);
+            var shortcut = Descendants<TextBox>(fonts).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "启停记录");
+            shortcut.Text = "Ctrl+Y";
+            shortcut.RaiseEvent(new KeyboardFocusChangedEventArgs(Keyboard.PrimaryDevice, 0, shortcut, null)
+                { RoutedEvent = Keyboard.LostKeyboardFocusEvent });
+            Check("settings_hotkey_autosave", fontCodec.Load().ToggleRecordingHotkey == "Ctrl+Y" && notices.Count == 0);
+            var port = Descendants<TextBox>(fonts).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "WebSocket 端口");
+            var savedPort = port.Text;
+            port.Text = "70000";
+            var savePort = Descendants<Button>(fonts).Single(x => System.Windows.Automation.AutomationProperties.GetName(x) == "保存WebSocket 端口");
+            savePort.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("settings_reject_invalid_port", notices.Count == 1 && notices[0].Contains("65535") &&
+                savePort.Visibility == Visibility.Visible && fontCodec.Load().Service.WebSocketPort.ToString() == savedPort);
+            port.Text = savedPort;
+            Check("settings_revert_hides_save", savePort.Visibility == Visibility.Collapsed);
+            void StartFontDrag() => interfaceSlider.RaiseEvent(new System.Windows.Controls.Primitives.DragStartedEventArgs(0, 0)
+                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragStartedEvent });
+            void EndFontDrag(bool canceled) => interfaceSlider.RaiseEvent(new System.Windows.Controls.Primitives.DragCompletedEventArgs(0, 0, canceled)
+                { RoutedEvent = System.Windows.Controls.Primitives.Thumb.DragCompletedEvent });
+            var percentLabel = ((DockPanel)interfaceSlider.Parent).Children.OfType<TextBlock>().Single(t => t.Text == "100%");
+            Rect SliderBounds() => new(interfaceSlider.TranslatePoint(new Point(), fontNavigation), interfaceSlider.RenderSize);
+            fontNavigation.UpdateLayout();
+            var initialBounds = SliderBounds();
+            StartFontDrag();
+            foreach (var value in new[] { 80, 180, 150 })
+            {
+                interfaceSlider.Value = value;
+                fontNavigation.UpdateLayout();
+                Check($"font_drag_stable_{value}", percentLabel.Text == $"{value}%" && body.FontSize == 13 &&
+                    SliderBounds() == initialBounds && fontStore.Current.FontPercent == 100);
+            }
+            EndFontDrag(false);
+            fontNavigation.UpdateLayout();
+            Check("font_apply_on_release", body.FontSize == 19.5 && fontCodec.Load().FontPercent == 150);
+            StartFontDrag();
+            interfaceSlider.Value = 80;
+            EndFontDrag(true);
+            Check("font_cancel_drag", interfaceSlider.Value == 150 && percentLabel.Text == "150%" &&
+                body.FontSize == 19.5 && fontCodec.Load().FontPercent == 150);
+            Save(fontNavigation, "font-150", 1160, 760);
+            Descendants<Button>(fonts).First(x => Equals(x.Content, "算法说明")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            fontNavigation.UpdateLayout();
+            var sample = Descendants<TextBlock>(fonts).Single(t => t.Text.StartsWith("导电提供者可分得青霆剑"));
+            Check("font_examples", sample.FontSize == 19.5 && Descendants<TextBlock>(fonts).Single(t => t.Text == "庄方宜").FontSize == 19.5);
+            Save(fontNavigation, "font-examples", 1160, 760);
+            interfaceSlider.Value = 100;
+            Check("font_examples_live", sample.FontSize == 13 && fontCodec.Load().FontPercent == 100);
+            interfaceSlider.Value = 150;
+            fontNavigation.Select(MainPage.Home);
+            Check("font_save", host.FontSize == 19.5 && fontCodec.Load().FontPercent == 150 &&
+                fontCodec.Load().BattleFontPercent == settings.Current.BattleFontPercent);
+            foreach (var (mode, scale) in new[] { ("light", 125), ("dark", 100) })
+            {
+                Layout(settingsPage, mode, 940, 1600, scale);
+                var titles = Descendants<TextBlock>(settingsPage).Where(t =>
+                    t.Text is "附着资源贡献" or "直伤归因贡献" or "自拐视为拐").ToArray();
+                var buttons = Descendants<Button>(settingsPage).Where(b => Equals(b.Content, "算法说明")).ToArray();
+                double Left(FrameworkElement item) => item.TranslatePoint(new Point(), settingsPage).X;
+                Check(mode + "_algorithm_alignment", titles.Length == 3 && buttons.Length == 3 &&
+                    titles.Max(Left) - titles.Min(Left) < 1 && buttons.Max(Left) - buttons.Min(Left) < 1);
+                var algorithmCard = Descendants<PageCard>(settingsPage).Single(c => c.IsAncestorOf(buttons[2]));
+                Save(settingsPage, mode + "-algorithm-rows", 940, Math.Ceiling(algorithmCard.TranslatePoint(new Point(0, algorithmCard.ActualHeight), settingsPage).Y) + 5);
+            }
+            var algorithms = Descendants<Expander>(settingsPage).ToArray();
+            Check("algorithms_order_collapsed", algorithms.Select(System.Windows.Automation.AutomationProperties.GetName)
+                .SequenceEqual(["附着资源贡献", "直伤归因贡献"]) && algorithms.All(x => !x.IsExpanded));
+            var about = Descendants<Button>(settingsPage).Where(b => b.Content as string == "算法说明").ToArray();
+            Save(settingsPage, "settings-algorithms", 940, 760);
+            var resourceHelp = Descendants<TextBlock>(settingsPage).Single(t => t.Text.StartsWith("消耗附着等资源产生"));
+            var directHelp = Descendants<TextBlock>(settingsPage).Single(t => t.Text.StartsWith("伤害者与增益提供者都是"));
+            static bool Open(TextBlock text) => ((Panel)text.Parent).Visibility == Visibility.Visible;
+            var selfHelp = Descendants<TextBlock>(settingsPage).Single(t => t.Text.StartsWith("将伤害者自身提供"));
+            about[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("self_help_independent", Open(selfHelp) && !Open(resourceHelp) && !Open(directHelp));
+            static string[] Headings(TextBlock description) => ((Panel)description.Parent).Children.OfType<Border>()
+                .Select(b => ((StackPanel)b.Child).Children.OfType<TextBlock>().First().Text).ToArray();
+            Check("algorithm_help_sections", Headings(selfHelp).SequenceEqual(["示例", "搭配建议"])
+                && Headings(directHelp).SequenceEqual(["示例"]));
+            foreach (var (mode, width, scale) in new[] { ("dark", 940, 115), ("light", 540, 150) })
+            {
+                Layout(settingsPage, mode, width, 2400, scale);
+                var helpCard = Descendants<PageCard>(settingsPage).Single(c => c.IsAncestorOf(selfHelp));
+                Save(settingsPage, mode + "-self-worked", width,
+                    Math.Ceiling(helpCard.TranslatePoint(new Point(0, helpCard.ActualHeight), settingsPage).Y) + 5);
+            }
             Layout(settingsPage, "dark", 940, 1600);
-            var gear = Descendants<Button>(settingsPage).Single(b => b.ToolTip as string == "详细设置");
+            about[2].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("algorithm_help_collapsed", about.Length == 3 && !Open(resourceHelp) && !Open(directHelp));
+            about[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("direct_help_independent", algorithms.All(x => !x.IsExpanded) && !Open(resourceHelp) && Open(directHelp));
+            Layout(settingsPage, "dark", 940, 1600);
+            Save(settingsPage, "dark-direct-worked", 940, 610);
+            about[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            about[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Check("resource_help_independent", algorithms.All(x => !x.IsExpanded) && Open(resourceHelp) && !Open(directHelp));
+            algorithms[0].IsExpanded = true;
+            Layout(settingsPage, "dark", 940, 1600);
+            Check("algorithm_options_separate", !Open(resourceHelp) && !Open(directHelp));
             var weights = Descendants<CheckBox>(settingsPage).Where(c => c.Content is string label && label.EndsWith("权重 +1", StringComparison.Ordinal)).ToArray();
             var kaitian = Descendants<CheckBox>(settingsPage).Single(c => c.Content is string label && label.Contains("「开天」"));
-            Check("resource_options_collapsed", weights.Length == 2 && weights.Append(kaitian).All(c => c.IsChecked == true && ((Panel)c.Parent).Visibility == Visibility.Collapsed));
-            gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check("resource_options_expand", weights.Append(kaitian).All(c => ((Panel)c.Parent).Visibility == Visibility.Visible));
-            Check("resource_no_global_switch", !Descendants<CheckBox>(settingsPage).Any(c => c.Content as string == "计算附着伤害贡献"));
+            Check("resource_options_expand", weights.Length == 2 && weights.Append(kaitian).All(c => c.IsChecked == true)
+                && !algorithms[1].IsExpanded);
+            Check("resource_no_global_switch", !Descendants<CheckBox>(settingsPage).Any(c => c.Content as string == "附着资源贡献"));
             var oldPath = settings.Current.Service.LogDirectory;
             var pathBox = Descendants<TextBox>(settingsPage).First(box => box.Text == oldPath);
             pathBox.Text = "unsaved";
@@ -170,7 +311,9 @@ internal static partial class ProductProbe
             Check("kaitian_immediate", resourceChanges == 2 &&
                 settings.Current.Service.ResourceWeights is { IncludeMifuKaitian: false, IncludeReactionTrigger: false, IncludeSkillConverter: true } &&
                 codec.Load().Service == settings.Current.Service);
-            var share = Descendants<ResourceShareEditor>(settingsPage).Single();
+            ResourceShareEditor Editor(string title) => Descendants<ResourceShareEditor>(settingsPage)
+                .Single(editor => Descendants<TextBlock>(editor).Any(text => text.Text == title));
+            var share = Editor("伤害者分得的比例");
             var percentage = Descendants<TextBox>(share).Single();
             var slider = Descendants<Slider>(share).Single();
             Check("resource_share_default", percentage.Text == "50" && slider.Value == 50);
@@ -192,6 +335,13 @@ internal static partial class ProductProbe
             slider.Value = 0;
             Check("resource_share_zero", percentage.Text == "0" && codec.Load().Service.ResourceWeights.AttackerPercent == 0);
             slider.Value = 50;
+            algorithms[1].IsExpanded = true;
+            Layout(settingsPage, "dark", 940, 1600);
+            var supportSlider = Descendants<Slider>(Editor("直伤区分得的比例")).Single();
+            Check("support_share_default", supportSlider.Value == 50);
+            supportSlider.Value = 35;
+            Check("independent_support_share", codec.Load().Service.ResourceWeights is { DirectPercent:35, AttackerPercent:50 });
+            supportSlider.Value = 50;
             Click(kaitian); Click(weights[0]);
             pathBox.Text = oldPath;
             Layout(settingsPage, "dark", 940, 960);
@@ -199,8 +349,9 @@ internal static partial class ProductProbe
             Save(settingsPage, "settings-dark", 940, 960);
             Layout(settingsPage, "light", 570, 860, 130);
             Save(settingsPage, "settings-narrow", 570, 860);
-            gear.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check("resource_options_collapse", weights.All(c => ((Panel)c.Parent).Visibility == Visibility.Collapsed));
+            algorithms[0].IsExpanded = false;
+            Check("resource_options_collapse", algorithms[1].IsExpanded);
+            algorithms[1].IsExpanded = false;
             var shortcutEdits = Descendants<TextBox>(settingsPage).Where(entry => entry.Text is "Ctrl+I" or "Ctrl+O" or "Ctrl+Shift+O").ToArray();
             Check("settings_three_shortcuts_include_recording", shortcutEdits.Length == 3);
             foreach (var edit in shortcutEdits)

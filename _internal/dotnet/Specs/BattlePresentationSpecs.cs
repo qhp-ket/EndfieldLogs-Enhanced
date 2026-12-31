@@ -19,6 +19,37 @@ internal static class BattlePresentationSpecs
         var before = PythonSortedJson.Serialize(report); var row = SkillComposition.Build(report).Single();
         check(BattleEvidence.Number(row.Get("damage_percent")) == 25 && BattleEvidence.Number(row.Get("cast_count")) == 3 && BattleEvidence.Number(row.Get("avg_damage")) == 16.5, "Composition uses participant damage denominator and keeps supplied cast statistics");
         check(SkillComposition.Build(report, "b").Count == 0 && before == PythonSortedJson.Serialize(report), "Composition filter is read-only");
+        var events = (EvidenceObject)EvidenceJson.Parse("""
+            {"participants":[{"character_key":"a","total_damage":10}],"role_skill_stats":[
+             {"character_key":"a","skill_key":"buff_physical_do_crushed","total_damage":4},
+             {"character_key":"a","skill_key":"chr_0037_minghe_specialfracture_thunderskill","total_damage":3},
+             {"character_key":"a","skill_key":"buff_physical_airborne","total_damage":2},
+             {"character_key":"a","skill_key":"buff_equipsuit_physuit_01","total_damage":1}]}
+            """);
+        var names = SkillComposition.Build(events);
+        check(names.Select(x => ((EvidenceText)x.Get("display_skill")).Value).SequenceEqual(
+            ["猛击", "殷雷 · 引爆", "击飞", "点剑 · 套装效果"]) &&
+            names[0].Get("skill_key") is EvidenceText { Value: "buff_physical_do_crushed" } &&
+            BattleEvidence.Number(names[0].Get("damage_percent")) == 40,
+            "Skill composition names independent hits without changing their raw keys, ordering or totals");
+        check(TimelineSkills.Label("chr_0031_mifu_normalskill_3").Name == "清波三艺 · 开天" &&
+            TimelineSkills.Label("buff_chr_0030_zhuangfy_sword_triggerd_ult").Name == "青霆剑 · 天理合真" &&
+            TimelineSkills.Label("buff_common_cryst_triggered_physical_break").Name == "碎冰" &&
+            TimelineSkills.Label("buff_test").Name == "buff_test" && row.Get("display_skill") is EvidenceText { Value: "记录技能" },
+            "Casts, children and reactions use reviewed names, preserving the original fallback for unknown keys");
+        check(TimelineSkills.Label("buff_common_originum_frozen").Name == "源石结晶 · 击碎" &&
+            TimelineSkills.Label("buff_chr_0028_wulfa_normal_bleed_effect").Name == "爪印斫痕" &&
+            TimelineSkills.Label("buff_chr_0032_lizhiyan_combo_skill_seal_listener").Name == "应龙四式 · 囹圄" &&
+            TimelineSkills.Label("buff_chr_0032_lizhiyan_ultimate_skill_inaura_attack").Name == "破晦阵 · 集束打击",
+            "Buff damage uses the localized mechanism or named sub-action, not the technical action type");
+        var execution = (EvidenceObject)EvidenceJson.Parse("""
+            {"participants":[{"character_key":"chr_0002_endminm","total_damage":10}],
+             "casts":[{"character_key":"chr_0002_endminm","skill_key":"chr_0002_endminm_power_attack","is_heavy_or_execution":true}],
+             "role_skill_stats":[{"character_key":"chr_0002_endminm","skill_key":"chr_0002_endminm_power_attack","total_damage":10}]}
+            """);
+        check(TimelineSkills.Build(execution).Single() is { Category: "重击", Name: "毁伤序列 · 处决" } &&
+            SkillComposition.Build(execution).Single().Get("display_skill") is EvidenceText { Value: "毁伤序列 · 处决" },
+            "Distinguish a verified execution in composition and on the original combined heavy-attack track");
         var temporary = Directory.CreateTempSubdirectory("endfield-frame-rules-");
         try
         {

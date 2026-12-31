@@ -12,6 +12,19 @@ public sealed class EffectApproval(EvidenceObject registry, IReadOnlyDictionary<
     BuffActionIndices? actions = null)
 {
     private readonly BuffActionIndices actions = actions ?? new();
+
+    internal bool VerifiedCorrosionCreation(EvidenceObject record, EvidenceObject anchor) =>
+        roots.TryGetValue(Text(record.Get("event_key")), out var root)
+        && record.Get("uid") is EvidenceText { Value.Length: > 0 } uid
+        && BuffCreationRuntimeProof.Verified(root, uid.Value, anchor,
+            Items(record.Get("origin_observations")).OfType<EvidenceObject>(), roots, buffNumbers, actions);
+
+    private const string MingheTalent = "buff_chr_0037_minghe_talent_2_effectbuff";
+    private static readonly EvidenceObject MingheTeamArts = (EvidenceObject)EvidenceJson.Parse("""
+        {"guard":{"source_character_key":"chr_0037_minghe","target_kind":"character"},
+         "effects":[{"zone":"arts_strength","element":"all","bb_key":"yuanshi_add"}],
+         "ignored_bb_keys":["duration"],"_rdps_whitelist_keys":["buff_chr_0037_minghe_talent_2_effectbuff"]}
+        """);
     private readonly EvidenceObject verified = Obj(registry.Get("verified_effects"));
     private readonly Lazy<(Dictionary<string, HashSet<string>> Exact, Dictionary<string, HashSet<string>> Runtime, Dictionary<string, int> Order)> index = new(() => Index(Obj(registry.Get("verified_effects"))));
     private static readonly EvidenceObject Empty = new(new Dictionary<string, EvidenceValue>());
@@ -175,6 +188,18 @@ public sealed class EffectApproval(EvidenceObject registry, IReadOnlyDictionary<
             }
         }
 
+        // Only share a reviewed rule when both typed modifier branches still agree.
+        var effectKey = Text(record.Get("event_key"));
+        var sibling = effectKey switch
+        {
+            "buff_common_pulse_fire_triggered" or "buff_common_pulse_natural_triggered" => "buff_common_pulse_cryst_triggered",
+            "buff_common_natural_pulse_triggered" => "buff_common_natural_cryst_triggered",
+            _ => null
+        };
+        if (sibling != null && roots.TryGetValue(effectKey, out var current) && roots.TryGetValue(sibling, out var reviewed)
+            && current.Get("damageModifier") is EvidenceArray && current.Get("attributeModifier") is EvidenceObject
+            && Same(current.Get("damageModifier"), reviewed.Get("damageModifier"))
+            && Same(current.Get("attributeModifier"), reviewed.Get("attributeModifier"))) candidates.Add(sibling);
         List<(string Key, EvidenceObject Entry)> exact = [];
         var rawNumeric = Normalize(record.Get("raw_event_key"));
         foreach (var (key, value) in Candidates(candidates, false))
@@ -208,6 +233,8 @@ public sealed class EffectApproval(EvidenceObject registry, IReadOnlyDictionary<
             return exact.Count == 1 || exact.Select(row => EvidenceJsonSignature.Sorted(row.Entry)).Distinct(StringComparer.Ordinal).Count() == 1
                 ? With(exact[0].Entry, ("_rdps_whitelist_keys", Strings(exact.Select(row => row.Key).Order(StringComparer.Ordinal)))) : null;
         }
+        if (effectKey == MingheTalent && !Truth(record.Get("packet_mapping_rejected")) &&
+            (!requireGuard || MatchesGuard(MingheTeamArts, record))) return MingheTeamArts;
         List<EvidenceObject> prefixes = [];
         foreach (var key in candidates)
             foreach (var entry in Items(registry.Get("verified_prefixes")).OfType<EvidenceObject>())

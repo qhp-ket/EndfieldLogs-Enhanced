@@ -278,7 +278,9 @@ v1／v2 中同一次施加可能同时有 `buff_start` 与 `buff_creation`，也
 
 动态值事件另存原 `operation_seq`、`client_tick_ms`、`buff_inst_id`、`owner_id`、`packet_session_id`、已解析的 `owner`／`skill`、`action_id` 与浮点 `value`。这些是原 scalar 观测，和证明中的 operation／owner／template 独立保留以检查冲突；不能根据证明补造缺失 scalar 字段。身份依共同规则投影，数值保留原精度与负零，旧缺省占位在兼容投影／导出时恢复。
 
-两种入口共享原动态状态机：运行时 client value 是赋值后的结果，不能再次执行 Add／Sub；只暂存到匹配 session、owner、generation 的状态，明确属性刷新才生成参数快照。UID、创建锚点、模板 oneof、动作类型／阶段和当前启用配置仍必须匹配。重复更新保持幂等，迟到冲突使先前快照失效，已观测参数不冒充已验证最终修正值。窄范围历史腐蚀证据仍走共享旧规则，不允许无效现代证明回退为历史证明。
+腐蚀创建时，解析器核对实例、施加者、目标、操作序号和父模板的创建动作。校验通过后，直接赋值的 `def_decrease` 与 `additional_def_decrease` 构成初始减抗。计算时标记来源为 `packet_bb_creation`，不向日志或属性刷新列表补写事件。缺少来源证明或参数冲突时，不从起始值、上限或持续时间推算。
+
+后续动态黑板记录的是赋值后的结果，不能再次执行 Add／Sub。新值只暂存到匹配 session、owner、generation 的状态，明确属性刷新后才替换生效值。刷新参数无法确认时停止使用旧值。UID、创建锚点、模板 oneof、动作类型／阶段和当前启用配置仍必须匹配。重复更新保持幂等，迟到冲突使先前快照失效。窄范围历史腐蚀证据仍走共享旧规则，不允许无效现代证明回退为历史证明。回归见 [TraceV3CorrosionSpecs](../../_internal/dotnet/Specs/TraceV3CorrosionSpecs.cs)。
 
 技能设置读取原本仅供诊断，新入口同样不生成动态倍率或属性刷新。三类事件的独立导出保留完整 JSON 嵌套顺序、scalar 字段顺序及换行。固定样本逐事件比较动态／刷新事件、待处理状态、创建历史和完整快照；独立测试禁止在类型化消费阶段反解析 JSON，并检查刷新边界及迟到冲突。
 

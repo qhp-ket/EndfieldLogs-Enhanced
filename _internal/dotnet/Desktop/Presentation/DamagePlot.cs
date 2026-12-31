@@ -22,9 +22,10 @@ internal sealed class DamagePlot : FrameworkElement
     protected override Visual GetVisualChild(int index) => index switch { 0 => axis, 1 => reference, _ => throw new ArgumentOutOfRangeException(nameof(index)) };
     internal DamageSeriesResult Series => series;
     private double? referenceTime;
+    private double Top => Math.Max(26, 22 * fontScale);
     private double Labels = 260, viewportX, fontScale = 1;
     private BattlePalette palette = new(false);
-    internal void ApplyAppearance(double scale, bool dark) { fontScale = scale; palette = new(dark); InvalidateVisual(); }
+    internal void ApplyAppearance(double scale, bool dark) { fontScale = scale; palette = new(dark); curves = null; InvalidateVisual(); }
     internal void SetViewport(double offset)
     {
         if (viewportX == offset) return;
@@ -37,7 +38,7 @@ internal sealed class DamagePlot : FrameworkElement
     {
         var x = series.Points.Count > 0 && series.DurationMs > 0 && referenceTime is { } time
             ? Labels + time / series.DurationMs * Math.Max(1, ActualWidth - Labels - 10) : (double?)null;
-        reference.Set(x < viewportX + Labels ? null : x, 24, ActualHeight);
+        reference.Set(x < viewportX + Labels ? null : x, Top, ActualHeight);
     }
     public DamagePlot() { AddVisualChild(axis); AddVisualChild(reference); ClipToBounds = true; MinHeight = 130; MouseMove += Hover; MouseLeave += (_, _) => { SetReference(null); ReferenceChanged?.Invoke(null); }; SizeChanged += (_, _) => InvalidateVisual(); }
     internal void SetSeries(DamageSeriesResult value, IReadOnlyDictionary<string, string> labels)
@@ -59,7 +60,7 @@ internal sealed class DamagePlot : FrameworkElement
                 bool started = false;
                 foreach (var point in series.Points)
                 {
-                    var at = new Point(Labels + point.TimeMs / series.DurationMs * width, 24 + height * (1 - point.Values.GetValueOrDefault(owner) / maximum));
+                    var at = new Point(Labels + point.TimeMs / series.DurationMs * width, Top + height * (1 - point.Values.GetValueOrDefault(owner) / maximum));
                     if (!started) { context.BeginFigure(at, false, false); started = true; } else context.LineTo(at, true, false);
                 }
             }
@@ -75,17 +76,16 @@ internal sealed class DamagePlot : FrameworkElement
         void Text(string value, double x, double y, Brush? brush = null) => dc.DrawText(new FormattedText(value, CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight, new Typeface("Microsoft YaHei UI"), 11 * fontScale, brush ?? palette.Ink, VisualTreeHelper.GetDpi(this).PixelsPerDip), new Point(x, y));
         if (series.Points.Count == 0) { Text("伤害曲线：缺少有效贡献或时间证据", 10, 8); return; }
-        var width = Math.Max(1, ActualWidth - Labels - 10); var height = Math.Max(1, ActualHeight - 40);
+        var width = Math.Max(1, ActualWidth - Labels - 10); var height = Math.Max(1, ActualHeight - Top - 16);
         for (var index = 0; index <= 4; index++)
         {
-            var y = 24 + height * index / 4; dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(30, 128, 128, 128)), .7), new Point(Labels, y), new Point(Labels + width, y));
+            var y = Top + height * index / 4; dc.DrawLine(new Pen(new SolidColorBrush(Color.FromArgb(30, 128, 128, 128)), .7), new Point(Labels, y), new Point(Labels + width, y));
         }
-        var geometry = Curves(width, height); var legendX = Labels + 6;
+        var geometry = Curves(width, height);
         for (var index = 0; index < owners.Length; index++)
         {
-            var owner = owners[index]; Brush color = EnergyDisplay.Character(roleOrder.GetValueOrDefault(owner, index));
-            dc.DrawGeometry(null, new Pen(color, 1.8), geometry[index]);
-            var label = names.GetValueOrDefault(owner, owner); Text(label, legendX, 3, color); legendX += Math.Max(70, label.Length * 12 + 18);
+            var owner = owners[index]; var color = palette.Character(roleOrder.GetValueOrDefault(owner, -1));
+            dc.DrawGeometry(null, new Pen(color, 2.6) { LineJoin = PenLineJoin.Round }, geometry[index]);
         }
         if (series.Missing > 0) Text($"{series.Missing}/{series.Hits} 击缺少分配证据", Math.Max(70, ActualWidth - 220), ActualHeight - 14);
     }
@@ -96,11 +96,22 @@ internal sealed class DamagePlot : FrameworkElement
         // Empty curves keep their original full-width explanation, without a covering axis.
         if (series.Points.Count == 0) return;
         dc.DrawRectangle(palette.Background, null, new(0, 0, Labels, ActualHeight));
-        var height = Math.Max(1, ActualHeight - 40);
+        var height = Math.Max(1, ActualHeight - Top - 16);
         var typeface = new Typeface("Microsoft YaHei UI"); var dpi = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+        var legendX = Labels + 6;
+        var bold = new Typeface(typeface.FontFamily, FontStyles.Normal, FontWeights.Bold, FontStretches.Normal);
+        foreach (var owner in owners.OrderBy(owner => roleOrder.GetValueOrDefault(owner, int.MaxValue)))
+        {
+            var color = palette.Character(roleOrder.GetValueOrDefault(owner, -1));
+            var label = new FormattedText(names.GetValueOrDefault(owner, owner), CultureInfo.CurrentCulture,
+                FlowDirection.LeftToRight, bold, 12 * fontScale, color, dpi);
+            dc.DrawRoundedRectangle(color, null, new(legendX, Top / 2 - 2, 17, 4), 2, 2);
+            dc.DrawText(label, new(legendX + 23, (Top - label.Height) / 2));
+            legendX += label.Width + 44;
+        }
         for (var index = 0; index <= 4; index++)
             dc.DrawText(new FormattedText((maximum * (4 - index) / 4).ToString("N0", CultureInfo.CurrentCulture), CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, typeface, 11 * fontScale, palette.Ink, dpi), new(2, 24 + height * index / 4 - 5));
+                FlowDirection.LeftToRight, typeface, 11 * fontScale, palette.Ink, dpi), new(2, Top + height * index / 4 - 5));
     }
     private void Hover(object sender, MouseEventArgs args)
     {

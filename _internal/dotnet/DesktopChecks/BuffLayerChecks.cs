@@ -30,7 +30,7 @@ internal static class BuffLayerChecks
         void Apply(BuffChange change) { if (live.Observe(change) is { } current) timers.Observe(current); }
         void Start(int uid, int timestamp, string target, string code = sword, double duration = 20) =>
             Apply(new(timestamp, uid, code, target, team[1].CharacterKey,
-                new Dictionary<string, double> { ["duration"] = duration, ["max_stack"] = code == sword ? 2 : 1 }));
+                new Dictionary<string, double> { ["duration"] = duration, ["max_stack"] = code == sword ? 2 : code == "buff_wpn_sword_0022_layer" ? 16 : 1 }));
         EvidenceObject Snapshot(int now) => timers.Snapshot(now, team, team[0].CharacterKey);
         static BuffRow[] Rows(EvidenceObject snapshot, string scope = "all", int count = 12) =>
             BuffRows.Select(snapshot, scope, count);
@@ -73,11 +73,15 @@ internal static class BuffLayerChecks
             Apply(new(8000, 30 + i, "buff_test", team[2].CharacterKey, team[2].CharacterKey,
                 new Dictionary<string, double> { ["duration"] = 2 + i * .1 }, 100 + i));
         var busy = Snapshot(8000);
-        check("buff_enemy_damage_before_window_limit", Rows(busy, "all", 2).All(x => x.Name == "个人效果") &&
-            new[] { "team", "active" }.All(scope => Rows(busy, scope, 2) is
-                [{ Name: "物理脆弱", Target: "敌方" }, { Name: "法术易伤", Target: "敌方" }]));
-        check("buff_enemy_mark_only_in_all", Rows(timers.Snapshot(12000, team, team[0].CharacterKey)).Any(x => x.Name == "殷雷") &&
-            Rows(busy, "team").All(x => x.Name != "殷雷") && Rows(busy, "active").All(x => x.Name != "殷雷"));
+        check("buff_enemy_independent_of_party", Rows(busy, "all", 2).All(x => x.Name == "个人效果") &&
+            new[] { "team", "active", "none" }.All(scope => Rows(busy, scope, 3) is
+                [{ Name: "殷雷" }, { Name: "物理脆弱" }, { Name: "法术易伤" }]));
+        check("buff_hide_enemy_before_limit", BuffRows.Select(busy, "active", 1, false) is [{ Remaining: 17 }] &&
+            BuffRows.Select(busy, "none", 1, false).Length == 0);
+        var sparse = timers.Snapshot(8000, [team[2] with { Slot = 3 }, team[0] with { Slot = 0 }]);
+        check("buff_selected_indices", BuffRows.Select(sparse, "slot", 12, false, new([new EvidenceText("1")])) is
+            [{ Remaining: 17 }] && BuffRows.Select(sparse, "slot", 1, false, new([new EvidenceText("4")])) is
+            [{ Name: "个人效果" }] && BuffRows.Select(sparse, "slot", 1, false, new([new EvidenceText("3")])).Length == 0);
 
         live.Clear();
         timers.Clear();
@@ -100,6 +104,36 @@ internal static class BuffLayerChecks
         check("buff_conduct_replaced", Rows(Snapshot(29000), "team").Where(row => row.Target == "敌方").ToArray() is
             [{ Name: "碎甲" }, { Name: "腐蚀" }, { Name: "导电", Remaining: 11.6 }]);
         Attachments(check, team);
+        const string layer = "buff_wpn_sword_0022_layer", full = "buff_wpn_sword_0022_final";
+        for (int i = 0; i < 7; i++) Start(150 + i, 29000, team[1].CharacterKey, layer);
+        Start(150, 29000, team[1].CharacterKey, layer);
+        var stacking = Snapshot(29000);
+        check("wolf_pinned_outside_limit", Rows(stacking, "none", 1) is [{ Stacks: 7, Counting: true }, { Name: "碎甲" }] &&
+            BuffRows.Select(stacking, "none", 1, false, wolfBlood: false).Length == 0);
+        Apply(new(29100, 150, "", "", "", null));
+        Start(165, 29100, team[2].CharacterKey, layer);
+        check("wolf_per_wielder", Rows(Snapshot(29100), "none").Where(x => x.Counting).Select(x => x.Stacks).Order().SequenceEqual([1, 6]));
+        Start(160, 30000, team[1].CharacterKey, full);
+        for (int i = 1; i < 7; i++) Apply(new(30000, 150 + i, "", "", "", null));
+        check("wolf_full_timer", Rows(Snapshot(31500)).Single(x => x.DisplayName == "狼之绯-狼血·满层") is { Remaining: 18.5 });
+        Apply(new(32000, 160, "", "", "", null));
+        check("wolf_end_early", Rows(Snapshot(32000)).Count(x => x.Capacity > 0) == 1);
+        Start(166, 32000, team[1].CharacterKey, full);
+        check("wolf_full_expiry", Rows(Snapshot(52000)) is [{ Counting: true, Stacks: 1 }]);
+        timers.Clear();
+        check("wolf_reset", Rows(Snapshot(53000)).Length == 0);
+
+        // Two weapon holders, one counting layers and one already at full stacks.
+        VisionMember[] wielders = [new(1, "chr_0005_chen", "陈千语", BattleId: "21"),
+            new(2, "chr_0028_wulfa", "洛茜", BattleId: "22")];
+        Apply(new(54000, 201, layer, wielders[0].CharacterKey, wielders[0].CharacterKey,
+            new Dictionary<string, double> { ["max_stack"] = 16 }, 21));
+        Apply(new(54000, 202, full, wielders[1].CharacterKey, wielders[1].CharacterKey,
+            new Dictionary<string, double> { ["duration"] = 20 }, 22));
+        var pinned = Rows(timers.Snapshot(55000, wielders, wielders[1].CharacterKey), "active");
+        check("wolf_identity_by_wielder", pinned.Length == 2 &&
+            pinned.Single(row => row.Source == "陈千语") is { DisplayName: "狼之绯-狼血", Stacks: 1 } &&
+            pinned.Single(row => row.Source == "洛茜") is { DisplayName: "狼之绯-狼血·满层", Remaining: 19 });
     }
 
     private static void Attachments(Action<string, bool> check, VisionMember[] team)

@@ -76,7 +76,8 @@ internal static partial class ProductProbe
             foreach (var section in sections) section.IsExpanded = true;
             Frame();
             var controls = Descendants<Slider>(page).Select(AutomationProperties.GetName)
-                .Concat(Descendants<ComboBox>(page).Select(AutomationProperties.GetName)).ToHashSet();
+                .Concat(Descendants<ComboBox>(page).Select(AutomationProperties.GetName))
+                .Concat(Descendants<CheckBox>(page).Select(box => box.Content as string)).ToHashSet();
             var declarations = NativeSkins.Builtin(row.SourceValue).Settings;
             check("overlay_" + row.Id + "_controls", declarations.All(declaration =>
                 EvidenceView.Text(declaration.Get("type")) == "multiselect" ||
@@ -91,7 +92,7 @@ internal static partial class ProductProbe
         }
         Select("damage");
         check("overlay_remember_open_groups", Descendants<Expander>(page).All(section => section.IsExpanded));
-        ToggleNamed("计算附着伤害贡献").IsChecked = true;
+        ToggleNamed("附着资源贡献").IsChecked = true;
         check("overlay_experimental_entry_is_independent", codec.Load().Overlays.Single(e => e.Id == "damage").ResourceAttribution &&
             !codec.Load().Overlays.Single(e => e.Id == "custom").ResourceAttribution);
         ToggleNamed("显示").IsChecked = false;
@@ -102,7 +103,7 @@ internal static partial class ProductProbe
         check("overlay_avatar_off_disables_only_size", Descendants<Slider>(page).Single(control =>
             AutomationProperties.GetName(control) == "头像大小").IsEnabled == false);
         Select("custom");
-        check("overlay_combination_has_separate_attribution", ToggleNamed("计算附着伤害贡献").IsChecked == false);
+        check("overlay_combination_has_separate_attribution", ToggleNamed("附着资源贡献").IsChecked == false);
         check("overlay_custom_skin_visible", ButtonNamed("重新加载皮肤").IsEnabled &&
             Descendants<TextBlock>(page).Any(t => t.Text == "实时日志") && !Descendants<Expander>(page).Any(section => section.IsExpanded));
         SetSlider("自定义头像", 175);

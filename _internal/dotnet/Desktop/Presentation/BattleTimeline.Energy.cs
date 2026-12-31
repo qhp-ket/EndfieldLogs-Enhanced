@@ -17,7 +17,7 @@ internal sealed partial class BattleTimeline
         {
             var change = energyChanges[index];
             var brush = change.Kind == "heavy_execution" ? EnergyDisplay.HeavyExecution
-                : EnergyDisplay.Character(ownerOrder.GetValueOrDefault(change.Actor, -1));
+                : palette.Character(ownerOrder.GetValueOrDefault(change.Actor, -1));
             if (!energyPens.TryGetValue(brush, out var pen))
                 energyPens[brush] = pen = Frozen(new Pen(brush, 3.2));
             var left = x(change.Time);

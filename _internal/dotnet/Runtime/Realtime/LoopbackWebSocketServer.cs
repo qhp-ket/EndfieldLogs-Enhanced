@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Runtime.Vision;
 using System.Net;
 using System.Net.Sockets;
@@ -12,7 +13,7 @@ using EndfieldLogs.Runtime.Overlays;
 namespace EndfieldLogs.Runtime.Realtime;
 
 /// <summary>Loopback WebSocket transport with per-client bounded delivery and no external HTTP runtime.</summary>
-public sealed class LoopbackWebSocketServer(int port, string browserToken, Func<bool, bool, LiveAnalysisSubscription> subscribe,
+public sealed class LoopbackWebSocketServer(int port, string browserToken, Func<bool, AttributionViews, LiveAnalysisSubscription> subscribe,
     Func<Dictionary<string, object?>> hello, Action? onBatch = null)
 {
     private sealed class Client
@@ -162,7 +163,7 @@ public sealed class LoopbackWebSocketServer(int port, string browserToken, Func<
                     await network.WriteAsync(Encoding.ASCII.GetBytes($"HTTP/1.1 {status} {reason}\r\nContent-Length: 0\r\nConnection: close\r\n\r\n"), handshake.Token).ConfigureAwait(false);
                     return;
                 }
-                using var subscription = request.Analysis ? subscribe(request.Summary, request.ResourceAttribution) : null;
+                using var subscription = request.Analysis ? subscribe(request.Summary, request.Views) : null;
                 await network.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: "
                     + request.Accept + "\r\n\r\n"), handshake.Token).ConfigureAwait(false);
                 using var socket = WebSocket.CreateFromStream(network, isServer: true, subProtocol: null, keepAliveInterval: Timeout.InfiniteTimeSpan);

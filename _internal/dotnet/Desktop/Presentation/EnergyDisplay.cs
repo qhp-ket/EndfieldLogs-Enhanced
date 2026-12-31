@@ -30,6 +30,4 @@ internal static class EnergyDisplay
 
     internal static readonly Brush Spent = Brush("#F6C743"), Refunded = Brush("#A7CE49"), Recovered = Brush("#38B879"), HeavyExecution = Brush("#9463F3");
     internal static string Label(string kind) => kind switch { "spent" => "消耗", "refunded" => "返还", "heavy_execution" => "重击／处决", _ => "恢复" };
-    private static readonly Brush[] roles = new[] {"#4286AD", "#65A177", "#B58C4E", "#AA6E9C", "#7D85B5", "#B46B62" }.Select(Brush).ToArray();
-    internal static Brush Character(int index) => index < 0 ? Brushes.Gray : roles[index % roles.Length];
 }

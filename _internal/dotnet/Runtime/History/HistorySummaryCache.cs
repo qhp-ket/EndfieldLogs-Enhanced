@@ -60,10 +60,26 @@ internal sealed class HistorySummaryCache
 
     public static EvidenceObject Project(EvidenceObject snapshot)
     {
-        var fields = snapshot.Fields.Where(pair => pair.Key is "battle" or "participants" or "resource_participants" or "resource_policy" or
+        var fields = snapshot.Fields.Where(pair => pair.Key is "battle" or "participants" or
             "snapshot_quality" or "quality_summary").ToDictionary();
+        foreach (var view in AttributionView.Alternatives)
+            foreach (var key in new[] { view.Participants(), view.Prefix() + "_policy" })
+                if (snapshot.Fields.TryGetValue(key, out var value)) fields[key] = value;
         if (snapshot.Get("rdps_preflight") is EvidenceObject preflight)
             fields["rdps_preflight"] = new EvidenceObject(new Dictionary<string, EvidenceValue> { ["ok"] = preflight.Get("ok") });
-        return (EvidenceObject)EvidenceJson.Clone(new EvidenceObject(fields));
+        var summary = (EvidenceObject)EvidenceJson.Clone(new EvidenceObject(fields));
+        // The overlay needs the pools, never the term ledger. Only trim the
+        // detached copy, keeping every attribution view in the report intact.
+        foreach (var (name, value) in summary.Fields)
+        {
+            if (!name.EndsWith("participants", StringComparison.Ordinal) || value is not EvidenceArray players) continue;
+            foreach (var player in players.Items.OfType<EvidenceObject>())
+            {
+                if (player.Get("rdmg_sources") is not EvidenceObject sources || sources.Get("items") is not EvidenceObject items) continue;
+                foreach (var pool in items.Fields.Values.OfType<EvidenceObject>())
+                    ((Dictionary<string, EvidenceValue>)pool.Fields).Remove("terms");
+            }
+        }
+        return summary;
     }
 }

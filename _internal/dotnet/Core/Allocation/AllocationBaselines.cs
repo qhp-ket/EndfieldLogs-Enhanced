@@ -55,6 +55,8 @@ public sealed class AllocationBaselines(AllocationDebug debug)
             if (rate < 0) { Unresolved(state); continue; }
             if (rate == 0) continue;
             Add(state, zone, rate);
+            if (state.Input.TrackResources && zone == "dmg_inc")
+                IdentifyObservedItems(state, attribute, rate);
             if (state.IncludeDebug) Explain(state, zone, debug.Baseline(state.Hit, attribute, zone, element, rate, final.Value, captured));
         }
         foreach (var value in Items(state.Hit.Get("static_multiplier_entries")))
@@ -68,8 +70,31 @@ public sealed class AllocationBaselines(AllocationDebug debug)
             var zone = Text(entry.Get("zone"));
             if (BuffEvidence.OptionalFloat(entry.Get("rate")) is not double rate) { state.InvalidNumericAllocation = true; continue; }
             Add(state, zone, rate);
+            GainPlan.AddStatic(state, entry, zone, rate);
             if (state.IncludeDebug) Explain(state, zone, debug.Static(state.Hit, entry));
         }
+    }
+
+    // The final attribute already includes the static cards. Only label their share of the
+    // residual, and only if all matching entries fit after removing recorded dynamic gains.
+    private static void IdentifyObservedItems(HitAllocation state, BigInteger attribute, double residual)
+    {
+        if (state.Hit.Get("static_multiplier_entries") is not EvidenceArray entries) return;
+        List<(EvidenceObject Entry, double Rate)>? matches = null;
+        double total = 0;
+        foreach (var value in entries.Items)
+        {
+            if (value is not EvidenceObject entry || entry.Get("attr_type") is not EvidenceInteger type ||
+                type.Value != attribute || Text(entry.Get("zone")) != "dmg_inc" ||
+                entry.Get("evidence_kind") is not EvidenceText { Value: "current_official_item_skill_card_attribute" or "official_EquipTable_attribute" } ||
+                entry.Get("skill_groups") is EvidenceArray { Items.Count: > 0 }) continue;
+            if (BuffEvidence.OptionalFloat(entry.Get("rate")) is not double rate || !(rate > 0)) continue;
+            total += rate;
+            if (total > residual + 1e-6) return;
+            (matches ??= []).Add((entry, rate));
+        }
+        if (matches == null) return;
+        foreach (var (entry, rate) in matches) GainPlan.AddStatic(state, entry, "dmg_inc", rate * Math.Min(1, residual / total));
     }
 
     private static BigInteger Coordinate(EvidenceValue value, BigInteger fallback) => EffectIdentity.Integer(CatalogValues.Or(value, new EvidenceInteger(fallback)));
@@ -125,7 +150,11 @@ public sealed class AllocationBaselines(AllocationDebug debug)
                 {
                     var scale = baseline.Value * ability.Value * coefficient.Value;
                     if (!double.IsFinite(scale) || scale <= 0) state.AttackBaselineError = "invalid_attack_scale_for_fixed_damage";
-                    else extra += addition.Value / scale;
+                    else
+                    {
+                        state.FixedDamageRatio = addition.Value / scale;
+                        extra += state.FixedDamageRatio;
+                    }
                 }
             }
         }
@@ -141,6 +170,16 @@ public sealed class AllocationBaselines(AllocationDebug debug)
         else if (extra != 0)
         {
             Add(state, "atk", extra);
+            // Fixed weapon attack shares the existing normalized attack term, excluding
+            // the weapon base stat, armor, and any constant in the skill formula.
+            if (state.Input.TrackResources && state.Attack.Kind != AttackDependence.Independent &&
+                flat is > 0 && baseline is > 0 && hit.Get("static_flat_attack_entries") is EvidenceArray entries)
+            {
+                foreach (var value in entries.Items)
+                    if (value is EvidenceObject entry && entry.Get("source_type") is EvidenceText { Value: "weapon_skill" } &&
+                        BuffEvidence.OptionalFloat(entry.Get("value")) is > 0 and var points)
+                        GainPlan.AddStatic(state, entry, "atk", points / baseline.Value);
+            }
             if (state.IncludeDebug) Explain(state, "atk", debug.Static(hit, BuffEvidence.Object(("zone", new EvidenceText("atk")),
                 ("element", new EvidenceText("all")), ("rate", new EvidenceReal(extra)), ("source_type", new EvidenceText("fixed_attack_basis")),
                 ("source_name", new EvidenceText("固定攻击与基础伤害项")), ("evidence_kind", new EvidenceText("explicit_fixed_terms_normalization")),
@@ -150,7 +189,7 @@ public sealed class AllocationBaselines(AllocationDebug debug)
 
     public void CheckRemaining(HitAllocation state)
     {
-        if (state.ArtsStrength.Observed)
+        if (state.ArtsStrength.Observed || state.ThunderRatio > 0)
             foreach (var value in Items(state.Hit.Get("static_arts_strength_entries")))
             {
                 if (value is not EvidenceObject entry) continue;
@@ -158,8 +197,12 @@ public sealed class AllocationBaselines(AllocationDebug debug)
                 if (points is null) { state.InvalidNumericAllocation = true; continue; }
                 if (points <= 0) continue;
                 Add(state, "arts_strength", points.Value);
+                var kind = GainPlan.ArtsItem(entry);
+                GainPlan.Add(state, "arts_strength", points.Value, kind,
+                    term: state.Input.ItemDetails ? ItemTerm.Static(kind, entry, "arts_strength") : default);
                 if (state.IncludeDebug) Explain(state, "arts_strength", debug.Static(state.Hit, entry));
             }
+        if (state.ThunderRatio > 0) ThunderArts.Resolve(state);
         foreach (var zone in DpdZones)
         {
             var bucket = PacketAllocationEvidence.Bucket(zone, state.Hit.Get("dpd_raw") as EvidenceObject);

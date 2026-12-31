@@ -19,15 +19,29 @@ public static class BattleEvidence
     private static IEnumerable<EvidenceObject> Rows(EvidenceValue value) => value is EvidenceArray array ? array.Items.OfType<EvidenceObject>() : [];
     private static string Text(EvidenceValue value) => SettingsData.Truth(value) ? PythonDisplay.String(value) : "";
     public static double? Number(EvidenceValue value) => value is EvidenceBoolean flag ? flag.Value ? 1 : 0 : SettingsData.Number(value, double.NaN) is var number && double.IsFinite(number) ? number : null;
-    public static RDamageSources? Sources(EvidenceObject row)
+    private static RDamageSources? Sources(EvidenceObject row, bool includeItems)
     {
         if (row.Get("rdmg_sources") is not EvidenceObject fields ||
             Number(fields.Get("attacker")) is not { } attacker || attacker < 0 ||
             Number(fields.Get("support")) is not { } support || support < 0) return null;
         var resource = Number(fields.Get("resource"));
         if (resource < 0 || resource == null && fields.Fields.ContainsKey("resource")) return null;
-        return new(attacker, support, resource);
+        return new(attacker, support, resource) { Items = includeItems ? ItemAttribution.Read(fields.Get("items")) : default };
     }
+
+    public static RDamageSources? Sources(EvidenceObject row) => Sources(row, includeItems: true);
+
+    // The wire-compatible value is rounded to four decimals. Only use a full
+    // precision breakdown if it agrees with that value within its rounding unit.
+    private static double Credit(double value, RDamageSources? sources)
+    {
+        if (sources is not { } parts) return value;
+        var exact = parts.Attacker + parts.Support + parts.Resource.GetValueOrDefault();
+        return Math.Abs(exact - value) <= 0.00005001 ? exact : value;
+    }
+
+    internal static double? Credit(EvidenceObject row) => Number(row.Get("value")) is { } value
+        ? Credit(value, Sources(row, includeItems: false)) : null;
 
     public static ContributionSummary Summary(IEnumerable<EvidenceObject> events)
     {
@@ -36,18 +50,26 @@ public static class BattleEvidence
         Dictionary<string, RDamageSources?> sources = new(StringComparer.Ordinal);
         foreach (var row in damage)
         {
-            var valid = Rows(row.Get("rdps_contributions")).Where(item => SettingsData.Truth(item.Get("character_key")) && Number(item.Get("value")) is not null).ToArray();
-            if (valid.Length > 0) covered++;
-            foreach (var item in valid)
+            var allocatedHit = false;
+            foreach (var item in Rows(row.Get("rdps_contributions")))
             {
-                var key = Text(item.Get("character_key")); amounts[key] = amounts.GetValueOrDefault(key) + Number(item.Get("value"))!.Value;
+                if (!SettingsData.Truth(item.Get("character_key")) || Number(item.Get("value")) is not { } value) continue;
+                allocatedHit = true;
+                var key = Text(item.Get("character_key"));
                 var next = Sources(item);
+                amounts[key] = amounts.GetValueOrDefault(key) + Credit(value, next);
                 if (!sources.TryGetValue(key, out var previous)) sources[key] = next;
                 else if (previous is { } a && next is { } b)
-                    sources[key] = new(a.Attacker + b.Attacker, a.Support + b.Support, a.Resource + b.Resource);
+                {
+                    // Unchanged hits reuse ordinary rows, which omit the resource field.
+                    double? resource = a.Resource == null && b.Resource == null ? null
+                        : a.Resource.GetValueOrDefault() + b.Resource.GetValueOrDefault();
+                    sources[key] = new(a.Attacker + b.Attacker, a.Support + b.Support, resource) { Items = a.Items + b.Items };
+                }
                 else sources[key] = null;
                 names[key] = TimelineSkills.CharacterName(key, Text(item.Get("character_name")));
             }
+            if (allocatedHit) covered++;
         }
         var allocated = amounts.Values.Sum(); var basis = damage.Select(row => Number(row.Get("rdps_basis_value"))).ToArray();
         return new(damage.Sum(row => Number(row.Get("value")) ?? 0), basis.All(value => value is not null) ? basis.Sum(value => value!.Value) : null,

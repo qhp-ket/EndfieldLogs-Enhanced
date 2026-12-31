@@ -21,7 +21,7 @@ public sealed class LiveAnalysisSubscription : IDisposable
     private string? streamId;
     private long sequence = -1;
     public bool Summary { get; }
-    internal bool RequestsResources { get; init; }
+    internal AttributionViews Views { get; init; }
 
     internal LiveAnalysisSubscription(bool summary, Action<LiveAnalysisSubscription> remove)
     { Summary = summary; this.remove = remove; }
@@ -88,7 +88,7 @@ public sealed class LiveAnalysisStreams : IDisposable
     private readonly HashSet<LiveAnalysisSubscription> subscribers = [];
     private bool running, disposed;
     private ResourceWeights? profile;
-    private bool localDemand;
+    private AttributionViews localDemand;
     private ResourceWeights preferences = new();
 
     public LiveAnalysisStreams(Func<bool, LiveBattleSession> createSession, TimeSpan? summaryInterval = null,
@@ -99,7 +99,7 @@ public sealed class LiveAnalysisStreams : IDisposable
         ResourceWeights? initial, TimeSpan? summaryInterval = null, TimeSpan? fullInterval = null)
     {
         profile = initial;
-        localDemand = initial != null;
+        localDemand = initial?.Views ?? AttributionViews.Ordinary;
         if (initial != null) preferences = initial;
         Stream Create(bool compact, TimeSpan interval)
         {
@@ -131,7 +131,7 @@ public sealed class LiveAnalysisStreams : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            localDemand = next != null;
+            localDemand = next?.Views ?? AttributionViews.Ordinary;
             preferences = next ?? defaults ?? preferences;
             RefreshDemand();
         }
@@ -139,7 +139,9 @@ public sealed class LiveAnalysisStreams : IDisposable
 
     private void RefreshDemand()
     {
-        var next = localDemand || subscribers.Any(item => item.RequestsResources) ? preferences : null;
+        var views = localDemand;
+        foreach (var item in subscribers) views |= item.Views;
+        var next = views == AttributionViews.Ordinary ? null : preferences with { Views = views };
         if (profile == next) return;
         summary.Publisher.Recalculate();
         profile = next;
@@ -149,15 +151,18 @@ public sealed class LiveAnalysisStreams : IDisposable
     public LiveSessionState State(bool compact = true) => Select(compact).Session.State;
     public LiveSnapshotFrame Current(bool compact = true) => Select(compact).Publisher.Current;
 
-    public LiveAnalysisSubscription Subscribe(bool compact = true, bool includeResources = false)
+    public LiveAnalysisSubscription Subscribe(bool compact = true, bool includeResources = false) =>
+        Subscribe(compact, includeResources ? AttributionViews.Resource : AttributionViews.Ordinary);
+
+    public LiveAnalysisSubscription Subscribe(bool compact, AttributionViews views)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             var stream = Select(compact);
-            LiveAnalysisSubscription subscription = new(compact, Remove) { RequestsResources = compact && includeResources };
+            LiveAnalysisSubscription subscription = new(compact, Remove) { Views = compact ? views : AttributionViews.Ordinary };
             subscribers.Add(subscription);
-            if (subscription.RequestsResources) RefreshDemand();
+            if (subscription.Views != AttributionViews.Ordinary) RefreshDemand();
             subscription.Offer(stream.Publisher.Current);
             stream.Publisher.RequestCurrent(); stream.Demand.Writer.TryWrite(true);
             return subscription;
@@ -169,7 +174,7 @@ public sealed class LiveAnalysisStreams : IDisposable
         lock (gate)
         {
             subscribers.Remove(subscription);
-            if (!disposed && subscription.RequestsResources) RefreshDemand();
+            if (!disposed && subscription.Views != AttributionViews.Ordinary) RefreshDemand();
             Select(subscription.Summary).Demand.Writer.TryWrite(true);
         }
     }

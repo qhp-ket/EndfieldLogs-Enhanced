@@ -14,7 +14,7 @@ public static class SkillComposition
         foreach (var row in Rows(snapshot.Get("role_skill_stats")))
         {
             var owner = Text(row.Get("character_key")); if (character.Length > 0 && owner != character) continue;
-            var label = TimelineSkills.Label(Text(row.Get("skill_key")), Text(row.Get("skill_name"))); var fields = row.Fields.ToDictionary();
+            var label = TimelineSkills.Label(Text(row.Get("skill_key")), Text(row.Get("skill_name")), owner); var fields = row.Fields.ToDictionary();
             fields["display_character"] = new EvidenceText(TimelineSkills.CharacterName(owner, Text(row.Get("character_name"))));
             fields["display_skill"] = new EvidenceText(label.Name); fields["category"] = new EvidenceText(label.Category);
             fields["damage_percent"] = totals.GetValueOrDefault(owner) is > 0 and var total ? new EvidenceReal(100 * (BattleEvidence.Number(row.Get("total_damage")) ?? 0) / total) : new EvidenceInteger(0);

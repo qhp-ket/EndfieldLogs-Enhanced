@@ -60,6 +60,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
     private TimelineInputLayout? inputLayout;
     public event Action<IReadOnlyList<EvidenceObject>>? Selected;
     internal event Action<IReadOnlyList<TimelineMark>>? MarksSelected;
+    internal event Action? SkillDetailsRequested;
     internal event Action<string>? LaneSettingsRequested;
     internal IReadOnlyList<TimelineMark> Marks => marks;
     internal IReadOnlyList<TimelineSkillOption> SkillOptions(string owner) => TimelineSkills.Options(marks.Select(mark => mark.Skill).OfType<TimelineSkill>(), owner);
@@ -102,12 +103,18 @@ internal sealed partial class BattleTimeline : FrameworkElement
             var expansion = expandAreas.FirstOrDefault(area => area.Bounds.Contains(point));
             if (expansion.Owner is not null) { ToggleLane(expansion.Owner, expansion.Lane); return; }
             if (point.X < viewportX + Labels) return;
-            var found = MarksAt(point);
-            if (found.Length == 0) return; SelectMarks(found);
+            SelectAt(point, args.ClickCount);
         };
         MouseLeftButtonUp += (_, args) => { if (resizingLabels) { resizingLabels = false; ReleaseMouseCapture(); args.Handled = true; } };
         LostMouseCapture += (_, _) => resizingLabels = false;
         SizeChanged += (_, _) => InvalidateVisual();
+    }
+    internal void SelectAt(Point point, int clickCount)
+    {
+        var found = MarksAt(point);
+        if (found.Length == 0) return;
+        SelectMarks(found);
+        if (clickCount == 2 && found.Any(mark => mark.Skill != null)) SkillDetailsRequested?.Invoke();
     }
     internal void SelectMarks(IReadOnlyList<TimelineMark> found)
     {

@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading.Channels;
@@ -315,6 +316,24 @@ internal static partial class HistorySpecs
             alternate.Get("resource_attribution_enabled") is EvidenceBoolean { Value: true } &&
             reopened.ReadOnlySnapshot()!.Get("resource_attribution_enabled") is EvidenceNull,
             "A restarted client selects either timeline from a single cached report");
+        Wait(reopened.SetResourceDemand(weights with { Views = AttributionViews.Support }));
+        reopened.Drain();
+        Wait(reopened.LoadAsync([row.Key], openDetails: true, resourceDetails: true, supportDetails: true));
+        var combined = reopened.Drain().Single();
+        var projected = reopened.ReadOnlySnapshot(combined.ResourceDetails, combined.SupportDetails)!;
+        check(combined is { ResourceDetails: true, SupportDetails: true } &&
+            projected.Get("support_attribution_enabled") is EvidenceBoolean { Value:true } &&
+            projected.Get("resource_attribution_enabled") is EvidenceBoolean { Value:true } &&
+            projected.Get("support_participants") is EvidenceNull &&
+            HistoryContributions.Matches(reopened.ReadSummarySnapshot()!, weights with
+                { Views = AttributionViews.Support | AttributionViews.Resource | AttributionViews.Combined }) &&
+            reopened.DiskCacheHits == 1, "Independent timeline and overlay requests share the restored ordinary ledger");
+        Wait(reopened.LoadAsync([row.Key], openDetails: true, resourceDetails: true, supportDetails: true, selfDetails: true));
+        var all = reopened.Drain().Single();
+        var self = reopened.ReadOnlySnapshot(all.ResourceDetails, all.SupportDetails, all.SelfDetails)!;
+        check(all.SelfDetails && self.Get("self_attribution_enabled") is EvidenceBoolean { Value:true } &&
+            self.Get("_self_statuses") is EvidenceNull && self.Get("self_combined_participants") is EvidenceNull &&
+            reopened.DiskCacheHits == 1, "Self and combined credit views reuse the restored ledger");
         var oldTimeline = reopened.ReadOnlySnapshot()!.Get("timeline_events");
         check(EvidenceJson.PythonEquals(reopened.ReadSnapshot()!, reopened.ReadOnlySnapshot()!),
             "Editable history reads omit private projection evidence and cached alternate totals");

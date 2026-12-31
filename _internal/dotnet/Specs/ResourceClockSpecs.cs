@@ -84,9 +84,14 @@ internal static partial class ResourceAttributionSpecs
         var cache = HistoryResourceEvidence.Capture(report, evidence);
         var restored = HistoryResourceEvidence.Read(report, cache, default).Evidence;
         check(restored.Stamps!.SequenceEqual(stamps) && Number(restored.Records[0],"raw_duration_ms") == 20000 &&
-            restored.Calculate(new()).Totals[Provider] == evidence.Summary(new()).Totals[Provider] &&
+            restored.Calculate(new()).Totals[Provider] == evidence.Summary(new(), out _).Totals[Provider] &&
             restored.Calculate(new(AttackerPercent: 30)).Totals[Provider] == 70000,
             "Changing settings after history restoration reuses the same operation and tick evidence as live summaries");
+        var combined = new ResourceWeights { Views = AttributionViews.Combined };
+        var nested = restored.Calculate(combined);
+        check(nested.Totals["chr_admin"] == 57000 && nested.Totals[Provider] == 57000
+            && nested.Totals["chr_support"] == 14000 && restored.Summary(combined, out _).Totals[Provider] == 57000,
+            "Crush first receives half of 28000 amplification, then splits its 114000 base with guard providers");
         var preview = restored.Calculate(new()).Attach(Obj($$"""
             {"battle":{"duration_ms":2000},"participants":[
             {"character_key":"chr_unused","total_damage":0,"total_rd":0},

@@ -135,9 +135,16 @@ public static class EffectWindowEvaluation
                 if (snapshot.Get("status") is not EvidenceText { Value: "attribute_parameters_observed" } || values.Length == 0 || values.Any(value => value is null or > 0)) return Unresolved();
                 rate = -PythonFloatSum.Sum(values.Select(value => value!.Value));
                 if (!double.IsFinite(rate.Value)) return Unresolved();
-                if (rate > 0) effects.Add(BuffEvidence.Object(("zone", Text("res")), ("element", spec.Get("element")), ("rate", new EvidenceReal(rate.Value)),
+                if (rate <= 0) continue;
+                var resistance = BuffEvidence.Object(("zone", Text("res")), ("element", spec.Get("element")), ("rate", new EvidenceReal(rate.Value)),
                     ("external_rdps_allowed", spec.Get("external_rdps_allowed")), ("rdps_whitelist_keys", new EvidenceArray(Items(spec.Get("rdps_whitelist_keys")).ToArray())),
-                    ("resistance_point_source", Text("packet_bb_update_and_refresh")), ("resistance_snapshot_seq", snapshot.Get("operation_seq"))));
+                    ("resistance_point_source", Text(snapshot.Get("source") is EvidenceText { Value: "packet_bb_creation" }
+                        ? "packet_bb_creation" : "packet_bb_update_and_refresh")), ("resistance_snapshot_seq", snapshot.Get("operation_seq")));
+                // Only the corrosion curve (start/tick/cap) is enhanced by arts.
+                if (Items(spec.Get("parameter_keys")).Contains(Text("additional_def_decrease")) &&
+                    BuffEvidence.OptionalFloat(blackboard?.Get("additional_def_decrease") ?? EvidenceNull.Value) is double extra && extra < 0)
+                    ((Dictionary<string,EvidenceValue>)resistance.Fields)["fixed_resistance_points"] = new EvidenceReal(-extra);
+                effects.Add(resistance);
                 continue;
             }
             if (Truth(spec.Get("observed_points")) && spec.Get("observed_points_source") is not EvidenceText { Value: "typed_runtime_dynamic_action" }

@@ -5,6 +5,7 @@
 - [开发环境](docs/development-environment.md)：SDK、资源及启动命令。
 - [架构与验证范围](docs/csharp-migration.md)：各模块职责、差分基准及尚未完成的实机验收。
 - [干员机制核查表](docs/operator-mechanics.md)按干员索引资源流转、技力和终结技能量，列出核查版本与更新方法。
+- [干员能力值核查表](docs/operator-abilities.md)列出主副能力、天赋与潜能加点、技能额外换算及上限。
 - [实验性资源贡献归因](docs/resource-attribution.md)说明反事实基准、来源继承、白名单、结算算例与逐击验证。
 - [Endaxis 工程与本地模拟](docs/endaxis.md)涵盖工程映射、规则来源和模拟范围。
 - [运行资源](docs/runtime-resources.md)、[原生皮肤](docs/overlay-templates.md)、[图像识别与计时](docs/vision-hud.md)。

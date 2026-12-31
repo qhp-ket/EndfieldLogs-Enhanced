@@ -16,7 +16,7 @@ internal sealed class InputEvidencePanel : StackPanel, IDisposable
     private readonly InputEvidenceController controller;
     private readonly EvidenceObject snapshot;
     private readonly Action<string> notify;
-    private readonly CheckBox visible = new() { Content = "显示输入", Margin = new(6), VerticalAlignment = VerticalAlignment.Center };
+    private readonly CheckBox visible = new() { Content = "显示输入", Margin = new(0, 0, 8, 0), VerticalAlignment = VerticalAlignment.Center, VerticalContentAlignment = VerticalAlignment.Center };
     private readonly Button menuButton;
     private readonly MenuItem status = new() { IsEnabled = false };
     private bool rendering, closed;
@@ -35,6 +35,8 @@ internal sealed class InputEvidencePanel : StackPanel, IDisposable
         Command("绑定 input log…", Choose); Command("解除绑定", () => _ = UnbindAsync());
         Command("对齐／槽位…", Alignment); Command("输入解释设置…", Settings);
         menuButton = Ui.Button("输入 ▾", () => { menu.PlacementTarget = menuButton; menu.Placement = PlacementMode.Bottom; menu.IsOpen = true; });
+        menuButton.Margin = new(0);
+        menuButton.Padding = new(14, 2, 14, 2);
         menuButton.ContextMenu = menu; Children.Add(menuButton);
         visible.Checked += (_, _) => VisibilityChanged(); visible.Unchecked += (_, _) => VisibilityChanged();
         Unloaded += (_, _) => menu.IsOpen = false;

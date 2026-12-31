@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Models;
 using EndfieldLogs.Core.Compatibility;
@@ -60,13 +61,14 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         required = streams.Where(value => value is "analysis_summary" or "analysis_snapshot").ToHashSet(StringComparer.Ordinal);
         foreach (var key in subscriptions.Keys.Except(required).ToArray()) { subscriptions[key].Dispose(); subscriptions.Remove(key); }
     }
-    private bool resourceDemand;
-    public void ApplyResourceAttribution(bool required)
+    private AttributionViews resourceDemand;
+    public void ApplyResourceAttribution(AttributionViews required)
     {
         Owner();
         var current = settings.Current.Service;
         resourceDemand = required;
-        if (!closed && Running) service?.SetResourceAttribution(required ? current.ResourceWeights : null, current.ResourceWeights);
+        if (!closed && Running) service?.SetResourceAttribution(required == AttributionViews.Ordinary
+            ? null : current.ResourceWeights with { Views = required }, current.ResourceWeights);
     }
 
     public void Start()
@@ -74,7 +76,8 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
         Owner(); ObjectDisposedException.ThrowIf(closed, this); if (Running) return;
         DropSubscriptions(); cancellation?.Dispose(); cancellation = new();
         var request = ++generation; var options = settings.Current.Service.ToCaptureOptions() with
-            { RecordingOnStart = true, ResourceAttribution = resourceDemand };
+            { RecordingOnStart = true, ResourceAttribution = resourceDemand != AttributionViews.Ordinary,
+                ResourceWeights = settings.Current.Service.ResourceWeights with { Views = resourceDemand } };
         lock (gate) { error = null; memberSession = null; members = []; diagnostics.Clear(); }
         // Construction is cheap; all fallible resource/native setup happens in GameCaptureService.RunAsync.
         var current = factory?.Invoke(options) ?? new(resources, options); service = current;

@@ -23,7 +23,7 @@ internal static partial class ProductProbe
         layout(page, "dark", 940, 720, 100);
         var add = Descendants<Button>(page).Single(b => b.ContextMenu != null && b.ContextMenu.Items.Count == modules.Length);
         check("hud_menu_has_six_window_types", add.ContextMenu!.Items.Cast<MenuItem>().Select(item => item.Header)
-            .SequenceEqual(["伤害统计", "连携 CD", "终结技充能", "特殊资源", "BUFF 倒计时", "UID 遮挡"]));
+            .SequenceEqual(["伤害统计", "连携 CD", "终结技充能", "特殊资源", "BUFF 监控", "UID 遮挡"]));
         var list = Descendants<ListBox>(page).First();
         for (var i = 0; i < modules.Length; i++)
         {
@@ -69,15 +69,39 @@ internal static partial class ProductProbe
             {
                 var title = Descendants<CheckBox>(page).Single(x => x.Content as string == "隐藏标题栏");
                 var scope = Descendants<ComboBox>(page).Single(x => x.Items.OfType<ComboBoxItem>()
-                    .Any(item => item.Content as string == "仅主控生效"));
+                    .Any(item => item.Content as string == "主控生效"));
                 check("hud_buff_title_default", title.IsChecked == true);
-                title.IsChecked = false; scope.SelectedIndex = 2; frame!.IsChecked = false;
+                check("hud_buff_scope_default", scope.SelectedItem is ComboBoxItem { Content: "主控生效" });
+                CheckBox Find(string text) => Descendants<CheckBox>(page).Single(x => x.Content as string == text);
+                var wolf = Find("狼之绯-狼血");
+                var enemy = Descendants<ComboBox>(page).Single(x =>
+                    System.Windows.Automation.AutomationProperties.GetName(x) == "敌方效果");
+                check("buff_filters_aligned", scope.TranslatePoint(new(), page).X < enemy.TranslatePoint(new(), page).X &&
+                    Math.Abs(scope.TranslatePoint(new(), page).Y - enemy.TranslatePoint(new(), page).Y) < 1);
+                var position = Find("3 号位");
+                check("buff_filter_defaults", wolf.IsChecked == true && enemy.SelectedItem is ComboBoxItem { Content: "显示" } &&
+                    ((Panel)position.Parent).Visibility == Visibility.Collapsed);
+                scope.SelectedIndex = 2;
+                position.IsChecked = true;
+                wolf.IsChecked = false;
+                enemy.SelectedIndex = 1;
+                layout(page, "dark", 940, 720, 100);
+                save(page, "buff-monitor-slots", 940, 720);
+                layout(page, "dark", 840, 720, 115);
+                save(page, "buff-monitor-compact", 840, 720);
+                layout(page, "dark", 940, 720, 100);
+                var filters = codec.Load().Overlays.Single(e => e.SourceValue == "buff_duration").TemplateSettings;
+                check("buff_filter_persist", ((Panel)position.Parent).Visibility == Visibility.Visible &&
+                    TraceData.Text(filters.Get("scope")) == "slot" && TraceData.Text(filters.Get("wolf_blood")) == "off" &&
+                    TraceData.Text(filters.Get("show_enemies")) == "off" && SettingsData.Strings(filters.Get("slots")).SequenceEqual(["1", "3"]));
+                title.IsChecked = false; scope.SelectedIndex = 3; frame!.IsChecked = false;
+                check("buff_slots_hide", ((Panel)position.Parent).Visibility == Visibility.Collapsed);
                 var saved = settings.Current.Overlays.Single(e => e.SourceValue == "buff_duration");
                 check("hud_frame_store", !saved.Borderless &&
                     settings.Current.Overlays.Where(e => e.Borderless).Select(e => e.SourceValue)
                         .SequenceEqual(["ultimate", "special_resource", "combo_skill"]));
                 check("hud_scope_and_title_store", !saved.HideTitleBar && saved.TemplateSettings.Get("scope")
-                    is EndfieldLogs.Core.Compatibility.EvidenceText { Value: "active" });
+                    is EndfieldLogs.Core.Compatibility.EvidenceText { Value: "all" });
                 check("hud_scope_title_isolation", settings.Current.Overlays.All(e => e.HideTitleBar == (e.SourceValue is not ("damage" or "buff_duration"))));
             }
         }

@@ -35,10 +35,20 @@ internal sealed partial class HistoryPage : DockPanel
     private readonly TextBlock state = Ui.Text("");
     private readonly TextBlock sourceState = Ui.Text("");
     private readonly BattleSummaryView summary;
+    private readonly CheckBox selfDetails = new()
+    {
+        Content = "自拐视为拐", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 18, 6),
+        ToolTip = AttributionHints.Timeline(AttributionHints.Self)
+    };
+    private readonly CheckBox supportDetails = new()
+    {
+        Content = "直伤归因贡献", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 18, 6),
+        ToolTip = AttributionHints.Timeline(AttributionHints.Direct)
+    };
     private readonly CheckBox resourceDetails = new()
     {
-        Content = "附着伤害贡献", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 18, 6),
-        ToolTip = "仅影响下一次打开的战斗时间轴。实验性算法的详细规则可在设置页调整。"
+        Content = "附着资源贡献", VerticalAlignment = VerticalAlignment.Center, Margin = new(0, 0, 18, 6),
+        ToolTip = AttributionHints.Timeline(AttributionHints.Resource)
     };
     private readonly Button loadButton, liveButton, analysisButton, renameButton, importButton, removeButton, exportButton;
     private readonly Func<string>? logDirectory;
@@ -65,6 +75,22 @@ internal sealed partial class HistoryPage : DockPanel
             button.ToolTip = hint;
             return button;
         }
+        selfDetails.SetResourceReference(Control.ForegroundProperty, "PageForeground");
+        selfDetails.IsChecked = settings?.Current.TimelineSelfAttribution == true;
+        selfDetails.Click += (_, _) =>
+        {
+            if (settings == null) return;
+            try { settings.Update(current => current with { TimelineSelfAttribution = selfDetails.IsChecked == true }); }
+            catch (Exception error) { selfDetails.IsChecked = settings.Current.TimelineSelfAttribution; notify(error.Message); }
+        };
+        supportDetails.SetResourceReference(Control.ForegroundProperty, "PageForeground");
+        supportDetails.IsChecked = settings?.Current.TimelineSupportAttribution == true;
+        supportDetails.Click += (_, _) =>
+        {
+            if (settings == null) return;
+            try { settings.Update(current => current with { TimelineSupportAttribution = supportDetails.IsChecked == true }); }
+            catch (Exception error) { supportDetails.IsChecked = settings.Current.TimelineSupportAttribution; notify(error.Message); }
+        };
         resourceDetails.SetResourceReference(Control.ForegroundProperty, "PageForeground");
         resourceDetails.IsChecked = settings?.Current.TimelineResourceAttribution == true;
         resourceDetails.Click += (_, _) =>
@@ -74,7 +100,8 @@ internal sealed partial class HistoryPage : DockPanel
             catch (Exception error) { resourceDetails.IsChecked = settings.Current.TimelineResourceAttribution; notify(error.Message); }
         };
         void Load(bool details) => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: details,
-            resourceDetails: details && resourceDetails.IsChecked == true));
+            resourceDetails: details && resourceDetails.IsChecked == true,
+            supportDetails: details && supportDetails.IsChecked == true, selfDetails: details && selfDetails.IsChecked == true));
         analysisButton = Command("战斗时间轴", () => Load(true), "查看时间轴、技能构成和敌方数据。也可双击一条战斗记录。", true);
         loadButton = Command("选中记录", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
         liveButton = Command("实时日志", returnLive, "将悬浮窗切回实时数据，保留列表选择。");

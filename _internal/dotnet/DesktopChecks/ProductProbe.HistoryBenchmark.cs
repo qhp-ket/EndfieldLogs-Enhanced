@@ -33,7 +33,7 @@ internal static partial class ProductProbe
         var tabs = Descendants<System.Windows.Controls.TabControl>(analysis).First();
         tabs.SelectedIndex = 1;
         await Dispatcher.Yield(DispatcherPriority.ContextIdle);
-        tabs.SelectedIndex = 2;
+        tabs.SelectedItem = analysis.EnemyPage.Parent;
         await Dispatcher.Yield(DispatcherPriority.ContextIdle);
         tabs.SelectedIndex = 0;
         analysis.SetDetails(true);

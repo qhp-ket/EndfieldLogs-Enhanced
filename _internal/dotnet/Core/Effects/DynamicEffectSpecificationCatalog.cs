@@ -27,6 +27,31 @@ public sealed class DynamicEffectSpecificationCatalog(EffectApproval approval, E
     private static bool Truth(EvidenceValue value) => CatalogValues.Truth(value);
     private static bool Same(EvidenceValue left, EvidenceValue right) => EvidenceJson.PythonEquals(left, right);
 
+    // A replacement may inherit a value above its own cap. Only the applied values
+    // are evidence, never the configured starting value, ceiling or pending ticks.
+    private EvidenceValue CorrosionParameters(EvidenceObject record)
+    {
+        var refreshes = CatalogValues.Or(record.Get("attribute_refresh_snapshots"), record.Get("resistance_parameter_snapshots"));
+        if (Truth(record.Get("rdps_dynamic_identity_conflict"))
+            || record.Get("creation_observations") is not EvidenceArray { Items: [.., EvidenceObject creation] }
+            || !approval.VerifiedCorrosionCreation(record, creation)
+            || creation.Get("sessionId") is not EvidenceText { Value.Length: > 0 } session
+            || creation.Get("operationSeq") is not EvidenceInteger sequence
+            || creation.Get("line_no") is not EvidenceInteger line || creation.Get("ts_ms") is not EvidenceInteger time
+            || creation.Get("bb_values") is not EvidenceObject values
+            || BuffEvidence.FiniteNumber(values.Get("def_decrease")) is not <= 0
+            || BuffEvidence.FiniteNumber(values.Get("additional_def_decrease")) is not <= 0
+            || Items(record.Get("repeated_creation_observations")).OfType<EvidenceObject>()
+                .Any(row => row.Get("status") is EvidenceText { Value: "conflicting" })) return refreshes;
+
+        var initial = BuffEvidence.Object(("ts_ms", time), ("line_no", line), ("session_id", session),
+            ("operation_seq", sequence), ("status", Text("attribute_parameters_observed")), ("source", Text("packet_bb_creation")),
+            ("bb_values", BuffEvidence.Object(("def_decrease", values.Get("def_decrease")),
+                ("additional_def_decrease", values.Get("additional_def_decrease")))));
+        return new EvidenceArray([initial, .. Items(refreshes).Where(row =>
+            row is not EvidenceObject item || item.Get("operation_seq") is not EvidenceInteger seq || seq.Value >= sequence.Value)]);
+    }
+
     public RegistryEffectsResult Collect(EvidenceObject source)
         => CollectCore(source, ownsEvidence: false);
 
@@ -74,9 +99,9 @@ public sealed class DynamicEffectSpecificationCatalog(EffectApproval approval, E
             return Unresolved();
         }
 
-        if (String(record.Get("event_key")) is "buff_common_natural_natural_corrupt_do" or "buff_common_natural_cryst_triggered" or "buff_common_natural_fire_triggered")
+        if (BuffCreationRuntimeProof.IsCorrosionPath(String(record.Get("event_key"))))
         {
-            var snapshots = CatalogValues.Or(record.Get("attribute_refresh_snapshots"), record.Get("resistance_parameter_snapshots"));
+            var snapshots = CorrosionParameters(record);
             if (Truth(snapshots))
             {
                 var root = roots.GetValueOrDefault(String(record.Get("event_key"))) ?? Empty;

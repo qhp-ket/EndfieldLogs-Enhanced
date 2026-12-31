@@ -70,6 +70,8 @@ public sealed record OverlaySettings
     public EvidenceObject TemplateSettings { get; init; } = SettingsData.Empty();
     public string BarMode { get; init; } = "rdps";
     public bool ResourceAttribution { get; init; }
+    public bool SelfAttribution { get; init; }
+    public bool SupportAttribution { get; init; }
     public IReadOnlyList<string> VisibleColumns { get; init; } = ["damage", "damage_rate", "rdamage", "rdamage_rate"];
     public string Theme { get; init; } = "transparent";
 }
@@ -82,6 +84,8 @@ public sealed record ApplicationSettings
     public bool HideAllOverlayTitles { get; init; }
     public IReadOnlyList<OverlaySettings> Overlays { get; init; } = [];
     public bool TimelineResourceAttribution { get; init; }
+    public bool TimelineSelfAttribution { get; init; }
+    public bool TimelineSupportAttribution { get; init; }
     public string ThemeMode { get; init; } = "system";
     public int FontPercent { get; init; } = 115;
     public string ToggleOverlaysHotkey { get; init; } = "Ctrl+O";
@@ -93,6 +97,10 @@ public sealed record ApplicationSettings
     public EvidenceObject BattleTableWidths { get; init; } = SettingsData.Empty();
     public EvidenceObject BattleLaneConfigs { get; init; } = SettingsData.Empty();
     public int BattleFontPercent { get; init; } = 115;
+    public bool? FollowInterfaceFont { get; init; }
+    // Older profiles always stored 115 even when the analysis slider was never touched.
+    public bool UsesInterfaceFont => FollowInterfaceFont ?? BattleFontPercent == 115;
+    public int AnalysisFontPercent => UsesInterfaceFont ? FontPercent : BattleFontPercent;
     public IReadOnlyList<string> OverlayRestoreIds { get; init; } = [];
     public bool StartCaptureOnLaunch { get; init; }
     public bool CheckUpdatesOnStart { get; init; } = true;

@@ -65,7 +65,7 @@ internal static class SettingsCases
         // Legacy fixtures always have one of each original type. New entries precede the UID mask.
         var hidden = config.Get("overlays_visible") is EvidenceBoolean { Value: false } && !config.Fields.ContainsKey("overlay_restore_ids");
         var at = 2;
-        foreach (var (type, title) in new[] { ("ultimate", "终结技充能"), ("special_resource", "特殊资源"), ("buff_duration", "BUFF 倒计时") })
+        foreach (var (type, title) in new[] { ("ultimate", "终结技充能"), ("special_resource", "特殊资源"), ("buff_duration", "BUFF 监控") })
         {
             var id = "$generated-" + at;
             rows.Insert(at++, new JsonObject

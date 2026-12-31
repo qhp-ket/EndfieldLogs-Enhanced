@@ -28,7 +28,8 @@ public sealed class HitAllocator(AllocationContextBuilder context, EffectStackPo
         AllocationMultipliers.Compute(state);
         var shares = LogMarginalAllocation.Allocate(state);
         if (input.TrackResources) Resources.ResourceAllocation.RecordPersonalFactors(state);
-        if (state.ResourceEffects != null) Resources.ResourceAllocation.RecordEffects(state);
+        if (state.ResourceEffects != null) shares = StatusSettlement.Apply(state, shares);
+        if (state.Input.TrackResources) GainPlan.Capture(state, shares);
         return new(state.Hit, state.Windows, explanation.Project(state, shares))
         {
             EvaluatedWindowIndices = state.RequiresFullWindowReset

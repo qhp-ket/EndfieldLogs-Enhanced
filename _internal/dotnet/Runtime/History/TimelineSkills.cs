@@ -1,5 +1,6 @@
 using System.Text.RegularExpressions;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Runtime.Configuration;
 
 namespace EndfieldLogs.Runtime.History;
@@ -31,9 +32,10 @@ public static partial class TimelineSkills
     [GeneratedRegex(@"_attack\d*(?:_|$)|_dash_attack|_plunging_attack|_power_attack")] private static partial Regex Attack();
     [GeneratedRegex(@"_(?:normal_skill|combo_skill|ultimate_skill|combo|attack\d*)$")] private static partial Regex Family();
     [GeneratedRegex(@"_attack(\d+)(?:_|$)")] private static partial Regex Segment();
-    [GeneratedRegex(@"\A([a-z]+)(?:_?(\d+))?\z")] private static partial Regex Suffix();
     public static string CharacterName(string key, string fallback = "") => ((Dictionary.Value.Get("chars") as EvidenceObject)?.Get(key) as EvidenceObject)?.Get("n") is EvidenceText { Value.Length: > 0 } name ? name.Value : fallback.Length > 0 ? fallback : key;
-    public static TimelineSkillLabel Label(string key, string fallback = "")
+    // Legacy reports use a combined heavy-attack label. Name an execution
+    // only for an actor whose template owns that attack.
+    public static TimelineSkillLabel Label(string key, string fallback = "", string owner = "")
     {
         var data = Dictionary.Value; var index = (EvidenceObject)data.Get("skillIndex"); var groups = (EvidenceObject)data.Get("groups");
         var normalized = AttackNumber().Replace(key, "_attack$1"); var matched = ""; var group = "";
@@ -48,20 +50,21 @@ public static partial class TimelineSkills
                 if (targets.Length == 1) { matched = candidate; group = targets[0]; break; }
             }
         }
-        if (group.Length == 0) return new(fallback.Length > 0 ? fallback : key.Length > 0 ? key : "未知技能",
+        if (group.Length == 0) return new(SkillDisplayNames.Mechanism(key) ?? SkillDisplayNames.Child(key, groups)
+            ?? (fallback.Length > 0 ? fallback : key.Length > 0 ? key : "未知技能"),
             normalized.Contains("_ultimate_skill", StringComparison.Ordinal) ? "大招" : Combo().IsMatch(normalized) ? "连携" : Skill().IsMatch(normalized) ? "战技" : Attack().IsMatch(normalized) ? "普攻" : "其他");
         var row = (EvidenceArray)groups.Get(group); var suffix = matched.Length > 0 ? normalized[matched.Length..].TrimStart('_') : "";
-        var action = ""; var attack = Segment().Match(normalized);
+        var action = ""; var attack = Segment().Match(matched);
         if (attack.Success)
         {
             var segment = int.Parse(attack.Groups[1].Value); action = segment is >= 1 and <= 10 ? "①②③④⑤⑥⑦⑧⑨⑩"[(segment - 1)..segment] : $"第{segment}段";
         }
-        else if (normalized.Contains("_power_attack", StringComparison.Ordinal)) action = "重击";
+        else if (normalized.Contains("_power_attack", StringComparison.Ordinal) || normalized.Contains("_powerattack", StringComparison.Ordinal))
+            action = owner.Length > 0 && ActorIdentity.CharacterKey(key) is { } caster &&
+                SkillIdentityCatalog.CharacterFamilyMatches(owner, caster) ? "处决" : "重击";
         else if (normalized.Contains("_plunging_attack", StringComparison.Ordinal)) action = "下落";
         else if (normalized.Contains("_dash_attack", StringComparison.Ordinal)) action = "闪避";
-        var suffixes = new Dictionary<string, string> { ["projhit"] = "弹体命中", ["abilityrange"] = "范围", ["laser"] = "激光", ["total"] = "合计", ["seal"] = "印记", ["finisher"] = "收招", ["start"] = "起手", ["end"] = "收招", ["hit"] = "命中", ["explode"] = "爆炸", ["explosion"] = "爆炸", ["boom"] = "爆炸" };
-        var match = Suffix().Match(suffix);
-        if (match.Success && suffixes.TryGetValue(match.Groups[1].Value, out var detail)) suffix = detail + (match.Groups[2].Success ? "·" + match.Groups[2].Value : "");
+        suffix = SkillDisplayNames.Detail(key, suffix);
         var details = new[] { action, suffix }.Where(value => value.Length > 0).ToArray();
         return new(Text(row.Items[0]) + (details.Length > 0 ? " · " + string.Join(" · ", details) : ""),
             Text(((EvidenceArray)data.Get("cats")).Items[(int)((EvidenceInteger)row.Items[1]).Value]), group);
@@ -75,7 +78,8 @@ public static partial class TimelineSkills
         foreach (var cast in Rows(report.Get("casts")))
         {
             var owner = Text(cast.Get("character_key")); if (!owners.Contains(owner) || Text(cast.Get("skill_source")).Equals("summon", StringComparison.OrdinalIgnoreCase)) continue;
-            var raw = Text(cast.Get("skill_key")); var label = Label(raw, Text(cast.Get("skill_name"), raw)); var id = Text(cast.Get("axis_cast_id"));
+            var raw = Text(cast.Get("skill_key")); var id = Text(cast.Get("axis_cast_id"));
+            var label = Label(raw, Text(cast.Get("skill_name"), raw), owner);
             // Endaxis supplies its own categories. Legacy snapshots lack the template verdict.
             var category = id.Length > 0 ? Text(cast.Get("category"), label.Category)
                 : cast.Get("is_heavy_or_execution") is EvidenceBoolean attack ? attack.Value ? "重击" : null
@@ -104,7 +108,7 @@ public static partial class TimelineSkills
                 continue;
             }
             if (Text(row.Get("lane_type")) != "skill" || !owners.Contains(owner)) continue;
-            var raw = Text(row.Get("event_key")); var label = Label(raw, Text(row.Get("event_name"), raw));
+            var raw = Text(row.Get("event_key")); var label = Label(raw, Text(row.Get("event_name"), raw), owner);
             var start = Number(row.Get("ts_ms_from_start")) ?? 0; var duration = Math.Max(0, Number(row.Get("duration_ms")) ?? 0);
             var actual = Number(row.Get("actual_start_ms_from_start"));
             var candidates = casts.GetValueOrDefault((owner, actual ?? start)) ?? [];

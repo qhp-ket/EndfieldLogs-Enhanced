@@ -42,7 +42,7 @@ public sealed class AllocationExplanation(AllocationDebug debug, Func<EvidenceOb
             var total = self + external;
             var multiplier = product ? state.SelfFactorByZone.GetValueOrDefault(zone, 1) * state.Multipliers.GetValueOrDefault(zone, 1)
                 : zone == "res" && state.ResistanceNumerator is double resistance ? resistance / 100
-                : zone == "arts_strength" ? Math.Pow(1 + Math.Max(total, 0) / 100, state.ArtsStrength.FactorCount == 0 ? 1 : state.ArtsStrength.FactorCount)
+                : zone == "arts_strength" ? Math.Pow(state.ArtsFactor(total), state.ArtsStrength.FactorCount == 0 ? 1 : state.ArtsStrength.FactorCount)
                 : 1 + total;
             if (product) total = multiplier - 1;
             var bucket = PacketAllocationEvidence.Bucket(zone, state.Hit.Get("dpd_raw") as EvidenceObject);

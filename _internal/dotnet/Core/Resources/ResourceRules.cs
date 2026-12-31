@@ -99,7 +99,8 @@ internal static class ResourceRules
         CorrosionConversion.Spell => provider == CorrosionConversion.Actor && element is "cryst" or "pulse" or "natural" or "fire",
         Typhoeus.ArrowField => element == "natural",
         Fracture => element == "physical",
-        Conduct or "buff_common_pulse_cryst_triggered" => element is "cryst" or "pulse" or "natural" or "fire",
+        Conduct or "buff_common_pulse_cryst_triggered" or "buff_common_pulse_fire_triggered"
+            or "buff_common_pulse_natural_triggered" => element is "cryst" or "pulse" or "natural" or "fire",
         "buff_common_natural_fire_triggered" or "buff_common_natural_cryst_triggered"
             or "buff_common_natural_pulse_triggered" or ForcedCorrosion => true,
         _ => false

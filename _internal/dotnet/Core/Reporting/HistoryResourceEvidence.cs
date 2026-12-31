@@ -13,7 +13,7 @@ internal static class HistoryResourceEvidence
 {
     private static readonly string[] HitFields = ["line_no", "ts_ms", "skill_key", "skill_level", "action_id",
         "damage_unit_index", "event_inst_id", "event_owner_id", "dynamic_bb_values", "calc_bb_values",
-        "_resource_damage_factor", "_resource_attack_basis", "_resource_effects"];
+        "_resource_damage_factor", "_resource_attack_basis", "_resource_effects", "_arts_support", "_nested_items", "_gain_plan"];
     private static readonly string[] RecordFields = ["line_no", "ts_ms", "uid", "event_key", "raw_event_key",
         "target_actor_id", "source_character_key", "source_skill_key", "skill_inst_id", "bb_values", "end_line_no",
         "end_ts_ms", "end_is_observation_boundary", "snapshot_update", "raw_duration_ms", "snapshot_end_ts_ms", "snapshot_end_line_no"];
@@ -86,16 +86,21 @@ internal static class HistoryResourceEvidence
                 throw new InvalidDataException("附着贡献的逐击索引无效");
             rows[i] = (int)ordinal.Value;
             Dictionary<string, EvidenceValue> amounts = new(StringComparer.Ordinal);
+            Dictionary<string, EvidenceValue>? items = null;
             foreach (var credit in credits.Items.OfType<EvidenceObject>())
             {
                 if (credit.Get("rdmg_sources") is not EvidenceObject sources) throw new InvalidDataException("缺少普通分配来源");
-                amounts[Text(credit, "character_key")] = new EvidenceReal(Number(sources, "attacker") + Number(sources, "support"));
+                var owner = Text(credit, "character_key");
+                if (sources.Get("items") is EvidenceObject item) (items ??= [])[owner] = item;
+                amounts[owner] = new EvidenceReal(Number(sources, "attacker") + Number(sources, "support"));
             }
             var fields = new Dictionary<string, EvidenceValue>(facts.Fields)
             {
                 ["character_key"] = row.Get("source_character_key"), ["target_actor_id"] = row.Get("target_actor_id"),
                 ["rdps_contributions"] = new EvidenceObject(amounts),
             };
+            if (items != null) fields["_items"] = new EvidenceObject(items);
+            if (row.Get("status_arts") is EvidenceArray arts) fields["status_arts"] = arts;
             hits[i] = new(new(fields), Empty, Empty, Empty);
         }
         var totals = participants.Items.OfType<EvidenceObject>().ToDictionary(

@@ -32,6 +32,11 @@ internal static class DamageLedgerSpecs
         var consume = Obj("""{"event_key":"buff_physical_do_fracture","uid":"8","source_character_key":"chr_breaker","target_actor_id":"3","line_no":5,"ts_ms":900,"bb_values":{"count":1}}""");
         var trial = new DamageShareLedger(allocator, roots, true).Compute([Input(physical)], [fracture], [guard,consume]);
         var adjusted = EndfieldLogs.Core.Resources.ResourceAllocation.Apply(trial, [guard,consume]);
+        StatusArtsSpecs.Run(check, allocator, Input(physical), fracture, guard, consume);
+        ThunderArtsSpecs.Run(check, allocator, Input(physical));
+        AbilityContributionSpecs.Run(check, allocator, Input(physical));
+        SpecialAbilitySpecs.Run(check, allocator, Input(physical));
+        ItemContributionSpecs.Run(check, Input(physical));
         check(Math.Abs(adjusted.Totals["attacker"]-100)<1e-8 && Math.Abs(adjusted.Totals["chr_supplier"]-10)<1e-8
             && Math.Abs(adjusted.Totals["chr_breaker"]-10)<1e-8, "Actual fracture window splits its 20 credit on a teammate hit");
         var before = EvidenceJsonSignature.Sorted(normal) + EvidenceJsonSignature.Sorted(window);

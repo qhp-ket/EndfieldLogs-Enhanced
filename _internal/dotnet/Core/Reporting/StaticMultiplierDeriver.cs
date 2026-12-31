@@ -24,6 +24,30 @@ public sealed class StaticMultiplierDeriver(IReadOnlyDictionary<string,EvidenceO
         return canonical ?? (skill.Get("skill_id") is EvidenceText text && declared.Contains(text.Value) ? text.Value : null);
     }
 
+    internal (int Index, double Value, int PercentIndex, double Percent) WeaponAbility(EvidenceObject row)
+    {
+        var weapon = Text(row.Get("weapon_template"));
+        var meta = weapons.GetValueOrDefault(weapon) ?? Empty;
+        var ids = Items(meta.Get("weapon_skill_ids")).Select(CatalogValues.Text).ToHashSet(StringComparer.Ordinal);
+        var skills = Items(CatalogValues.Or(row.Get("weapon_source_skills"),row.Get("weapon_refine_stats"),NoItems))
+            .OfType<EvidenceObject>();
+        double Read(string id, string field)
+        {
+            if (!ids.Contains(id)) return 0;
+            var values = skills.Where(skill => Canonical(skill,ids) == id)
+                .Select(skill => BuffEvidence.OptionalFloat(Object(skill.Get("bb")).Get(field))).Distinct().ToArray();
+            return values is [> 0 and var points] && double.IsFinite(points) ? points : 0;
+        }
+
+        var first = ids.Where(id => id.StartsWith("wpn_attr_", StringComparison.Ordinal)).ToArray();
+        var name = first.Length == 1 && first[0].Split('_') is ["wpn", "attr", var stat, "low" or "mid" or "high"]
+            ? stat : "";
+        var index = name switch { "str" => 0, "agi" => 1, "wisd" => 2, "will" => 3, "main" => 4, _ => -1 };
+        var value = index >= 0 ? Read(first[0],name == "main" ? "mainattr" : name) : 0;
+        var (relative, field) = ReviewedItemFields.AbilityPercent(weapon);
+        return (index, value, relative, relative >= 0 ? Read("sk_" + weapon, field) : 0);
+    }
+
     public StaticMultiplierResult Derive(EvidenceObject source)
     {
         var row=(EvidenceObject)BuffEvidence.Clone(source);

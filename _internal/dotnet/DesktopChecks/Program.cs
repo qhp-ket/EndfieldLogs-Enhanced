@@ -9,6 +9,8 @@ internal static class Program
         if (args is ["--check-navigation", var navigationOutput]) return ProductProbe.RunNavigationChecks(navigationOutput);
         if (args is ["--check-hud-render", var hudOutput]) return HudOverlayChecks.Run(hudOutput);
         if (args is ["--check-hud-buffs", var sessionFile, var buffReport]) return HudBuffReplay.Run(sessionFile, buffReport);
+        if (args is ["--check-hud-buffs", var session, var report, "--screenshots"])
+            return HudBuffReplay.Run(session, report, screenshots: true);
         if (args is ["--benchmark-hud", var workload, var measurement]) return HudBenchmark.Run(workload, measurement);
         if (args is ["--check-hud", var plan, var results]) return HudReplay.Run(plan, results);
         if (args is ["--check-pages", var pagesOutput]) return ProductProbe.RunPageChecks(pagesOutput);

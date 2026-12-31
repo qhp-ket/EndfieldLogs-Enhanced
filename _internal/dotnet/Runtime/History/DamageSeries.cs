@@ -29,7 +29,7 @@ public static class DamageSeries
             var stamp = Number(row.Get("ts_ms_from_start"));
             if (Text(row.Get("event_type")) != "damage" || stamp is null || stamp < 0 || stamp > duration) continue;
             hits++; var bucket = Math.Min(count - 1, Math.Floor(stamp.Value / 1000));
-            var values = relative ? Rows(row.Get("rdps_contributions")).Select(item => (Owner: Text(item.Get("character_key")), Value: Number(item.Get("value"))))
+            var values = relative ? Rows(row.Get("rdps_contributions")).Select(item => (Owner: Text(item.Get("character_key")), Value: BattleEvidence.Credit(item)))
                 .Where(item => item.Owner.Length > 0 && item.Value is not null).ToArray() : [(Text(row.Get("source_character_key")), Number(row.Get("value")))];
             if (relative && values.Length == 0) missing++;
             foreach (var (owner, value) in values)

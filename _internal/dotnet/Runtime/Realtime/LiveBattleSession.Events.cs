@@ -1,5 +1,6 @@
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Realtime;
+using EndfieldLogs.Core.Reporting;
 using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Runtime.Realtime;
@@ -79,10 +80,21 @@ public sealed partial class LiveBattleSession
             break;
         }
         List<TraceEvent> kept = [];
-        if (sync >= 0 && sync < boundary) kept.Add(events[sync]);
+        var talents = packet ? OpeningTalents(boundary) : null;
+        var from = talents is { Count: > 0 } ? talents.Values.Min() : boundary;
+        if (sync >= 0) from = Math.Min(from, sync);
+        for (var i = from; i < boundary; i++)
+        {
+            var item = events[i];
+            if (i == sync || talents != null && BuffId(item) is { } id &&
+                talents.TryGetValue(id, out var applied) && i >= applied &&
+                item.Type is "buff_apply" or "buff_start" or "buff_blackboard" or "buff_creation" or "buff_enable")
+                kept.Add(item);
+        }
         // Keep state transitions for starts in this prefix, never orphan ends from
         // a previous fight. Older traces store the creation proof as separate rows.
         HashSet<string> started = new(StringComparer.Ordinal);
+        if (talents != null) started.UnionWith(talents.Keys);
         for (var i = boundary + 1; i < events.Count; i++)
         {
             var item = events[i];
@@ -90,8 +102,7 @@ public sealed partial class LiveBattleSession
             if (item.Type is "buff_apply" or "buff_start" or "buff_creation" or "buff_origin"
                 or "buff_enable" or "buff_keyword" or "buff_reduce" or "buff_end")
             {
-                var data = item.Data.Get("observation") as EvidenceObject ?? item.Data;
-                var uid = (data.Get("buff_inst_id") as EvidenceText)?.Value;
+                var uid = BuffId(item);
                 if (item.Type is "buff_apply" or "buff_start")
                 {
                     if (uid != null) started.Add(uid);
@@ -102,6 +113,30 @@ public sealed partial class LiveBattleSession
             kept.Add(item);
         }
         return kept.ToArray();
+    }
+
+    private static string? BuffId(TraceEvent item) =>
+        ((item.Data.Get("observation") as EvidenceObject ?? item.Data).Get("buff_inst_id") as EvidenceText)?.Value;
+
+    // The packet timer and the challenge timer can both trim the opening.
+    // Only carry these active, self-targeted talents from the current spawn.
+    private Dictionary<string, int>? OpeningTalents(int boundary)
+    {
+        var first = boundary;
+        while (first > 0 && events[first - 1].Type != "damage" && !EventBoundary(events[first - 1])) first--;
+        Dictionary<string, int>? active = null;
+        for (int i = first; i < boundary; i++)
+        {
+            var item = events[i];
+            if (item.Type is not ("buff_start" or "buff_apply" or "buff_end") ||
+                BuffId(item) is not { Length: > 0 } id) continue;
+            active?.Remove(id);
+            if (item.Type != "buff_end" && AbilityTalents.IsPermanent((item.Data.Get("template") as EvidenceText)?.Value) &&
+                item.Data.Get("source_actor_id") is EvidenceText { Value: not ("" or "0") } source &&
+                item.Data.Get("target_id") == source)
+                (active ??= new(StringComparer.Ordinal))[id] = i;
+        }
+        return active;
     }
 
     private void PreserveEventContext()

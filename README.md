@@ -3,7 +3,7 @@
 《明日方舟：终末地》的第三方战斗日志客户端，基于 ZMDLogs / Endfield Logs 源码开发。
 可实时查看队伍伤害与干员贡献，也可在战斗时间轴上回看技能、增益和操作记录。
 
-**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.5** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
+**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.6** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
 
 **实时抓包需要安装 [Npcap](https://npcap.com/#download)**，安装时勾选 **Install Npcap in WinPcap API-compatible Mode**。只查看已有战斗日志可跳过这一步。
 
@@ -15,7 +15,7 @@
 
 图中两扇浮窗对应同一场战斗。陈千语实际造成 **812,799** 点伤害，占全队的 **20.7%**。计入附着贡献后，她的 rDMG 从左侧的 **413,356（10.5%）** 增至右侧的 **649,614（16.6%）**，全队总伤害保持不变。
 
-背景条的长度以当前排名第一的干员为基准。rDMG 条分为自身伤害（淡红）、为队友提供增益（淡橙）和提供附着等资源（淡绿）三部分。资源贡献仅在实验性算法下显示。悬停在干员名上可查看明细。
+背景条的长度以当前排名第一的干员为基准。rDMG 条分为自身伤害（淡红）、增益贡献（淡橙）和提供附着等资源（淡绿）三部分。资源贡献仅在开启「附着资源贡献」时显示。悬停在干员名上，可查看直伤与拐力中来自武器词条、装备词条和套装的贡献。在战斗时间轴的「武器装备贡献」中选择干员，可查看武器各词条、装备属性与套装效果的贡献。选中技能块后，进入「详情 → 逐击证据」，点击「分配明细」可查看单次伤害的分配。
 
 每行下方的两条细线分别表示技力消耗（上）和返还与恢复（下）。右下角列出净消耗和每格技力对应的伤害或贡献。浮窗底部标明记录状态和数据来源。
 
@@ -24,14 +24,16 @@
 | 功能 | 说明 |
 | --- | --- |
 | 伤害统计 | 实时查看各干员的伤害、贡献和技力收支，默认按 rDMG 排序 |
-| 附着伤害贡献（实验性） | 消耗附着时，将部分贡献分给施加附着的干员。可与普通统计同屏对照，不改变实际伤害 |
+| 附着资源贡献（实验性） | 消耗附着时，将部分贡献分给施加附着的干员。可与普通统计同屏对照，不改变实际伤害 |
+| 直伤归因贡献（实验性） | 伤害者和增益提供者共同促成伤害增益，伤害者保留部分增益贡献 |
+| 自拐视为拐（实验性） | 将自身增益计入拐力区，与队友增益共同分配。若伤害者自拐较高，其总贡献可能显著提升 |
 | 战斗时间轴 | 对照技能释放、伤害曲线、技力、失衡和 BUFF，查看每一击的贡献分配。可自定义技能轨道 |
 | 战斗日志 | 导入和回看战斗记录，导出单场日志供 ZMDLogs 上传器使用 |
 | 输入记录 | 对照操作与技能释放时间。仅记录游戏在前台时的键鼠和手柄输入，启用时需管理员授权 |
 | 连携 CD | 查看连携技剩余冷却时间，冷却结束时提醒 |
 | 终结技充能 | 查看各干员的充能进度和充能效率 |
 | 特殊资源 | 跟踪熔火、猎矢、启示、青霆剑等干员专属资源 |
-| BUFF 倒计时 | 优先显示即将结束的效果、来源和剩余时间，可按全队或主控干员筛选 |
+| BUFF 监控 | 置顶显示「狼之绯-狼血」的层数或满层剩余时间。我方与敌方效果可分别筛选，按剩余时间排序 |
 | UID 遮挡 | 在直播或录屏时遮挡游戏 UID |
 | [Endaxis 工程（实验性）](./_development/docs/endaxis.md) | 将单场战斗导出为工程，或导入工程在本地模拟战斗 |
 
@@ -41,7 +43,7 @@
 
 从[发布页](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)下载完整包（文件名以 `-csharp-windows-x64.zip` 结尾），解压到新的可写目录，双击 `EndfieldLogs-Enhanced.exe`。
 
-- **实时统计**　在「设置」中选择 `Endfield.exe` 或游戏目录，回到首页点击「启动抓包」，再启动游戏。
+- **实时统计**　在「设置」中选择游戏目录下的 `Endfield.exe`，回到首页点击「启动抓包」，再启动游戏。
 - **图像识别**　连携 CD、终结技充能和特殊资源可独立于抓包使用。在「悬浮窗 → 图像识别与队伍…」选择游戏窗口和干员，启用对应浮窗。
 - **历史记录**　在「战斗日志」点击「导入 trace…」，双击记录打开战斗时间轴。旧版 `.jsonl` 和 `.log` 均可直接导入。
 - **更新软件**　在「设置 → 关于与更新」点击「检查更新」，发现新版后点击「一键更新」。
@@ -107,6 +109,14 @@ dotnet publish _internal/dotnet/Desktop/EndfieldLogs.Desktop.csproj -c Release -
 使用 `_development/tools/build_dotnet_portable.py` 将发布目录、批准资源、应用本地 VC 运行库、源码和许可组装为目录式 ZIP，并验证逐文件清单。
 包根目录只保留启动 EXE、使用说明、文件清单及 `_internal/`、`licenses/` 目录。`_internal/app/` 存放应用程序集；`_internal/dotnet/` 按标准 host／shared 框架与版本存放私有运行库，语言资源跟随所属框架；`_internal/native/` 按输入、图片解码区分。数据、图片、运行资源、对应源码和许可分别存放。完整移动整个目录即可，无需安装 .NET。
 完整目录说明、构建与搬目录验证见 [打包说明](_development/docs/portable-packaging.md)。官网 uploader 保持独立打包。
+
+## 参考项目
+
+输入记录、连携 CD 识别和浮窗设计参考了 [EndfieldComboHUD](https://github.com/naokotg/EndfieldComboHUD)、[EndfieldHUD](https://github.com/YuumiSama/EndfieldHUD)、[Nedlitex/EndHud](https://github.com/Nedlitex/EndHud)、[Johan-exe/EndHud](https://github.com/Johan-exe/EndHud-Releases)、[EndfieldRotPilot](https://github.com/HermesStar37/EndfieldRotPilot) 和 [EndfieldCDHUD](https://www.bilibili.com/video/BV1bPgP6pEjw/)。
+
+工程格式与战斗模拟规则参考了 [Endaxis](https://github.com/Lieyuan621/Endaxis)。
+
+上述项目仅供参考。客户端未使用其代码、图片等资源，发行包也未再分发上述项目或其资源。
 
 ## 许可与来源
 

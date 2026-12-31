@@ -6,16 +6,28 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal static class BattleDetails
 {
+    internal static string StatusArts(EvidenceObject hit)
+    {
+        var details = EvidenceView.Rows(hit.Get("status_arts")).Select(row =>
+        {
+            var label = EvidenceView.Text(row.Get("event_key")) switch
+            {
+                "buff_physical_do_fracture" => "碎甲",
+                "buff_common_pulse_pulse_conduct_triggered_do" or "buff_common_pulse_cryst_triggered"
+                    or "buff_common_pulse_fire_triggered" or "buff_common_pulse_natural_triggered" => "导电",
+                _ => "腐蚀"
+            };
+            var sources = EvidenceView.Rows(row.Get("sources")).Select(source =>
+                $"{TimelineSkills.CharacterName(EvidenceView.Text(source.Get("character_key")))}（{BattleEvidence.Number(source.Get("points")):0.##} 点）{Number(BattleEvidence.Number(source.Get("value")))}");
+            return $"{label} {Number(BattleEvidence.Number(row.Get("arts_credit")))}（{string.Join("、", sources)}）";
+        });
+        return string.Join("；", details);
+    }
+
     internal static string ShareText(EvidenceObject item)
     {
         var name = TimelineSkills.CharacterName(EvidenceView.Text(item.Get("character_key")), EvidenceView.Text(item.Get("character_name")));
-        var total = name + " " + Number(BattleEvidence.Number(item.Get("value")));
-        if (BattleEvidence.Sources(item) is not { } sources) return total;
-        List<string> parts = [];
-        if (sources.Attacker > 0) parts.Add("伤害者区 " + Number(sources.Attacker));
-        if (sources.Support > 0) parts.Add("拐区 " + Number(sources.Support));
-        if (sources.Resource is > 0) parts.Add("资源区 " + Number(sources.Resource));
-        return parts.Count == 0 ? total : $"{total}（{string.Join("、", parts)}）";
+        return name + " " + Number(BattleEvidence.Number(item.Get("value")));
     }
 
     internal static string Time(double stamp, bool frames, bool suffix = true) => (frames ? stamp / 1000 * 30 : stamp / 1000).ToString(frames ? "F1" : "F3", CultureInfo.CurrentCulture) + (suffix ? frames ? "F" : "s" : "");

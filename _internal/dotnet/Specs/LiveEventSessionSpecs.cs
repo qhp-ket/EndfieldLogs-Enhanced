@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Realtime;
@@ -430,6 +431,20 @@ internal static class LiveEventSessionSpecs
         streams.SetResourceAttribution(new(AttackerPercent: 25)); Publish();
         check(engine.Diagnostics is { ResourceCalculations: 3, ReportBuilds: 2, IngestedLines: 4, TraceReplays: 0 } &&
             streams.State(false).Calculations == 0, "New evidence and actual rule changes invalidate the projection, never the ordinary report");
+        var views = AttributionViews.Resource | AttributionViews.Support | AttributionViews.Combined;
+        streams.SetResourceAttribution(new(AttackerPercent: 25) { Views = views }); Publish();
+        check(Snapshot().Get("resource_participants") is EvidenceArray && Snapshot().Get("support_participants") is EvidenceArray
+            && Snapshot().Get("combined_participants") is EvidenceArray
+            && engine.Diagnostics is { ResourceCalculations: 5, ReportBuilds: 2, TraceReplays: 0 },
+            "Three experimental views share one ordinary report and reuse the existing resource projection");
+        streams.SetResourceAttribution(new(AttackerPercent: 25, DirectPercent: 75) { Views = views }); Publish();
+        check(engine.Diagnostics is { ResourceCalculations: 7, ReportBuilds: 2, TraceReplays: 0 },
+            "Changing amplification shares invalidates only the two affected views");
+        var all = AttributionView.Alternatives.Aggregate((a,b) => a | b);
+        streams.SetResourceAttribution(new(AttackerPercent: 25, DirectPercent: 75) { Views = all }); Publish();
+        check(AttributionView.Alternatives.All(view => Snapshot().Get(view.Participants()) is EvidenceArray) &&
+            engine.Diagnostics is { ResourceCalculations: 11, ReportBuilds: 2, TraceReplays: 0 },
+            "Four self-buff combinations add only the missing policies to the same live report");
         streams.FeedEvent(Timer(5, Start + 3100, "end")); Publish();
         var closed = engine.Diagnostics;
         for (var i = 0; i < 10; ++i)

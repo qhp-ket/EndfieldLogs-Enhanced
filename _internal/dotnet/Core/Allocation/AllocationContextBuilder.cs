@@ -26,15 +26,12 @@ public sealed class AllocationContextBuilder(AttackDependenceClassifier attacks)
         state.TimestampMs = checked((long)EffectIdentity.Integer(hit.Fields["ts_ms"]));
         state.Element = hit.Get("damage_element") is EvidenceNull ? null : CatalogValues.Text(hit.Get("damage_element"));
         state.School = hit.Get("damage_school") is EvidenceNull ? null : CatalogValues.Text(hit.Get("damage_school"));
-        state.ArtsStrength = HitDamageClassification.ArtsStrength(hit.Get("damage_decorate_mask"),
+        state.ThunderRatio = ThunderArts.ObservedRatio(hit);
+        state.SetArtsStrength(HitDamageClassification.ArtsStrength(hit.Get("damage_decorate_mask"),
             (hit.Get("static_damage_decorate_mask") as EvidenceInteger)?.Value,
             (hit.Get("static_damage_decorate_mask_source") as EvidenceText)?.Value,
             hit.Get("arts_strength_damage_observed") is EvidenceBoolean { Value: true },
-            hit.Get("arts_strength_damage_source") is EvidenceNull ? null : CatalogValues.Text(hit.Get("arts_strength_damage_source")));
-        fields["arts_strength_damage_observed"] = new EvidenceBoolean(state.ArtsStrength.Observed);
-        fields["arts_strength_damage_kind"] = BuffEvidence.Text(state.ArtsStrength.Kind);
-        fields["arts_strength_damage_source"] = BuffEvidence.Text(state.ArtsStrength.Source);
-        fields["arts_strength_damage_factor_count"] = new EvidenceInteger(state.ArtsStrength.FactorCount);
+            hit.Get("arts_strength_damage_source") is EvidenceNull ? null : CatalogValues.Text(hit.Get("arts_strength_damage_source"))));
         state.Attack = attacks.Classify(hit);
         fields["attack_damage_dependency"] = new EvidenceText(state.Attack.EvidenceKind);
         state.PacketModifiers = hit.Get("packet_modifier_uids") as EvidenceObject ?? BuffEvidence.Object();

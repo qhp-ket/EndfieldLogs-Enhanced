@@ -14,14 +14,18 @@ internal static class WindowPlacement
         var at = center ?? new Point(work.Left + work.Width / 2, work.Top + work.Height / 2);
         return new(Math.Clamp(at.X - width / 2, work.Left, work.Right - width), Math.Clamp(at.Y - height / 2, work.Top, work.Bottom - height), width, height);
     }
-    internal static void Initialize(Window window)
+    internal static void Initialize(Window window, Window? placementAnchor = null)
     {
         window.WindowStartupLocation = WindowStartupLocation.Manual;
         window.SourceInitialized += (_, _) =>
         {
-            var anchor = window.Owner ?? window; var scale = VisualTreeHelper.GetDpi(anchor).DpiScaleX;
+            var reference = placementAnchor ?? window.Owner;
+            var anchor = reference ?? window;
+            var scale = VisualTreeHelper.GetDpi(anchor).DpiScaleX;
             var work = OverlayScreen.WorkArea(new WindowInteropHelper(anchor).Handle, scale);
-            var center = window.Owner is { } owner ? new Point(owner.Left + owner.ActualWidth / 2, owner.Top + owner.ActualHeight / 2) : (Point?)null;
+            var center = reference is { WindowState: WindowState.Normal }
+                ? new Point(reference.Left + reference.ActualWidth / 2, reference.Top + reference.ActualHeight / 2)
+                : (Point?)null;
             var bounds = Fit(work, new(window.Width, window.Height), new(window.MinWidth, window.MinHeight), center);
             window.MinWidth = Math.Min(window.MinWidth, bounds.Width); window.MinHeight = Math.Min(window.MinHeight, bounds.Height);
             window.Width = bounds.Width; window.Height = bounds.Height; window.Left = bounds.Left; window.Top = bounds.Top;

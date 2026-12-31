@@ -272,7 +272,7 @@ internal static partial class InterfaceBenchmark
                 result["coordinates_preserved"] = coordinates.SequenceEqual(timeline.Marks.Select(mark => (mark.Start, mark.End)));
                 var tabs = Descendants<TabControl>(analysis).First();
                 result["skills_page_ms"] = await Measure(() => tabs.SelectedIndex = 1);
-                result["enemy_page_ms"] = await Measure(() => tabs.SelectedIndex = 2);
+                result["enemy_page_ms"] = await Measure(() => tabs.SelectedItem = analysis.EnemyPage.Parent);
                 await Measure(() => tabs.SelectedIndex = 0);
                 result["details_ms"] = await Measure(() => { analysis.SetDetails(true); timeline.SelectMarks([timeline.Marks[^1]]); analysis.DetailsPages.SelectedIndex = 2; });
                 Memory("details_visible");

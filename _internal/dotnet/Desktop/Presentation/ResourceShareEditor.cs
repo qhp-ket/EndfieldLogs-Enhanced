@@ -22,14 +22,15 @@ internal sealed class ResourceShareEditor : StackPanel
     };
     private readonly TextBlock hint = Ui.Text("", 12);
     private readonly Action changed;
+    private readonly Func<int, string> description;
     private bool updating, dragging;
     internal int Percent { get; private set; }
 
-    internal ResourceShareEditor(int initial, Action changed)
+    internal ResourceShareEditor(int initial, Action changed, string title, Func<int, string> description)
     {
         this.changed = changed;
         Margin = new(0, 4, 0, 6);
-        const string title = "伤害者分得的比例";
+        this.description = description;
         AutomationProperties.SetName(slider, title);
         AutomationProperties.SetName(entry, title + "（百分比）");
         entry.ToolTip = "输入 0 到 100 的整数，默认 50。按回车或移开焦点保存。";
@@ -90,7 +91,7 @@ internal sealed class ResourceShareEditor : StackPanel
         updating = true;
         slider.Value = value;
         if (!keepText) entry.Text = value.ToString(CultureInfo.InvariantCulture);
-        hint.Text = $"剩余 {100 - value}% 分给资源提供区，再按各干员提供的资源权重分配。腐蚀、导电只分配各自的增益贡献。";
+        hint.Text = description(value);
         updating = false;
     }
 

@@ -43,7 +43,7 @@ internal sealed partial class HistoryPage
         var displayLabel = Ui.Text("伤害浮窗当前显示：");
         displayLabel.VerticalAlignment = VerticalAlignment.Center;
         displayLabel.Margin = new(0, 0, 2, 6);
-        var primary = new ActionRow(Group(analysisButton, resourceDetails), Group(displayLabel, Group(loadButton, liveButton), sourceState))
+        var primary = new ActionRow(Group(analysisButton, resourceDetails, supportDetails, selfDetails), Group(displayLabel, Group(loadButton, liveButton), sourceState))
             { Margin = new(0, 14, 0, 6) };
         body.Children.Add(summary);
         body.Children.Add(primary);

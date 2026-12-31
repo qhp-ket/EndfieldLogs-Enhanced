@@ -17,12 +17,13 @@ namespace EndfieldLogs.Desktop.Verification;
 // The report contains aggregate counts and static labels only, no raw events or identifiers.
 internal static class HudBuffReplay
 {
-    internal static int Run(string source, string output)
+    internal static int Run(string source, string output, bool screenshots = false)
     {
         var resources = new ResourceFiles(Path.Combine(ProductApplication.ResolveRoot(), "_internal"));
         var timers = BuffDurations.Load(resources);
         LiveBuffInstances instances = new();
-        int peakTimers = 0, shared = 0;
+        Dictionary<string, EvidenceObject> frames = [];
+        int peakTimers = 0, shared = 0, wolfLayers = 0, wolfTimers = 0, peakWolf = 0;
         int starts = 0, ends = 0, switches = 0, samples = 0, withEffects = 0, peak = 0, unknown = 0, duplicates = 0;
         Dictionary<string, int> layered = [], tied = [];
         var names = new Dictionary<string, int>();
@@ -66,10 +67,28 @@ internal static class HudBuffReplay
             next = timestamp + 100;
             var start = Stopwatch.GetTimestamp();
             var snapshot = timers.Snapshot(clock.BuffTime(timestamp), team, front);
-            var rows = BuffRows.Select(snapshot, "all", 12);
-            var partyRows = BuffRows.Select(snapshot, "team", 12);
-            var controlled = BuffRows.Select(snapshot, "active", 12);
+            var all = BuffRows.Select(snapshot, "all", 12);
+            var rows = all.SkipWhile(x => x.Capacity > 0).ToArray();
+            var pinned = BuffRows.Select(snapshot, "none", 1, showEnemies: false);
+            if (!all.Take(all.Length - rows.Length).SequenceEqual(pinned) || rows.Any(x => x.Capacity > 0))
+                throw new InvalidDataException("特定监控未独立置顶");
+            foreach (var row in pinned)
+            {
+                if (row.Counting) { wolfLayers++; peakWolf = Math.Max(peakWolf, row.Stacks); }
+                else wolfTimers++;
+            }
+            var partyRows = BuffRows.Select(snapshot, "team", 12, wolfBlood: false);
+            var controlled = BuffRows.Select(snapshot, "active", 12, wolfBlood: false);
             snapshotTicks += Stopwatch.GetTimestamp() - start;
+            if (screenshots && controlled.Length >= 5 && frames.Count < 3)
+            {
+                if (pinned is [{ Counting: true, Stacks: >= 8 and < 16 }])
+                    frames.TryAdd("layers", snapshot);
+                else if (pinned is [{ Counting: false, Remaining: > 5 and < 15 }])
+                    frames.TryAdd("full", snapshot);
+                else if (pinned.Length == 0 && frames.ContainsKey("full"))
+                    frames.TryAdd("absent", snapshot);
+            }
             foreach (var (scope, visible) in new[] { ("all", rows), ("team", partyRows), ("active", controlled) })
                 foreach (var item in visible.Take(5).Where(r => r.Remaining <= 3 && r.Target == "敌方"))
                 {
@@ -153,10 +172,13 @@ internal static class HudBuffReplay
         bridge.EndCaptureSession();
         if (expected.Count != 0) throw new InvalidDataException("启用计时后缺少收尾事件");
         if (TraceData.Rows(timers.Snapshot(long.MaxValue).Get("rows")).Any()) throw new InvalidDataException("计时结束后仍有残留");
+        foreach (var (name, frame) in frames)
+            HudOverlayChecks.SaveBuffFrame(frame, Path.ChangeExtension(output, name + ".png"));
         File.WriteAllText(output, JsonSerializer.Serialize(new
         {
             starts, ends, switches, samples, withEffects, peak, peakTimers, unknown, duplicates, matchedEvents, layered, tied, shared,
             teamLabels, activeLabels, expiring, attachmentRows, pauses, resumes, casts, secondary,
+            wolfLayers, wolfTimers, peakWolf,
             observeMs = observedTicks * 1000d / Stopwatch.Frequency, snapshotMs = snapshotTicks * 1000d / Stopwatch.Frequency,
             labels = names.OrderByDescending(v => v.Value).ToDictionary(),
             effects = effects.OrderByDescending(v => v.Value).ToDictionary(),

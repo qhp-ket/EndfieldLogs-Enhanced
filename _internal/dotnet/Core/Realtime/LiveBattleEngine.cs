@@ -137,8 +137,11 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
         var view = cached;
         if (cachedSummary && resourceDemand?.Invoke() is { } weights && allocation.ResourceEvidence is { } evidence)
         {
-            if (evidence.SummaryWeights != weights) resourceCalculations++;
-            view = evidence.Summary(weights).Attach(cached);
+            foreach (var policy in weights.Requested())
+            {
+                view = evidence.Summary(policy, out var calculated).Attach(view, policy.Views);
+                if (calculated) resourceCalculations++;
+            }
         }
         return (EvidenceObject)BuffEvidence.Clone(view);
     }

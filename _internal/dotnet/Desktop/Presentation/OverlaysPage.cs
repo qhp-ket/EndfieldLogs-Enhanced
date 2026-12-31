@@ -151,7 +151,7 @@ internal sealed partial class OverlaysPage : Grid
             ("combo_skill", "连携 CD", "图像识别"),
             ("ultimate", "终结技充能", "图像识别"),
             ("special_resource", "特殊资源", "图像识别"),
-            ("buff_duration", "BUFF 倒计时", "抓包"),
+            ("buff_duration", "BUFF 监控", "抓包"),
             ("uid_mask", "UID 遮挡", ""),
         })
         {

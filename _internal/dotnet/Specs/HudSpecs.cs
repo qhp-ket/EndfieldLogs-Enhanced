@@ -370,12 +370,20 @@ internal static class HudSpecs
             legacy.Overlays[3].TemplateSettings.Get("art_style") is EvidenceNull,
             "Existing operator choices survive the one-time addition, including old implicit dark gauges");
         var buff = legacy.Overlays.Single(x => x.SourceValue == "buff_duration");
-        var scoped = NativeSkins.WithValue(buff, NativeSkins.Builtin("buff_duration"), "scope", new EvidenceText("active"));
+        var buffSkin = NativeSkins.Builtin("buff_duration");
+        check(NativeSkins.ResolveModules(SettingsCodec.NewBuiltin("buff_duration"), buffSkin).Single().Settings.Get("scope")
+            is EvidenceText { Value: "active" }, "A new BUFF timer shows effects on the controlled operator by default");
+        var titles = codec.Decode(codec.Encode(legacy with { Overlays = [
+            buff with { Name = "BUFF 倒计时" }, buff with { Id = "custom", Name = "我的 BUFF 倒计时" }] }));
+        check(titles.Overlays.Select(x => x.Name).SequenceEqual(["BUFF 监控", "我的 BUFF 倒计时"]),
+            "Only rename the previous built-in BUFF title");
+        var scoped = NativeSkins.WithValue(buff, buffSkin, "scope", new EvidenceText("all"));
         var saved = codec.Decode(codec.Encode(legacy with { Overlays = [scoped with { HideTitleBar = true, Borderless = false }, buff with { Id = "copy", HideTitleBar = false }] }));
         check(saved.Overlays.Count == 2 && !saved.Overlays[0].Borderless && saved.Overlays[1].Borderless,
             "Frame preference survives reload independently for each instance");
         check(saved.Overlays.Count == 2 && saved.Overlays[0].HideTitleBar &&
-            saved.Overlays[0].TemplateSettings.Get("scope") is EvidenceText { Value: "active" } &&
+            NativeSkins.Values(saved.Overlays[0], buffSkin).Get("scope") is EvidenceText { Value: "all" } &&
+            NativeSkins.Values(saved.Overlays[1], buffSkin).Get("scope") is EvidenceText { Value: "active" } &&
             !saved.Overlays[1].HideTitleBar && saved.Overlays[1].TemplateSettings.Get("scope") is EvidenceNull &&
             codec.Decode(codec.Encode(saved with { Overlays = [] })).Overlays.Count == 0,
             "Each window remembers its scope and title setting independently and manual deletion is respected");

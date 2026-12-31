@@ -15,6 +15,8 @@ public sealed record AllocationEvidenceInput(ReportHitInput Hit, IReadOnlyList<E
     IReadOnlyList<int>? WindowIndices = null, bool IncludeDebug = false)
 {
     internal bool TrackResources { get; init; }
+    internal bool ItemDetails { get; init; }
+    internal StatusArtsIndex? StatusArts { get; init; }
     // Only the ordered ledger knows which windows were evaluated on its preceding hit.
     internal IReadOnlyList<int>? WindowResetIndices { get; init; }
     // The ledger creates this buffer once per report and never exposes an intermediate hit's array.
@@ -25,7 +27,9 @@ public sealed record AllocationEvidenceInput(ReportHitInput Hit, IReadOnlyList<E
 
 public sealed record ExternalEffectContribution(string Provider, double Rate, EvidenceObject? Evidence)
 {
-    internal Resources.StatusCredit? Resource { get; init; }
+    internal StatusCredit? Resource { get; init; }
+    internal ItemGain Item { get; init; }
+    internal ItemAmounts ItemFraction { get; init; }
 }
 
 /// <summary>One ordered hit's owned state. Allocation phases share it; separate hits never share accumulators.</summary>
@@ -52,7 +56,21 @@ public sealed class HitAllocation
     public int LineNumber { get; internal set; }
     public string? Element { get; internal set; }
     public string? School { get; internal set; }
-    public ArtsStrengthDamage ArtsStrength { get; internal set; } = new(false, null, null, 0);
+    internal double FixedDamageRatio { get; set; }
+    internal double ThunderRatio { get; set; }
+    internal double ArtsDivisor { get; set; } = 100;
+    internal double ArtsFactor(double points) => 1 + Math.Max(0, points) / ArtsDivisor;
+    public ArtsStrengthDamage ArtsStrength { get; private set; } = new(false, null, null, 0);
+    internal void SetArtsStrength(ArtsStrengthDamage value)
+    {
+        ArtsStrength = value;
+        var fields = (Dictionary<string, EvidenceValue>)Hit.Fields;
+        fields["arts_strength_damage_observed"] = new EvidenceBoolean(value.Observed);
+        fields["arts_strength_damage_kind"] = BuffEvidence.Text(value.Kind);
+        fields["arts_strength_damage_source"] = BuffEvidence.Text(value.Source);
+        fields["arts_strength_damage_factor_count"] = new EvidenceInteger(value.FactorCount);
+    }
+
     public AttackDependenceResult Attack { get; internal set; } = new(AttackDependence.Unknown, EvidenceNull.Value);
     public EvidenceObject PacketModifiers { get; internal set; } = new(new Dictionary<string, EvidenceValue>());
     public EvidenceObject PacketAttributes { get; internal set; } = new(new Dictionary<string, EvidenceValue>());
@@ -73,6 +91,7 @@ public sealed class HitAllocation
 
     public void SelectStackEffects(EffectStackPolicy policy)
     {
+        StackPolicy = policy;
         var result = EffectStackSelection.SelectTracked(Hit, Windows,
             new(TimestampMs, LineNumber, (Hit.Get("packet_seq_id") as EvidenceInteger)?.Value,
                 (Hit.Get("packet_session_id") as EvidenceText)?.Value), policy, WindowIndices, Input.WindowResetIndices, IncludeDebug,
@@ -90,7 +109,9 @@ public sealed class HitAllocation
     internal Dictionary<BigInteger, double> CapturedByAttribute { get; } = [];
     internal Dictionary<string, List<EvidenceObject>> ContributorsByZone { get; } = new(StringComparer.Ordinal);
     internal List<EvidenceObject> IgnoredEffects { get; } = [];
-    internal List<Resources.StatusCredit>? ResourceEffects { get; set; }
+    internal EffectStackPolicy? StackPolicy { get; private set; }
+    internal List<StatusCredit>? ResourceEffects { get; set; }
+    internal Dictionary<string, PersonalGain>? Gains { get; set; }
     internal double SiAttackIncluded { get; set; }
     internal bool InvalidNumericAllocation { get; set; }
     internal string? AttackBaselineError { get; set; }

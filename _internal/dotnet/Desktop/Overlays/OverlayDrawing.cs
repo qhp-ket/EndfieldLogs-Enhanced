@@ -13,6 +13,7 @@ internal enum OverlayAction { None, ReturnLive }
 internal sealed record OverlayHit(Rect Area, string Text, OverlayAction Action = OverlayAction.None);
 internal sealed record OverlayLayout(Size Size, IReadOnlyList<OverlayHit> Hits, object? Data = null)
 {
+    public bool SuppressSurface { get; init; }
     public string Tooltip(Point point) => string.Join("\n", Hits.Where(hit => hit.Area.Contains(point)).Select(hit => hit.Text).Where(text => text.Length > 0).Distinct());
 }
 

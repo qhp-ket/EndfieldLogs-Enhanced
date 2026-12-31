@@ -108,7 +108,7 @@ internal static partial class ProductProbe
             var tabs = Descendants<TabControl>(window).First(); tabs.SelectedIndex = 1; window.UpdateLayout();
             var table = window.SkillsPage.Table;
             check("skill_composition_eight_columns_and_numeric_default_sort", table.Columns.Count == 8 && table.Items.OfType<SkillCompositionPage.SkillRow>().Select(row => row.Damage).SequenceEqual([90d, 10d, 2d])
-                && table.Items.OfType<SkillCompositionPage.SkillRow>().First() is { Category: "战技", Count: 3, Percent: 90, Average: 30, Maximum: 60 });
+                && table.Items.OfType<SkillCompositionPage.SkillRow>().First() is { Category: "战技", Count: 3, Percent: > 88.23 and < 88.24, Average: 30, Maximum: 60 });
             check("skill_composition_cached_portrait_and_full_tooltip", table.Items.OfType<SkillCompositionPage.SkillRow>().First() is { Portrait: not null } row && row.Tooltip.Contains("chr_0001_test_normal_skill", StringComparison.Ordinal));
             var sorted = CollectionViewSource.GetDefaultView(table.ItemsSource); sorted.SortDescriptions.Clear(); sorted.SortDescriptions.Add(new(nameof(SkillCompositionPage.SkillRow.Damage), ListSortDirection.Ascending));
             check("skill_composition_sort_uses_numbers", sorted.Cast<SkillCompositionPage.SkillRow>().Select(row => row.Damage).SequenceEqual([2d, 10d, 90d]));

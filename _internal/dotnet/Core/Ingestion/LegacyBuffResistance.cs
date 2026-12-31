@@ -34,7 +34,7 @@ internal static class LegacyBuffResistance
             var rawTemplate = context.Get("template_str_id");
             var template = context.Get("template_int_id") is EvidenceInteger number && !Truth(rawTemplate)
                 ? state.Numbers.GetValueOrDefault(PythonDisplay.String(number)) : BuffEvidence.String(rawTemplate);
-            if (template is null || !BuffCreationRuntimeProof.IsCorrosionPath(template) || observation.Get("schemaVersion") is not EvidenceInteger { Value.IsOne: true }
+            if (template is null || !BuffCreationRuntimeProof.IsLegacyCorrosionPath(template) || observation.Get("schemaVersion") is not EvidenceInteger { Value.IsOne: true }
                 || context.Get("seq_id") is not EvidenceInteger sequence || sequence.Value < 0 || observation.Get("actionId") is not EvidenceInteger action
                 || !state.ActiveByUid.TryGetValue(uid, out var record) || record.EventKey != template || record.TargetActorId != owner
                 || string.IsNullOrEmpty(record.SourceActorId) || string.IsNullOrEmpty(record.SourceCharacterKey) || record.LiveIdentityConflict

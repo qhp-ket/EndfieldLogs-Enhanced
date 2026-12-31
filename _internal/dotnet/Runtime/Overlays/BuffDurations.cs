@@ -15,7 +15,8 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
     IReadOnlyDictionary<string, string> names, Dictionary<string, string>? gear = null)
 {
     private sealed record Instance(long Start, long End, string Code, string Name, string Source, string Target,
-        string? TargetKey, BigInteger? TargetId, int? Limit, int LayerCount, bool EnemyBonus, bool EnemyAttachment);
+        string? TargetKey, BigInteger? TargetId, int? Limit, int LayerCount, bool Enemy, bool EnemyBonus, bool EnemyAttachment);
+    private readonly WolfBlood wolfBlood = new();
     private readonly EffectStackPolicy stacking = new(roots);
     private readonly Dictionary<BigInteger, Instance> active = [];
     private readonly List<BigInteger> expired = [];
@@ -24,7 +25,7 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
         var (labels, equipment) = TimedBuffNames.Load(files);
         return new(new BuffRootCatalog(files).Roots, labels, equipment);
     }
-    public void Clear() => active.Clear();
+    public void Clear() { active.Clear(); wolfBlood.Clear(); }
 
     private (int? Timers, int LayerCount) StackLimits(string code, IReadOnlyDictionary<string, double> values, int applications)
     {
@@ -45,6 +46,7 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
         var id = change.Instance;
         if (id <= 0 || id == uint.MaxValue || active.TryGetValue(id, out var previous) && change.Timestamp < previous.Start) return;
         active.Remove(id);
+        if (wolfBlood.Observe(change)) return;
         var code = change.Template;
         if (change.Values is null ||
             !roots.TryGetValue(code, out var root) || root.Get("lifeType") is not EvidenceText { Value: "Limited" } ||
@@ -69,7 +71,7 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
         active[id] = new(change.Timestamp, end, code, label,
             source == null ? "未知来源" : TimelineSkills.CharacterName(source),
             target == null ? (enemy ? "敌方" : "未知目标") : TimelineSkills.CharacterName(target), target, change.TargetId,
-            limit, layers, enemy && source != null && TimedBuffNames.AmplifiesIncomingDamage(code, tags),
+            limit, layers, enemy, enemy && source != null && TimedBuffNames.AmplifiesIncomingDamage(code, tags),
             enemy && source != null && layers > 0);
     }
 
@@ -93,16 +95,22 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
             foreach (var effect in current)
                 rows.Add(TraceData.Make(("name", effect.Name), ("source", effect.Source), ("target", effect.Target),
                     ("target_key", effect.TargetKey), ("code", effect.Code), ("stack_group", stack),
-                    ("enemy_bonus", effect.EnemyBonus), ("enemy_attachment", effect.EnemyAttachment),
+                    ("enemy", effect.Enemy), ("enemy_bonus", effect.EnemyBonus), ("enemy_attachment", effect.EnemyAttachment),
                     ("layer_count", effect.LayerCount), ("remaining", (effect.End - now) / 1000d),
                     ("duration", (effect.End - effect.Start) / 1000d)));
         }
+        string?[] slots = new string?[4];
+        foreach (var member in squad ?? [])
+            if (member.Slot is >= 0 and < 4) slots[member.Slot] = member.CharacterKey;
+        var wolf = wolfBlood.Snapshot(now, squad);
         return new(new Dictionary<string, EvidenceValue>
         {
             ["rows"] = new EvidenceArray(rows),
+            ["wolf_blood"] = wolf,
+            ["slots"] = TraceData.Value(slots),
             ["party"] = TraceData.Value(squad?.Select(x => x.CharacterKey) ?? []),
             ["controlled"] = TraceData.Value(controlled), ["party_size"] = new EvidenceInteger(squad?.Count ?? 0),
-            ["status"] = new EvidenceText(rows.Count > 0 ? "监控中" : "暂无计时效果"),
+            ["status"] = new EvidenceText(rows.Count > 0 || wolf.Items.Count > 0 ? "监控中" : "暂无计时效果"),
         });
     }
 }

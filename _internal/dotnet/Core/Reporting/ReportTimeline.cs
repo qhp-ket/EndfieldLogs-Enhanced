@@ -187,6 +187,7 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
                 ("duration_ms", EvidenceNull.Value), ("actual_start_ms_from_start", Offset(start)), ("actual_end_ms_from_start", Offset(end)),
                 ("actual_duration_ms", start is { } s && end is { } e ? new EvidenceInteger(BigInteger.Max(e - s, 1)) : EvidenceNull.Value), ("important", new EvidenceBoolean(true))));
             if (indexEvidence) Fields(events[^1])["_credit_index"] = new EvidenceInteger(hitIndex);
+            if (hit.Get("status_arts") is EvidenceArray arts) Fields(events[^1])["status_arts"] = Copy(arts);
         }
         var participantKeys = participants.Select(row => Text(row.Get("character_key"))).ToHashSet(StringComparer.Ordinal);
         var damaging = hits.SelectMany(hit => new[] { hit.Evidence.Get("skill_family_key"), hit.Evidence.Get("skill_key") }

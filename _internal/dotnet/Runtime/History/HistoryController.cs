@@ -11,7 +11,7 @@ public sealed record HistoryAnalysisItem(string Key, EvidenceObject? Snapshot, s
     internal bool FromDisk { get; init; }
 }
 public sealed record HistoryNotification(string Kind, IReadOnlyList<string> Errors, bool OpenDetails = false,
-    bool ResourceDetails = false);
+    bool ResourceDetails = false, bool SupportDetails = false, bool SelfDetails = false);
 
 /// <summary>Owner-thread state and disposable worker requests; stale tasks can never commit into a new selection.</summary>
 public sealed partial class HistoryController(SettingsStore settings, HistoryIndex index, Func<HistoryRecord, CancellationToken, Task<EvidenceObject>> analyze,
@@ -28,7 +28,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
 
     private sealed record Completion(string Kind, long Generation, IReadOnlyList<HistoryRecord> Records, IReadOnlyList<string> Errors,
         IReadOnlyList<HistoryAnalysisItem>? Analysis = null, bool OpenDetails = false, bool RestoreRemoved = false,
-        bool ResourceDetails = false);
+        bool ResourceDetails = false, bool SupportDetails = false, bool SelfDetails = false);
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly ConcurrentQueue<Completion> completions = new();
     private readonly CancellationTokenSource lifetime = new();
@@ -162,7 +162,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
                 }
                 notifications.Add(new(display == null ? "analysis-failed" : "analysis",
                     results.Select(row => row.Error).OfType<string>().ToArray(), display != null && value.OpenDetails,
-                    value.ResourceDetails));
+                    value.ResourceDetails, value.SupportDetails, value.SelfDetails));
                 continue;
             }
             else if (value.Kind == "listing")

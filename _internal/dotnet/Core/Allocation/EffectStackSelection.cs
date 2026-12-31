@@ -120,8 +120,29 @@ public static class EffectStackSelection
             if (uids.Count <= 1) continue;
             var limit = limits.Count == 1 ? limits.First() : null;
             if (policies.Count == 1 && limit is not null && uids.Count <= limit) continue;
+            // The replacing corrosion can already have dealt damage before the old UID's end packet.
+            // Only resolve the single-slot container when both applications have an ordered, verified creation.
+            if (group is { OwnerKind: "actor", Key: "natural_triggered" } && policies.Count == 1 && HasPolicy("Stack")
+                && limit == BigInteger.One && members.Count == 2 && position.PacketSession is { Length: > 0 } session
+                && position.PacketSequence is BigInteger hitSeq
+                && CorrosionCreation(windows[members[0]], session) is BigInteger first
+                && CorrosionCreation(windows[members[1]], session) is BigInteger second
+                && first != second && first <= hitSeq && second <= hitSeq)
+            {
+                effects[members[first < second ? 0 : 1]] = [];
+                continue;
+            }
             foreach (var index in members) Mark(index, Zones(effects[index]), "unresolved_buff_stack_selection", true, group, uids);
         }
         return new(updatedHit, windows, effects, unresolved, ignored);
+    }
+
+    private static BigInteger? CorrosionCreation(EvidenceObject window, string session)
+    {
+        if (window.Get("dynamic_effects") is not EvidenceArray { Items: [EvidenceObject spec, ..] }
+            || spec.Get("parameter_snapshots") is not EvidenceArray { Items: [EvidenceObject initial, ..] }
+            || initial.Get("source") is not EvidenceText { Value: "packet_bb_creation" }
+            || initial.Get("session_id") is not EvidenceText id || id.Value != session) return null;
+        return (initial.Get("operation_seq") as EvidenceInteger)?.Value;
     }
 }

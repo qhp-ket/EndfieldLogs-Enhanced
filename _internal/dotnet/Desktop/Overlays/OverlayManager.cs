@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using System.IO;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
@@ -81,7 +82,8 @@ internal sealed class OverlayManager : IDisposable
                     }
                 }
                 next.UnionWith(skin.Subscriptions);
-                if (skin.HasDamage && entry.ResourceAttribution) next.Add(HudStreams.Attribution);
+                if (skin.HasDamage && (entry.ResourceAttribution || entry.SupportAttribution || entry.SelfAttribution))
+                    next.Add(HudStreams.Modifiers[AttributionView.Select(entry.ResourceAttribution, entry.SupportAttribution, entry.SelfAttribution)]);
             }
             catch (Exception error) { Remove(entry.Id); diagnostic("悬浮窗「" + entry.Name + "」：" + error.Message); }
         }
@@ -123,8 +125,10 @@ internal sealed class OverlayManager : IDisposable
         // Damage rendering consumes the same compact fields as live summaries. Keep
         // full hit/timeline/raw evidence owned by the analysis page, outside the feed.
         var fields = new Dictionary<string, EvidenceValue>(StringComparer.Ordinal);
-        foreach (var key in new[] { "battle", "participants", "resource_participants", "quality_summary", "snapshot_quality" })
+        foreach (var key in new[] { "battle", "participants", "quality_summary", "snapshot_quality" })
             if (report.Fields.TryGetValue(key, out var value)) fields[key] = value;
+        foreach (var view in AttributionView.Alternatives)
+            if (report.Get(view.Participants()) is EvidenceArray rows) fields[view.Participants()] = rows;
         feed.ShowHistory(new(fields), label);
         DamageSourceChanged?.Invoke();
     }

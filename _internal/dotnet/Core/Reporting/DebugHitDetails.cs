@@ -23,9 +23,11 @@ public sealed class DebugHitDetails
             .ToDictionary(group => group.Key, group => (IReadOnlyList<EvidenceObject>)group.ToArray(), StringComparer.Ordinal);
         IReadOnlyList<EvidenceObject> current = windows.Select(window => (EvidenceObject)BuffEvidence.Clone(window)).ToArray();
         List<EvidenceObject> rows = [];
+        var statusArts = new StatusArtsIndex(windows);
         foreach (var input in source)
         {
-            var allocation = allocator.Value.Allocate(new(input, current, records, BuffRecordsByUid: byUid, IncludeDebug: true));
+            var allocation = allocator.Value.Allocate(new(input, current, records, BuffRecordsByUid: byUid, IncludeDebug: true)
+                { StatusArts = statusArts });
             current = allocation.Windows;
             var hit = (Dictionary<string, EvidenceValue>)allocation.Hit.Fields;
             hit["rdps_contributions"] = CatalogValues.Or(allocation.Allocation.Get("contributions_list"), new EvidenceArray([]));

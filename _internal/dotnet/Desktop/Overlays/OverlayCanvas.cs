@@ -71,7 +71,12 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
         }
         for (var index = 0; index < modules.Count; index++)
         {
-            if (modules[index] is DamageOverlay damage) damage.ResourceAttribution = entry.ResourceAttribution;
+            if (modules[index] is DamageOverlay damage)
+            {
+                damage.ResourceAttribution = entry.ResourceAttribution;
+                damage.SupportAttribution = entry.SupportAttribution;
+                damage.SelfAttribution = entry.SelfAttribution;
+            }
             modules[index].Configure(declarations[index].Settings, skin.Theme);
         }
         image = skin.Theme.Get("image") is EvidenceText path && skin.Path is not null ? AvatarCache.Load(Path.Combine(Path.GetDirectoryName(skin.Path)!, path.Value)) : null;
@@ -172,7 +177,7 @@ internal sealed class OverlayCanvas(AvatarCache avatars)
     }
     internal void DrawContents(OverlayDrawContext context)
     {
-        if (arranged.Count == 0) return;
+        if (arranged.Count == 0 || arranged is [{ Layout.SuppressSurface: true }]) return;
         if (contentOpacity < 1) context.PushOpacity(contentOpacity);
         context.PushScale(scale); var dpi = drawingDpi;
         if (UidOnly) modules[0].Draw(context, new(0, 0, ActualWidth / scale, ActualHeight / scale), arranged[0].Layout, dpi, avatars, dpi * scale);

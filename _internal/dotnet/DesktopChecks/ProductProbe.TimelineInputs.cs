@@ -42,11 +42,15 @@ internal static partial class ProductProbe
                 foreach (var offset in new[] { 0d, 317.25, 1400.5 })
                 {
                     timeline.SetViewport(0, 0, 0, 0); timeline.InvalidateVisual(); await Dispatcher.Yield(DispatcherPriority.ContextIdle);
-                    var area = new Int32Rect((int)Math.Ceiling(offset + timeline.LabelWidth + 8), 32, 450, (int)Math.Floor(timeline.ActualHeight) - 34);
+                    // Compare the full visible plot, excluding the frozen label divider and offscreen pixels.
+                    const int viewportWidth = 700;
+                    var left = (int)Math.Ceiling(offset + timeline.LabelWidth + 8);
+                    var right = (int)Math.Floor(offset + viewportWidth);
+                    var area = new Int32Rect(left, 32, right - left, (int)Math.Floor(timeline.ActualHeight) - 34);
                     var complete = Crop(area);
-                    var expected = timeline.InputSpans.Where(item => item.Bounds.Right + 5 >= offset + timeline.LabelWidth && item.Bounds.Left - 5 <= offset + 700)
+                    var expected = timeline.InputSpans.Where(item => item.Bounds.Right + 5 >= offset + timeline.LabelWidth && item.Bounds.Left - 5 <= offset + viewportWidth)
                         .Select(item => item.Span).ToHashSet();
-                    timeline.SetViewport(offset, 0, 700, timeline.ActualHeight); await Dispatcher.Yield(DispatcherPriority.ContextIdle);
+                    timeline.SetViewport(offset, 0, viewportWidth, timeline.ActualHeight); await Dispatcher.Yield(DispatcherPriority.ContextIdle);
                     check($"input_viewport_{dark}_{offset}_pixels", complete.SequenceEqual(Crop(area)));
                     check($"input_viewport_{dark}_{offset}_overlap_and_zero_width", expected.IsSubsetOf(timeline.InputSpans.Select(item => item.Span)));
                     check($"input_viewport_{dark}_{offset}_bounded_hits", timeline.InputSpans.Count < actions.Length / 2);

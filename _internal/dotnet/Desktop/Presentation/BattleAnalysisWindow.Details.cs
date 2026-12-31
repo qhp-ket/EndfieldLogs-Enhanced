@@ -8,14 +8,16 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal sealed partial class BattleAnalysisWindow
 {
-    internal sealed record HitRow(double? Time, string Skill, string Target, double? Damage, double? Basis, string Split, string Element, double? Resistance, double? Poise, EvidenceObject Evidence);
+    internal sealed record HitRow(double? Time, string Skill, string Target, double? Damage, double? Basis, string Split, string Element, double? Resistance, double? Poise, EvidenceObject Evidence)
+    {
+        public string Arts => BattleDetails.StatusArts(Evidence);
+    }
+    private DataGridColumn statusArtsColumn = null!;
     private readonly Grid analysisArea = new();
     private readonly TabControl pages = new();
-    private readonly DockPanel detailPanel = new();
     private readonly TabControl detailTabs = new();
     private readonly GridSplitter divider = new() { Height = 6, HorizontalAlignment = HorizontalAlignment.Stretch, ResizeDirection = GridResizeDirection.Rows, ResizeBehavior = GridResizeBehavior.PreviousAndNext, Background = new SolidColorBrush(Color.FromArgb(35, 128, 128, 128)) };
-    private readonly TextBlock allocationSummary = Ui.Text("尚未选择技能块");
-    private readonly Button maximizeDetails = new() { Content = "最大化详情", Padding = new(8, 3, 8, 3), Margin = new(4) };
+    private Button maximizeDetails = null!;
     private IReadOnlyList<TimelineMark> selectedMarks = [];
     private EvidenceObject[]? selectedRows;
     private EvidenceObject? selectedHit;
@@ -33,22 +35,31 @@ internal sealed partial class BattleAnalysisWindow
     {
         analysisArea.RowDefinitions.Add(new() { Height = new(1, GridUnitType.Star) });
         analysisArea.RowDefinitions.Add(new() { Height = new(0) }); analysisArea.RowDefinitions.Add(new() { Height = new(0) });
-        Grid.SetRow(divider, 1); analysisArea.Children.Add(divider); Grid.SetRow(detailPanel, 2); analysisArea.Children.Add(detailPanel);
-        WrapPanel actions = new(); DockPanel.SetDock(actions, Dock.Top); detailPanel.Children.Add(actions);
-        actions.Children.Add(Ui.Text("详情")); actions.Children.Add(maximizeDetails); actions.Children.Add(Ui.Button("收起详情", () => SetDetails(false)));
-        maximizeDetails.Click += (_, _) => MaximizeDetails(!detailsMaximized);
-        DockPanel allocation = new(); DockPanel.SetDock(allocationSummary, Dock.Top); allocation.Children.Add(allocationSummary); allocation.Children.Add(contributions);
+        Grid.SetRow(divider, 1); analysisArea.Children.Add(divider);
+        Grid.SetRow(detailTabs, 2); analysisArea.Children.Add(detailTabs);
+        detailTabs.SetResourceReference(Control.TemplateProperty, "DetailTabs");
+        maximizeDetails = Ui.Button("最大化详情", () => MaximizeDetails(!detailsMaximized));
+        var collapse = Ui.Button("收起详情", () => SetDetails(false));
+        maximizeDetails.Margin = new(6, 0, 6, 3);
+        collapse.Margin = new(0, 0, 0, 3);
+        detailTabs.Tag = new StackPanel { Orientation = Orientation.Horizontal, Children = { maximizeDetails, collapse } };
+        var allocation = InitializeAllocation();
         detailTabs.Items.Add(new TabItem { Header = "事件概况", Content = overview }); detailTabs.Items.Add(new TabItem { Header = "贡献分配", Content = allocation });
-        detailTabs.Items.Add(new TabItem { Header = "逐击证据", Content = hits }); detailTabs.Items.Add(new TabItem { Header = "原始证据", Content = raw }); detailPanel.Children.Add(detailTabs);
+        detailTabs.Items.Add(new TabItem { Header = "逐击证据", Content = hits }); detailTabs.Items.Add(new TabItem { Header = "原始证据", Content = raw });
         detailTabs.SelectedIndex = 0;
-        Ui.Column(contributions, "贡献者", nameof(ContributionShare.Name), width: 200); Ui.Column(contributions, "rDMG", nameof(ContributionShare.Value), true, "N4");
-        Ui.Column(contributions, "占已分配 rDMG（%）", nameof(ContributionShare.Percent), true, "N2", 180);
-        Ui.Column(contributions, "伤害者区", nameof(ContributionShare.Attacker), true, "N4");
-        Ui.Column(contributions, "拐区", nameof(ContributionShare.Support), true, "N4");
-        Ui.Column(contributions, "资源区", nameof(ContributionShare.Resource), true, "N4");
         Ui.Column(hits, "时间／s", nameof(HitRow.Time), true, "N3"); Ui.Column(hits, "技能", nameof(HitRow.Skill), width: 210);
         Ui.Column(hits, "目标／实例", nameof(HitRow.Target), width: 170); Ui.Column(hits, "DMG", nameof(HitRow.Damage), true, "N2"); Ui.Column(hits, "rD 基数", nameof(HitRow.Basis), true, "N4");
-        Ui.Column(hits, "rDMG 分配", nameof(HitRow.Split), width: 250); Ui.Column(hits, "元素", nameof(HitRow.Element));
+        hits.Columns.Add(new DataGridTemplateColumn { Header = "rDMG 分配", Width = 286, MinWidth = 110,
+            SortMemberPath = nameof(HitRow.Split), CellTemplate = (DataTemplate)((FrameworkElement)Content).FindResource("HitSplit") });
+        hits.AddHandler(Button.ClickEvent, new RoutedEventHandler((_, args) =>
+        {
+            if (args.OriginalSource is not Button { CommandParameter: HitRow hit }) return;
+            args.Handled = true;
+            OpenHitAllocation(hit);
+        }));
+        Ui.Column(hits, "状态增益中的源石技艺", nameof(HitRow.Arts), width: 260);
+        statusArtsColumn = hits.Columns[^1];
+        Ui.Column(hits, "元素", nameof(HitRow.Element));
         Ui.Column(hits, "本击抗性／点", nameof(HitRow.Resistance), true, "N2", 140); Ui.Column(hits, "核心匹配失衡值", nameof(HitRow.Poise), true, "N2", 150);
         hits.SelectionChanged += (_, _) =>
         {
@@ -58,7 +69,9 @@ internal sealed partial class BattleAnalysisWindow
         };
         detailTabs.SelectionChanged += (_, args) =>
         {
-            if (ReferenceEquals(args.Source, detailTabs) && DetailsExpanded) EnsureDetails(detailTabs.SelectedIndex);
+            if (!ReferenceEquals(args.Source, detailTabs)) return;
+            if (detailTabs.SelectedIndex == 2) ClearHitAllocation();
+            if (DetailsExpanded) EnsureDetails(detailTabs.SelectedIndex);
         };
         divider.DragCompleted += (_, _) => { if (DetailsExpanded && !detailsMaximized) detailHeight = Math.Max(100, DetailsHeight); };
         SetDetails(false);
@@ -70,14 +83,14 @@ internal sealed partial class BattleAnalysisWindow
         analysisArea.RowDefinitions[0].Height = new(1, GridUnitType.Star);
         analysisArea.RowDefinitions[1].Height = new(expanded ? 6 : 0);
         analysisArea.RowDefinitions[2].Height = new(expanded ? Math.Clamp(detailHeight, 100, Math.Max(100, analysisArea.ActualHeight - 120)) : 0);
-        detailPanel.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed; divider.Visibility = detailPanel.Visibility;
+        detailTabs.Visibility = expanded ? Visibility.Visible : Visibility.Collapsed; divider.Visibility = detailTabs.Visibility;
         maximizeDetails.Content = "最大化详情";
         if (expanded) EnsureDetails(detailTabs.SelectedIndex);
     }
     internal void MaximizeDetails(bool maximized)
     {
         if (!DetailsExpanded) SetDetails(true);
-        if (maximized && !detailsMaximized) detailHeight = Math.Max(100, DetailsHeight);
+        if (maximized && !detailsMaximized && DetailsHeight > 0) detailHeight = Math.Max(100, DetailsHeight);
         detailsMaximized = maximized; maximizeDetails.Content = maximized ? "还原详情" : "最大化详情";
         pages.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
         divider.Visibility = maximized ? Visibility.Collapsed : Visibility.Visible;
@@ -87,7 +100,8 @@ internal sealed partial class BattleAnalysisWindow
     }
     private void ShowMarks(IReadOnlyList<TimelineMark> marks)
     {
-        selectedMarks = marks; selectedRows = null; selectedHit = null;
+        if (!ReferenceEquals(selectedMarks, marks)) ClearHitAllocation();
+        selectedMarks = marks; selectedRows = null; selectedHit = focusedHit?.Evidence;
         Array.Fill(detailDirty, true);
         // Do not retain a potentially very large serialized previous selection while it is hidden.
         raw.Clear();
@@ -95,7 +109,7 @@ internal sealed partial class BattleAnalysisWindow
     }
     private void EnsureDetails(int page)
     {
-        if (page < 0 || page >= detailDirty.Length || !detailDirty[page] || selectedMarks.Count == 0) return;
+        if (page < 0 || page >= detailDirty.Length || !detailDirty[page] || (page != 1 && selectedMarks.Count == 0)) return;
         var useFrames = frames.IsChecked == true;
         if (page == 0)
         {
@@ -110,19 +124,19 @@ internal sealed partial class BattleAnalysisWindow
         }
         if (page == 1)
         {
-            var summary = BattleEvidence.Summary(rows);
-            allocationSummary.Text = $"DMG {summary.Damage:N2} · rD 基数 {BattleDetails.Number(summary.Basis)} · 已分配 {summary.Allocated:N2}\n有分配证据 {summary.Covered}/{summary.Hits} 击；占比以已分配 rDMG 为分母。";
-            contributions.Columns[^1].Visibility = summary.Contributions.Any(c => c.Resource.HasValue)
-                ? Visibility.Visible : Visibility.Collapsed;
-            contributions.ItemsSource = summary.Contributions;
+            DisplayAllocation(rows, useFrames);
             detailDirty[page] = false; return;
         }
         hits.Columns[0].Header = useFrames ? "时间／F（30F/s）" : "时间／s";
+        statusArtsColumn.Visibility =
+            rows.Any(row => row.Get("status_arts") is EvidenceArray { Items.Count: > 0 }) ? Visibility.Visible : Visibility.Collapsed;
         hits.ItemsSource = rows.Where(row => EvidenceView.Text(row.Get("event_type")) == "damage").Select(row =>
         {
             var stamp = BattleEvidence.Number(row.Get("ts_ms_from_start"));
             var split = string.Join("；", EvidenceView.Rows(row.Get("rdps_contributions")).Select(BattleDetails.ShareText));
-            return new HitRow(stamp / 1000 * (useFrames ? 30 : 1), EvidenceView.Text(row.Get("event_name")), EnemyObservations.Label(row), BattleEvidence.Number(row.Get("value")), BattleEvidence.Number(row.Get("rdps_basis_value")), split.Length > 0 ? split : "未知",
+            var skill = TimelineSkills.Label(EvidenceView.Text(row.Get("event_key")), EvidenceView.Text(row.Get("event_name")),
+                EvidenceView.Text(row.Get("source_character_key"))).Name;
+            return new HitRow(stamp / 1000 * (useFrames ? 30 : 1), skill, EnemyObservations.Label(row), BattleEvidence.Number(row.Get("value")), BattleEvidence.Number(row.Get("rdps_basis_value")), split.Length > 0 ? split : "未知",
                 EnemyObservations.Elements.FirstOrDefault(element => element.Key == EvidenceView.Text(row.Get("damage_element"))).Name ?? "未知属性", EnemyObservations.HitResistance(row),
                 row.Get("poise_damage") is EvidenceObject poise ? BattleEvidence.Number(poise.Get("current_value")) : null, row);
         }).ToArray();

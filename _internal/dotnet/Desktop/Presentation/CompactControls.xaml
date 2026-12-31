@@ -3,12 +3,13 @@
   <Style TargetType="CheckBox">
     <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
   </Style>
-  <Style TargetType="TextBox">
+  <Style x:Key="CompactTextBox" TargetType="TextBox">
     <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
     <Setter Property="Background" Value="{DynamicResource PageButtonBackground}" />
     <Setter Property="BorderBrush" Value="{DynamicResource PageButtonBorder}" />
     <Setter Property="Padding" Value="8,3" />
   </Style>
+  <Style TargetType="TextBox" BasedOn="{StaticResource CompactTextBox}" />
   <Style TargetType="ListBox">
     <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
     <Setter Property="Background" Value="{DynamicResource PageButtonBackground}" />
@@ -35,11 +36,12 @@
       </Setter.Value>
     </Setter>
   </Style>
-  <Style TargetType="ComboBoxItem">
+  <Style x:Key="CompactComboBoxItem" TargetType="ComboBoxItem">
     <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
     <Setter Property="Padding" Value="8,6" />
   </Style>
-  <Style TargetType="ComboBox">
+  <Style TargetType="ComboBoxItem" BasedOn="{StaticResource CompactComboBoxItem}" />
+  <Style x:Key="CompactComboBox" TargetType="ComboBox">
     <Setter Property="HorizontalAlignment" Value="Stretch" />
     <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
     <Setter Property="Background" Value="{DynamicResource PageButtonBackground}" />
@@ -66,7 +68,8 @@
             </ToggleButton>
             <ContentPresenter IsHitTestVisible="False" Margin="8,3,30,3" VerticalAlignment="Center"
                               Content="{TemplateBinding SelectionBoxItem}"
-                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}" />
+                              ContentTemplate="{TemplateBinding SelectionBoxItemTemplate}"
+                              ContentTemplateSelector="{TemplateBinding ItemTemplateSelector}" />
             <Popup x:Name="PART_Popup" Placement="Bottom" AllowsTransparency="True" Focusable="False"
                    IsOpen="{TemplateBinding IsDropDownOpen}" PopupAnimation="None">
               <Border Background="{DynamicResource PageButtonBackground}" BorderBrush="{DynamicResource PageButtonBorder}"
@@ -80,6 +83,66 @@
           <ControlTemplate.Triggers>
             <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value="0.5" /></Trigger>
             <Trigger Property="IsKeyboardFocusWithin" Value="True"><Setter Property="BorderBrush" Value="#009CC4" /></Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
+  <Style TargetType="ComboBox" BasedOn="{StaticResource CompactComboBox}" />
+  <Style x:Key="DetailsDivider" TargetType="Border">
+    <Setter Property="BorderBrush" Value="{DynamicResource PageCardBorder}" />
+    <Setter Property="BorderThickness" Value="0,1,0,0" />
+  </Style>
+  <Thickness x:Key="DetailsHeaderPadding">5,11</Thickness>
+  <Style x:Key="DetailsArrow" TargetType="Path">
+    <Setter Property="DockPanel.Dock" Value="Right" />
+    <Setter Property="Data" Value="M1,1 L6,6 11,1" />
+    <Setter Property="StrokeThickness" Value="1.5" />
+    <Setter Property="Stroke" Value="{DynamicResource PageForeground}" />
+    <Setter Property="Margin" Value="14,0,3,0" />
+    <Setter Property="VerticalAlignment" Value="Center" />
+  </Style>
+  <Style x:Key="DetailsSection" TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
+    <Setter Property="HorizontalAlignment" Value="Stretch" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <Border Style="{StaticResource DetailsDivider}">
+            <StackPanel>
+              <ToggleButton Background="Transparent" BorderThickness="0" HorizontalAlignment="Stretch" HorizontalContentAlignment="Stretch"
+                            Foreground="{TemplateBinding Foreground}" Content="{TemplateBinding Header}"
+                            AutomationProperties.Name="{TemplateBinding AutomationProperties.Name}"
+                            IsChecked="{Binding IsExpanded, RelativeSource={RelativeSource TemplatedParent}, Mode=TwoWay}">
+                <ToggleButton.Template>
+                  <ControlTemplate TargetType="ToggleButton">
+                    <Border x:Name="Header" Background="{TemplateBinding Background}" CornerRadius="4" Padding="{StaticResource DetailsHeaderPadding}">
+                      <DockPanel>
+                        <Path x:Name="Arrow" Style="{StaticResource DetailsArrow}" />
+                        <ContentPresenter HorizontalAlignment="Stretch" />
+                      </DockPanel>
+                    </Border>
+                    <ControlTemplate.Triggers>
+                      <Trigger Property="IsMouseOver" Value="True">
+                        <Setter TargetName="Header" Property="Background" Value="#19808080" />
+                      </Trigger>
+                      <Trigger Property="IsKeyboardFocused" Value="True">
+                        <Setter TargetName="Header" Property="Background" Value="#2760B4D0" />
+                      </Trigger>
+                      <Trigger Property="IsChecked" Value="True">
+                        <Setter TargetName="Arrow" Property="Data" Value="M1,6 L6,1 11,6" />
+                      </Trigger>
+                    </ControlTemplate.Triggers>
+                  </ControlTemplate>
+                </ToggleButton.Template>
+              </ToggleButton>
+              <ContentPresenter x:Name="Options" Visibility="Collapsed" Margin="5,0,5,10" />
+            </StackPanel>
+          </Border>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Options" Property="Visibility" Value="Visible" />
+            </Trigger>
           </ControlTemplate.Triggers>
         </ControlTemplate>
       </Setter.Value>

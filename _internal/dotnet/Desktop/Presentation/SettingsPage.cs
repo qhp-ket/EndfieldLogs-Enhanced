@@ -7,14 +7,14 @@ using Microsoft.Win32;
 
 namespace EndfieldLogs.Desktop.Presentation;
 
-internal sealed class SettingsPage : DockPanel
+internal sealed partial class SettingsPage : DockPanel
 {
     private readonly SettingsStore settings;
     private readonly Action changed;
     private readonly Action<string> notify;
     private readonly Dictionary<string, TextBox> text = [];
     private readonly Dictionary<string, CheckBox> checks = [];
-    private readonly ResourceShareEditor resourceShare;
+    private readonly ResourceShareEditor resourceShare, supportShare;
     private readonly ComboBox theme = new() { ItemsSource = new[] { "跟随系统", "浅色", "深色" }, MinWidth = 130 };
     private readonly Slider font = new() { Minimum = 80, Maximum = 180, TickFrequency = 5, IsSnapToTickEnabled = true, MinWidth = 110 };
     public SettingsPage(SettingsStore settings, Action changed, Action<string> notify, UpdatePanel updates, Action<bool>? hotkeyCapture = null, Action? resourceChanged = null)
@@ -23,15 +23,6 @@ internal sealed class SettingsPage : DockPanel
         Resources.MergedDictionaries.Add(new() { Source = new Uri("/EndfieldLogs-Enhanced;component/Presentation/CompactControls.xaml", UriKind.Relative) });
         Resources.MergedDictionaries.Add(new() { Source = new Uri("/EndfieldLogs-Enhanced;component/Presentation/SettingsControls.xaml", UriKind.Relative) });
         var current = settings.Current; var service = current.Service;
-        var save = Ui.Button("保存设置", Save, true);
-        save.Margin = new(14, 0, 0, 0);
-        DockPanel actions = new() { Margin = new(0, 10, 14, 8) };
-        DockPanel.SetDock(save, Dock.Right); actions.Children.Add(save);
-        var saveHint = Ui.Text("实验性选项自动保存，其他更改请点击保存设置。", 12);
-        saveHint.VerticalAlignment = VerticalAlignment.Center;
-        saveHint.Opacity = .8;
-        actions.Children.Add(saveHint);
-        DockPanel.SetDock(actions, Dock.Bottom); Children.Add(actions);
         StackPanel panel = new() { Margin = new(0, 0, 12, 0), MaxWidth = 1040 };
         Children.Add(new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
@@ -64,21 +55,47 @@ internal sealed class SettingsPage : DockPanel
                 Padding = new(9, 5, 9, 5), MinHeight = 32 };
             System.Windows.Automation.AutomationProperties.SetName(entry, label);
             text[key] = entry;
-            if (picker is not null)
+            if (!shortcut)
             {
-                var button = Ui.Button("选择…", () =>
+                var (save, commitField) = BindField(entry, key, label);
+                DockPanel.SetDock(save, Dock.Right);
+                row.Children.Add(save);
+                if (picker != null)
                 {
-                    if (picker == "folder")
-                    { OpenFolderDialog dialog = new() { Title = label }; if (dialog.ShowDialog(Window.GetWindow(this)) == true) entry.Text = dialog.FolderName; }
-                    else
-                    { OpenFileDialog dialog = new() { Title = label, Filter = picker == "exe" ? "游戏程序|*.exe|所有文件|*.*" : "所有文件|*.*" }; if (dialog.ShowDialog(Window.GetWindow(this)) == true) entry.Text = dialog.FileName; }
-                }); button.Margin = new(8, 0, 0, 0); DockPanel.SetDock(button, Dock.Right); row.Children.Add(button);
+                    var button = Ui.Button("选择…", () =>
+                    {
+                        string? selected;
+                        if (picker == "folder")
+                        {
+                            OpenFolderDialog dialog = new();
+                            selected = dialog.ShowDialog(Window.GetWindow(this)) == true ? dialog.FolderName : null;
+                        }
+                        else
+                        {
+                            OpenFileDialog dialog = new();
+                            selected = dialog.ShowDialog(Window.GetWindow(this)) == true ? dialog.FileName : null;
+                        }
+                        if (selected == null) return;
+                        entry.Text = selected;
+                        commitField();
+                    });
+                    button.Margin = new(8, 0, 0, 0);
+                    DockPanel.SetDock(button, Dock.Right);
+                    row.Children.Add(button);
+                }
             }
             row.Children.Add(entry); parent.Children.Add(row);
             if (shortcut)
             {
                 entry.GotKeyboardFocus += (_, _) => { hotkeyCapture?.Invoke(true); entry.SelectAll(); hint.Text = "正在录入，请按下组合键。按 Tab 或点击其他位置结束。"; };
-                entry.LostKeyboardFocus += (_, _) => { hint.Text = "点击输入框后直接按下组合键。"; hotkeyCapture?.Invoke(false); };
+                entry.IsReadOnly = true;
+                entry.IsReadOnlyCaretVisible = true;
+                entry.LostKeyboardFocus += (_, _) =>
+                {
+                    hint.Text = "点击输入框后直接按下组合键。";
+                    try { SaveShortcut(entry, key); }
+                    finally { hotkeyCapture?.Invoke(false); }
+                };
                 entry.PreviewKeyDown += (_, args) =>
                 {
                     var pressed = args.Key == Key.System ? args.SystemKey : args.Key;
@@ -99,6 +116,8 @@ internal sealed class SettingsPage : DockPanel
             CheckBox box = new() { Content = label, IsChecked = value, Margin = new(0, 4, 14, 4),
                 VerticalContentAlignment = VerticalAlignment.Center };
             checks[key] = box;
+            if (key is not ("reaction_trigger" or "skill_converter" or "mifu_kaitian"))
+                box.Click += (_, _) => SaveToggle(key, box);
             parent.Children.Add(box);
         }
 
@@ -106,20 +125,27 @@ internal sealed class SettingsPage : DockPanel
         WrapPanel appearance = new();
         var themeRow = Labeled("界面主题");
         theme.SelectedIndex = current.ThemeMode switch { "light" => 1, "dark" => 2, _ => 0 };
+        theme.SelectionChanged += (_, _) => SaveTheme();
         themeRow.Children.Add(theme);
+        themeRow.Width = 282;
         themeRow.Margin = new(0, 0, 28, 6);
         appearance.Children.Add(themeRow);
-        DockPanel scale = new() { Width = 300, Margin = new(0, 0, 0, 6), VerticalAlignment = VerticalAlignment.Center };
+        DockPanel scale = new() { Width = 334, Margin = new(0, 0, 0, 6), VerticalAlignment = VerticalAlignment.Center };
         var percentage = Ui.Text("");
         percentage.TextAlignment = TextAlignment.Right;
-        percentage.MinWidth = 58;
+        percentage.TextWrapping = TextWrapping.NoWrap;
+        percentage.Width = 72;
         DockPanel.SetDock(percentage, Dock.Right);
         scale.Children.Add(percentage);
-        scale.Children.Add(Ui.Text("字号比例  "));
+        var fontLabel = Ui.Text("界面字号");
+        fontLabel.Width = 104;
+        scale.Children.Add(fontLabel);
+        scale.ToolTip = "战斗分析默认跟随界面字号，可在其显示设置中单独调整。浮窗字号单独设置。";
+        System.Windows.Automation.AutomationProperties.SetName(font, "界面字号");
         font.VerticalAlignment = VerticalAlignment.Center;
-        font.ValueChanged += (_, _) => percentage.Text = $"{font.Value:0}%";
         font.Value = current.FontPercent;
         percentage.Text = $"{font.Value:0}%";
+        BindFont(percentage);
         scale.Children.Add(font);
         appearance.Children.Add(scale);
         general.Children.Add(appearance);
@@ -131,25 +157,52 @@ internal sealed class SettingsPage : DockPanel
         Card("界面与启动", general);
 
         StackPanel experiment = new();
-        StackPanel resourceRow = new() { Orientation = Orientation.Horizontal };
-        StackPanel details = new() { Visibility = Visibility.Collapsed, Margin = new(0, 4, 0, 0) };
-        var heading = Ui.Text("附着伤害贡献");
-        heading.VerticalAlignment = VerticalAlignment.Center;
-        resourceRow.Children.Add(heading);
-        var gear = Ui.Button("\uE713", () =>
-            details.Visibility = details.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible);
-        gear.FontFamily = new("Segoe MDL2 Assets");
-        gear.Padding = new(7);
-        gear.Margin = new(9, 0, 0, 2);
-        gear.ToolTip = "详细设置";
-        System.Windows.Automation.AutomationProperties.SetName(gear, "附着伤害贡献详细设置");
-        resourceRow.Children.Add(gear);
-        experiment.Children.Add(resourceRow);
-        var example = Ui.Text("在各伤害浮窗或战斗时间轴旁单独勾选。下方规则共用，调整后自动刷新已启用的伤害浮窗。\n例如，弭弗的猛击消耗陈千语施加的破防时，陈千语会分得部分贡献。", 12);
-        example.Margin = new(0, 2, 0, 4);
-        example.Opacity = .8;
-        experiment.Children.Add(example);
-        resourceShare = new(service.ResourceWeights.AttackerPercent, () => CommitResourceOptions(resourceChanged ?? changed));
+        void Option(string name, UIElement? body, string description, params Border[] sections)
+        {
+            var label = Ui.Text(name);
+            label.Margin = new(0);
+            label.VerticalAlignment = VerticalAlignment.Center;
+            DockPanel header = new();
+            Expander? section = null;
+            StackPanel help = new() { Visibility = Visibility.Collapsed, Margin = new(5, 0, 5, 12) };
+            help.Children.Add(Ui.Text(description));
+            foreach (var block in sections) help.Children.Add(block);
+            var about = Ui.Button("算法说明", () =>
+            {
+                if (section != null) section.IsExpanded = false;
+                help.Visibility = help.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+            });
+            System.Windows.Automation.AutomationProperties.SetName(about, name + "算法说明");
+            about.Margin = new(8, 0, 0, 0);
+            about.Padding = new(9, 2, 9, 2);
+            about.MinHeight = 26;
+            DockPanel.SetDock(about, Dock.Right);
+            if (body == null)
+            {
+                // Reserve the same arrow space without adding an empty expander.
+                var spacer = new System.Windows.Shapes.Path { Visibility = Visibility.Hidden };
+                spacer.SetResourceReference(StyleProperty, "DetailsArrow");
+                header.Children.Add(spacer);
+                Border row = new() { Child = header };
+                row.SetResourceReference(StyleProperty, "DetailsDivider");
+                row.SetResourceReference(Border.PaddingProperty, "DetailsHeaderPadding");
+                experiment.Children.Add(row);
+            }
+            else
+            {
+                section = new() { Header = header, Content = body };
+                section.SetResourceReference(StyleProperty, "DetailsSection");
+                System.Windows.Automation.AutomationProperties.SetName(section, name);
+                section.Expanded += (_, _) => help.Visibility = Visibility.Collapsed;
+                experiment.Children.Add(section);
+            }
+            header.Children.Add(about);
+            header.Children.Add(label);
+            experiment.Children.Add(help);
+        }
+        StackPanel details = new();
+        resourceShare = new(service.ResourceWeights.AttackerPercent, () => CommitResourceOptions(resourceChanged ?? changed),
+            "伤害者分得的比例", value => $"剩余 {100 - value}% 分给资源提供区，再按各干员提供的资源权重分配。腐蚀、导电只分配各自的增益贡献。");
         details.Children.Add(resourceShare);
         Check("reaction_trigger", "异色附着触发异常时，最后施加附着的干员权重 +1",
             service.ResourceWeights.IncludeReactionTrigger, details);
@@ -164,9 +217,24 @@ internal sealed class SettingsPage : DockPanel
             note.Opacity = .78;
             note.Margin = new(25, 0, 0, 6);
         }
-        details.Children.Add(ResourceExamples());
-        experiment.Children.Add(details);
-        Card("实验性选项", experiment);
+        Option("附着资源贡献", details,
+            "消耗附着等资源产生的收益，由伤害者和资源提供者共同分配。例如，弭弗的猛击消耗陈千语施加的破防时，陈千语会分得部分猛击贡献。",
+            ResourceExamples());
+        supportShare = new(service.ResourceWeights.DirectPercent, () => CommitResourceOptions(resourceChanged ?? changed),
+            "直伤区分得的比例", value => $"增益提供者保留 {100 - value}% 的增益贡献。");
+        Option("直伤归因贡献", supportShare,
+            "伤害者与增益提供者都是伤害增益生效的必要条件。开启后，伤害者保留部分增益贡献。",
+            HelpSection("示例", "队友使伤害从 100 提高到 120。直伤区分得增益的 50% 时，伤害者获得 110，队友获得 10。"));
+        Option("自拐视为拐", null,
+            "将伤害者自身提供的增益计入其拐力区，与队友增益一同分配。若伤害者自拐较高，其总贡献可能显著提升。"
+            + "\n技艺强化以效果施加者为准。无论谁打出伤害，骏卫施加的碎甲中，骏卫的技艺算自拐，明河提供的算外拐。",
+            AlgorithmExample("示例",
+                ("贡献变化", "弭弗 21.6 万 → 24.8 万（+3.2 万）　骏卫 10.8 万 → 7.6 万（−3.2 万）"),
+                ("实际伤害", "弭弗自身增伤 125%，骏卫碎甲使伤害提高 50%。这一击造成 9.6 万 × 2.25 × 1.5 = 32.4 万伤害。"),
+                ("关闭", "弭弗保留 9.6 万 × 2.25 = 21.6 万，骏卫分得 10.8 万。"),
+                ("仅开启此项", "因 2.25 = 1.5²，增益 22.8 万按倍率对数之比 2 ∶ 1 分配。弭弗获得 9.6 万 + 15.2 万 = 24.8 万，骏卫获得 7.6 万。")),
+            HelpSection("搭配建议", "同时启用「附着资源贡献」时，建议一并开启「直伤归因贡献」，为资源分配保留更多直伤。"));
+        panel.Children.Add(new PageCard("实验性选项", experiment, compact: true) { Margin = new(0, 0, 0, 14) });
         foreach (var key in new[] { "reaction_trigger", "skill_converter", "mifu_kaitian" })
             checks[key].Click += (_, _) => CommitResourceOptions(resourceChanged ?? changed);
 
@@ -214,7 +282,7 @@ internal sealed class SettingsPage : DockPanel
             settings.Update(current => current with { Service = current.Service with
             {
                 ResourceWeights = new(checks["reaction_trigger"].IsChecked == true, checks["skill_converter"].IsChecked == true,
-                    checks["mifu_kaitian"].IsChecked == true, resourceShare.Percent),
+                    checks["mifu_kaitian"].IsChecked == true, resourceShare.Percent, supportShare.Percent),
             } });
         }
         catch (Exception error)
@@ -223,80 +291,62 @@ internal sealed class SettingsPage : DockPanel
             checks["reaction_trigger"].IsChecked = previous.Service.ResourceWeights.IncludeReactionTrigger;
             checks["skill_converter"].IsChecked = previous.Service.ResourceWeights.IncludeSkillConverter;
             checks["mifu_kaitian"].IsChecked = previous.Service.ResourceWeights.IncludeMifuKaitian;
+            supportShare.Restore(previous.Service.ResourceWeights.DirectPercent);
             resourceShare.Restore(previous.Service.ResourceWeights.AttackerPercent);
             notify("实验性选项保存失败，已恢复原设置。" + error.Message);
             return;
         }
         apply();
     }
-    private static Border ResourceExamples()
+    private static Border ResourceExamples() => AlgorithmExample("干员示例",
+        ("庄方宜", "导电提供者可分得青霆剑的部分伤害。"),
+        ("莱万汀", "灼热附着提供者可分得消耗熔火带来的部分追加伤害和燃烧伤害。"),
+        ("提弗洛斯", "启示和猎矢继承自然附着来源，提供者可分得部分连携、箭阵和强化射击收益。"),
+        ("明河", "殷雷引爆和三潜增伤追溯电磁附着来源。强化导电独有的物理增伤归明河。"),
+        ("诀", "附着提供者可分得普通腐蚀的部分减抗收益。提高上限和延长时间的收益归诀。"),
+        ("弭弗、骏卫", "破防提供者可分得猛击、碎甲及其后续增伤的部分贡献。骏卫连携只分配首击之后的追加斩击。"),
+        ("大潘", "破防提供者可分得大潘消耗破防后获得的物理增伤收益。"),
+        ("洛茜、祀", "连携判定到附着消耗时，附着提供者可分得部分额外伤害。祀二潜的层数攻击加成也参与分配，五潜额外一层归祀。"),
+        ("别礼、伊冯", "别礼的斩击增量和寒冷脆弱按消耗的附着分配。伊冯战技只分额外伤害，终结技只分消耗冻结的追加段。"),
+        ("弧光、狼卫", "弧光消耗导电、狼卫消耗导电或燃烧时，状态提供者可分得部分追加攻击伤害。"),
+        ("艾尔黛拉", "消耗腐蚀施加脆弱时，从脆弱收益中分配。冲撞本体和一潜强化归艾尔黛拉。"));
+
+    private static Border AlgorithmExample(string title, params (string Name, string Detail)[] examples)
     {
         Grid rows = new();
         rows.ColumnDefinitions.Add(new() { Width = GridLength.Auto });
         rows.ColumnDefinitions.Add(new());
-        void Example(string name, string description)
+        foreach (var (name, description) in examples)
         {
             var line = rows.RowDefinitions.Count;
             rows.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            var label = Ui.Text(name, 12);
-            label.FontWeight = FontWeights.SemiBold;
+            var label = Ui.Text(name);
+            label.FontWeight = FontWeights.Medium;
             label.Margin = new(0, 3, 18, 3);
             Grid.SetRow(label, line);
             rows.Children.Add(label);
-            var note = Ui.Text(description, 12);
-            note.Opacity = .84;
+            var note = Ui.Text(description);
+            note.Opacity = .94;
             note.Margin = new(0, 3, 0, 3);
             Grid.SetRow(note, line);
             Grid.SetColumn(note, 1);
             rows.Children.Add(note);
         }
-        Example("庄方宜", "导电提供者可分得青霆剑的部分伤害。");
-        Example("莱万汀", "灼热附着提供者可分得消耗熔火带来的部分追加伤害和燃烧伤害。");
-        Example("提弗洛斯", "启示和猎矢继承自然附着来源，提供者可分得部分连携、箭阵和强化射击收益。");
-        Example("明河", "殷雷引爆和三潜增伤追溯电磁附着来源。强化导电独有的物理增伤归明河。");
-        Example("诀", "附着提供者可分得普通腐蚀的部分减抗收益。提高上限和延长时间的收益归诀。");
-        Example("弭弗、骏卫", "破防提供者可分得猛击、碎甲及其后续增伤的部分贡献。骏卫连携只分配首击之后的追加斩击。");
-        Example("大潘", "破防提供者可分得大潘消耗破防后获得的物理增伤收益。");
-        Example("洛茜、祀", "连携判定到附着消耗时，附着提供者可分得部分额外伤害。祀二潜的层数攻击加成也参与分配，五潜额外一层归祀。");
-        Example("别礼、伊冯", "别礼的斩击增量和寒冷脆弱按消耗的附着分配。伊冯战技只分额外伤害，终结技只分消耗冻结的追加段。");
-        Example("弧光、狼卫", "弧光消耗导电、狼卫消耗导电或燃烧时，状态提供者可分得部分追加攻击伤害。");
-        Example("艾尔黛拉", "消耗腐蚀施加脆弱时，从脆弱收益中分配。冲撞本体和一潜强化归艾尔黛拉。");
+        return HelpSection(title, rows);
+    }
+
+    private static Border HelpSection(string title, string text) => HelpSection(title, Ui.Text(text));
+
+    private static Border HelpSection(string title, UIElement body)
+    {
         StackPanel content = new();
-        var heading = Ui.Text("干员示例");
+        var heading = Ui.Text(title);
+        heading.Margin = new(0, 0, 0, 5);
         heading.FontWeight = FontWeights.SemiBold;
         content.Children.Add(heading);
-        content.Children.Add(rows);
+        content.Children.Add(new Border { Padding = new(12, 0, 0, 0), Child = body });
         Border section = new() { Child = content, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 8, 0, 0), Padding = new(0, 9, 0, 0) };
         section.SetResourceReference(Border.BorderBrushProperty, "PageCardBorder");
         return section;
-    }
-
-    internal void Save()
-    {
-        try
-        {
-            var game = Path.GetFullPath(text["game"].Text.Trim());
-            if (!int.TryParse(text["port"].Text, out var port) || port is < 1 or > 65535) throw new InvalidDataException("WebSocket 端口范围为 1–65535");
-            string PathValue(string key) => Path.GetFullPath(text[key].Text.Trim());
-            settings.Update(current => current with
-            {
-                ThemeMode = theme.SelectedIndex switch { 1 => "light", 2 => "dark", _ => "system" }, FontPercent = (int)font.Value,
-                ShowCharacterAvatars = checks["avatars"].IsChecked == true, CheckUpdatesOnStart = checks["updates"].IsChecked == true,
-                StartCaptureOnLaunch = checks["capture"].IsChecked == true, StartInputRecordingOnLaunch = checks["input"].IsChecked == true,
-                InputRecordingEnabled = checks["input"].IsChecked == true,
-                ToggleOverlaysHotkey = text["overlays_hotkey"].Text.Trim(), ToggleGuiHotkey = text["gui_hotkey"].Text.Trim(),
-                ToggleRecordingHotkey = text["recording_hotkey"].Text.Trim(),
-                Service = current.Service with
-                {
-                    GameExecutable = Path.GetFileName(game), NativeGameDirectory = Path.GetDirectoryName(game)!,
-                    LogDirectory = PathValue("logs"), NpcapDevice = text["device"].Text.Trim(), WebSocketPort = port,
-                    RsaKeyPath = PathValue("rsa"), NameIndexPath = PathValue("names"), DebugEnabled = checks["debug"].IsChecked == true,
-                    DebugDirectory = PathValue("debug_dir"),
-                    MergeMultiPhaseEnemyBattles = checks["merge"].IsChecked == true,
-                },
-            });
-            changed(); notify("设置已保存；采集路径和端口在下次启动抓包时应用。");
-        }
-        catch (Exception error) { notify("保存设置失败：" + error.Message); }
     }
 }

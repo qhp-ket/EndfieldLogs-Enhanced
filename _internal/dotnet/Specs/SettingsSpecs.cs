@@ -23,6 +23,23 @@ internal static class SettingsSpecs
                 EvidenceJson.PythonEquals(SettingsCodec.EncodeOverlay(first),
                     SettingsCodec.EncodeOverlay(second with { Name = first.Name, Id = first.Id, ResourceAttribution = false })),
                 "Only the instance identity, label and calculation differ between the two default damage overlays");
+            check(!defaults.TimelineSupportAttribution && !defaults.Overlays.Any(row => row.SupportAttribution)
+                && defaults.Service.ResourceWeights.DirectPercent == 50, "Support redistribution defaults off at half");
+            check(!defaults.TimelineSelfAttribution && !defaults.Overlays.Any(row => row.SelfAttribution),
+                "Self gains stay in the ordinary baseline by default");
+            var revised = formatCodec.Decode(formatCodec.Encode(defaults with
+            {
+                TimelineSelfAttribution = true, TimelineSupportAttribution = true,
+                Overlays = [first, second with { SelfAttribution = true, SupportAttribution = true }],
+                Service = defaults.Service with { ResourceWeights = new(AttackerPercent: 30, DirectPercent: 65) }
+            }));
+            check(revised.TimelineSelfAttribution && !revised.Overlays[0].SelfAttribution && revised.Overlays[1].SelfAttribution,
+                "Self gains persist independently per window and timeline");
+            check(revised.TimelineSupportAttribution && !revised.TimelineResourceAttribution
+                && revised.Overlays[1] is { SupportAttribution: true, ResourceAttribution: true }
+                && !revised.Overlays[0].SupportAttribution
+                && revised.Service.ResourceWeights is { DirectPercent: 65, AttackerPercent: 30 },
+                "Support settings persist separately for timelines, overlays and resource ratios");
             OverlayDefaults(formatCodec, defaults, root, check);
             var experiment = formatCodec.Decode(formatCodec.Encode(defaults with
                 { TimelineResourceAttribution = true, Overlays = [first with { ResourceAttribution = true }, second with { ResourceAttribution = false }] }));
@@ -68,6 +85,10 @@ internal static class SettingsSpecs
                     storedService.ToCaptureOptions().ResourceWeights == service.ResourceWeights,
                     "Resource rules survive save and capture independently of each consumer");
             }
+            var linked = defaults with { FontPercent = 135 };
+            var independent = linked with { FollowInterfaceFont = false, BattleFontPercent = 115 };
+            check(linked.AnalysisFontPercent == 135 && formatCodec.Decode(formatCodec.Encode(independent)).AnalysisFontPercent == 115 &&
+                (linked with { BattleFontPercent = 150 }).AnalysisFontPercent == 150, "Battle text follows the interface unless explicitly sized");
             var battleFont = formatCodec.Decode(formatCodec.Encode(defaults with { BattleFontPercent = 150 }));
             check(defaults.BattleFontPercent == 115 && battleFont.BattleFontPercent == 150 && battleFont.FontPercent == defaults.FontPercent,
                 "Battle font persists independently of the main interface font");

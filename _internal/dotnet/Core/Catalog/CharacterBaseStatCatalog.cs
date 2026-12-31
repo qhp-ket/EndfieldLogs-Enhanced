@@ -8,6 +8,7 @@ namespace EndfieldLogs.Core.Catalog;
 public sealed class CharacterBaseStatCatalog
 {
     private readonly ResourceFiles files;
+    private readonly Dictionary<(string Character, BigInteger Level),EvidenceObject> abilityTypes = new();
     private readonly Lazy<IReadOnlyDictionary<string,IReadOnlyDictionary<BigInteger,EvidenceObject>>> entries;
     public CharacterBaseStatCatalog(ResourceFiles files)
     {
@@ -23,6 +24,14 @@ public sealed class CharacterBaseStatCatalog
         var fields=new Dictionary<string,EvidenceValue>(((EvidenceObject)BuffEvidence.Clone(row)).Fields,StringComparer.Ordinal)
         { ["level_source"]=new EvidenceText("loadout") };
         return new(fields);
+    }
+
+    // Breakthrough boundaries can have two stat rows. Attribute types live on the
+    // character, so they are still exact even when the level's base attack is not.
+    internal EvidenceObject? AmbiguousLevelTypes(string character, BigInteger? level)
+    {
+        _ = Entries;
+        return level is BigInteger exact ? abilityTypes.GetValueOrDefault((character, exact)) : null;
     }
 
     private static double Float(EvidenceValue value)=>value switch
@@ -81,7 +90,13 @@ public sealed class CharacterBaseStatCatalog
                 { levels.Remove(exact);ambiguous.Add(exact); }
                 else levels[exact]=current;
             }
-            if(levels.Count>0) result[Path.GetFileNameWithoutExtension(path)]=levels;
+            var id=Path.GetFileNameWithoutExtension(path);
+            if(levels.Count>0) result[id]=levels;
+            if (ambiguous.Count > 0)
+            {
+                var types = BuffEvidence.Object(("main_attr_type",raw.Get("mainAttrType")),("sub_attr_type",raw.Get("subAttrType")));
+                foreach (var level in ambiguous) abilityTypes[(id,level)] = types;
+            }
         }
         return result;
     }

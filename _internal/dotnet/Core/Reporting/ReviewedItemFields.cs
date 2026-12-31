@@ -4,6 +4,17 @@ namespace EndfieldLogs.Core.Reporting;
 internal static class ReviewedItemFields
 {
     private static HashSet<string> Keys(params string[] keys)=>new(keys,StringComparer.Ordinal);
+    // SkillData.cardAttributeModifier: Main/Sub overrides the placeholder attributeType.
+    // Buffs that grant temporary stats (e.g. 负山) are not permanent card attributes.
+    internal static (int Slot, string Key) AbilityPercent(string weapon) => weapon switch
+    {
+        "wpn_claym_0011" or "wpn_claym_0019" or "wpn_funnel_0007" or "wpn_lance_0014" => (4, "primary_attr_up"),
+        "wpn_funnel_0012" => (4, "all_attr_up"), // 布道自由 reads Main only.
+        "wpn_claym_0012" or "wpn_claym_0015" or "wpn_funnel_0008" or "wpn_funnel_0013"
+            or "wpn_pistol_0013" or "wpn_sword_0018" or "wpn_sword_0019" => (5, "second_attr_up"),
+        _ => (-1, "")
+    };
+
     public static readonly IReadOnlyDictionary<string,(HashSet<string> Base,HashSet<string> Trigger)> Suits=new Dictionary<string,(HashSet<string>,HashSet<string>)>(StringComparer.Ordinal)
     {
         ["suit_expend_spell01"]=(Keys("atk_up"),Keys("spell_dmg_up","duration","max_stack")),

@@ -17,25 +17,29 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
     private static string Text(EvidenceValue value) => CatalogValues.Text(CatalogValues.Or(value, new EvidenceText("")));
     public DamageShareResult Compute(IReadOnlyList<ReportHitInput> source, IReadOnlyList<EvidenceObject> windows,
         IReadOnlyList<EvidenceObject>? records = null, string? traceText = null, LiveAllocationCache? cache = null,
-        InkObservationInput? inkInput = null)
-        => ComputeCore(source, windows, records, traceText, cache, inkInput, ownsHits: false);
+        InkObservationInput? inkInput = null, bool summary = false)
+        => ComputeCore(source, windows, records, traceText, cache, inkInput, ownsHits: false, summary);
 
     internal DamageShareResult ComputeOwned(IReadOnlyList<ReportHitInput> source, IReadOnlyList<EvidenceObject> windows,
         IReadOnlyList<EvidenceObject> records, string? traceText, LiveAllocationCache? cache, InkObservationInput? inkInput, bool summary = false)
-        => ComputeCore(source, windows, records, traceText, cache, inkInput, ownsHits: true, retainImmutable: summary && cache is not null);
+        => ComputeCore(source, windows, records, traceText, cache, inkInput, ownsHits: true, summary);
 
     private DamageShareResult ComputeCore(IReadOnlyList<ReportHitInput> source, IReadOnlyList<EvidenceObject> windows,
-        IReadOnlyList<EvidenceObject>? records, string? traceText, LiveAllocationCache? cache, InkObservationInput? inkInput, bool ownsHits, bool retainImmutable = false)
+        IReadOnlyList<EvidenceObject>? records, string? traceText, LiveAllocationCache? cache, InkObservationInput? inkInput, bool ownsHits, bool summary)
     {
+        var retainImmutable = ownsHits && summary && cache is not null;
+        var itemDetails = resourceAttribution && !summary;
         if (retainImmutable) cache!.BeginOwned(source, windows, records ?? []);
         else cache?.Begin(source, windows, records ?? []);
         AllocationConditionIndex? conditions = null;
         AllocationWindowIndex? windowIndex = null;
+        StatusArtsIndex? statusArts = null;
         Dictionary<string, IReadOnlyList<EvidenceObject>>? byUid = null, byActor = null;
         void PrepareAllocation()
         {
             conditions ??= new AllocationConditionIndex(records);
             windowIndex ??= new AllocationWindowIndex(windows);
+            statusArts ??= new(windows, itemDetails);
             byUid ??= (records ?? []).GroupBy(record => Text(record.Get("uid")), StringComparer.Ordinal)
                 .ToDictionary(group => group.Key, group => (IReadOnlyList<EvidenceObject>)group.ToArray(), StringComparer.Ordinal);
             byActor ??= (records ?? []).GroupBy(record => Text(record.Get("target_actor_id")), StringComparer.Ordinal)
@@ -76,7 +80,8 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
                 var targets = new[] { Text(input.Evidence.Get("character_key")), Text(input.Evidence.Get("target_enemy_key")) }.Distinct(StringComparer.Ordinal);
                 var byTarget = targets.ToDictionary(target => target, target => conditions!.At(target, stamp), StringComparer.Ordinal);
                 var allocation = allocator.Allocate(new(input, currentWindows, records, byTarget, byUid, byActor, WindowIndices: windowIndex!.At(stamp))
-                    { TrackResources = resourceAttribution, WindowResetIndices = resetWindows, OwnsWindowBuffer = true, ConsumesHit = ownsHits && cache is null });
+                    { TrackResources = resourceAttribution, ItemDetails = itemDetails, StatusArts = statusArts,
+                        WindowResetIndices = resetWindows, OwnsWindowBuffer = true, ConsumesHit = ownsHits && cache is null });
                 hit = allocation.Hit; currentWindows = allocation.Windows;
                 // Cache hits and recorded ink bypass evaluation and leave the previous dirty set intact.
                 resetWindows = allocation.EvaluatedWindowIndices ?? resetWindows;

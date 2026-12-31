@@ -77,6 +77,26 @@ internal static partial class TraceV3Specs
         ]);
         check(prefix.HistoryEventContext().Select(e => e.Sequence).SequenceEqual([2L,3,4,5,6,8,9]),
             "Opening evidence keeps both formats' state changes but no orphan end or stale enable");
+
+        var passive = Obj("""{"template":"buff_chr_0015_lifeng_talent_1","buff_inst_id":"57","source_actor_id":"8","target_id":"8"}""");
+        var closed = Obj("""{"template":"buff_chr_0020_meurs_talent_0","buff_inst_id":"58","source_actor_id":"9","target_id":"9"}""");
+        var start = Obj("""{"phase":"start"}""");
+        prefix.Reset();
+        prefix.FeedEvents([
+            new(1,1,"buff_start",passive,empty), new(2,1,"buff_blackboard",instance,empty),
+            new(3,1,"buff_creation",proof,empty), new(4,2,"buff_apply",closed,empty),
+            new(5,2,"buff_end",closed,empty), new(6,2,"buff_apply",Obj("""{"buff_inst_id":"59","template":"other"}"""),empty),
+            new(7,3,"battle_timer",start,empty), new(8,4,"official_timer",start,empty)
+        ]);
+        check(prefix.HistoryEventContext().Select(e => e.Sequence).SequenceEqual([1L,2,3,8]),
+            "Two opening timers retain active permanent talent evidence without expired or unrelated buffs");
+        prefix.Reset();
+        prefix.FeedEvents([
+            new(1,1,"buff_apply",closed,empty), new(2,2,"battle_timer",start,empty),
+            new(3,2,"buff_end",closed,empty), new(4,3,"official_timer",start,empty)
+        ]);
+        check(prefix.HistoryEventContext().Select(e => e.Sequence).SequenceEqual([1L,3,4]),
+            "The matching apply and end across a packet timer remain paired");
     }
 
     private static void Bindings(Action<bool, string> check)

@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Resources;
 using System.Windows;
 using System.Windows.Media;
 using EndfieldLogs.Core.Allocation;
@@ -20,6 +21,8 @@ internal sealed partial class DamageOverlay : IOverlayModule
     private EvidenceObject settings = EvidenceView.Empty(), theme = EvidenceView.Empty(), message = EvidenceView.Empty();
     public string Type => "damage";
     internal bool ResourceAttribution { get; set; }
+    internal bool SelfAttribution { get; set; }
+    internal bool SupportAttribution { get; set; }
     public bool Connected { get; set; } = true;
     private bool recording;
     public void Configure(EvidenceObject settings, EvidenceObject theme) { this.settings = settings; this.theme = theme; grid = null; }
@@ -39,7 +42,7 @@ internal sealed partial class DamageOverlay : IOverlayModule
         if (previous.Get("snapshot") is not EvidenceObject before || next.Get("snapshot") is not EvidenceObject after)
             return EvidenceJson.PythonEquals(previous.Get("snapshot"), next.Get("snapshot"));
         if (ReferenceEquals(before, after)) return true;
-        var experimental = ResourceAttribution && !Source(next).Theory;
+        var experimental = (ResourceAttribution || SupportAttribution || SelfAttribution) && !Source(next).Theory;
         return (before.Fields.Count == 0) == (after.Fields.Count == 0)
             && EvidenceJson.PythonEquals(before.Get("battle"), after.Get("battle"))
             && EvidenceJson.PythonEquals(Participants(before, experimental), Participants(after, experimental))
@@ -47,10 +50,10 @@ internal sealed partial class DamageOverlay : IOverlayModule
             && EvidenceJson.PythonEquals(before.Get("snapshot_quality"), after.Get("snapshot_quality"));
     }
 
-    private static EvidenceValue Participants(EvidenceObject snapshot, bool experimental)
+    private EvidenceValue Participants(EvidenceObject snapshot, bool experimental)
     {
         if (!experimental) return snapshot.Get("participants");
-        var credits = snapshot.Get("resource_participants");
+        var credits = snapshot.Get(AttributionView.Select(ResourceAttribution, SupportAttribution, SelfAttribution).Participants());
         // Before the first hit the summary has only the loadout's zero rows. Both views can share them.
         if (credits is EvidenceArray { Items.Count: > 0 } || snapshot.Get("battle") is not EvidenceObject battle ||
             OverlayDrawing.Number(battle.Get("total_damage")) != 0) return credits;
@@ -78,7 +81,7 @@ internal sealed partial class DamageOverlay : IOverlayModule
         var metric = sizes.Metric;
         var total = OverlayDrawing.Number(battle.Get("total_damage"));
         var (history, theory, mode, label) = Source(message);
-        var experimental = ResourceAttribution && !theory;
+        var experimental = (ResourceAttribution || SupportAttribution || SelfAttribution) && !theory;
         var participants = Participants(snapshot, experimental);
         var rows = EvidenceView.Rows(participants).OrderByDescending(p => OverlayDrawing.Number(p.Get(metric)) ?? 0).Select(player =>
         {
@@ -105,12 +108,14 @@ internal sealed partial class DamageOverlay : IOverlayModule
         var height = sizes.Header + sizes.Heading + Math.Max(1, rows.Length) * sizes.RowHeight + sizes.Footer;
         var quality = snapshot.Get("quality_summary") as EvidenceObject ?? snapshot.Get("snapshot_quality") as EvidenceObject ?? EvidenceView.Empty();
         var detail = message.Get("error") is not EvidenceNull ? "分析异常" : theory ? "本地估算" : snapshot.Fields.Count == 0 ? "等待战斗数据"
-            : experimental && participants is not EvidenceArray ? "等待附着贡献"
+            : experimental && participants is not EvidenceArray ? (SupportAttribution || SelfAttribution ? "等待贡献计算" : "等待附着贡献")
             : EvidenceView.Text(quality.Get("status")) switch { "verified" => "已验证", "provisional" => "暂定", "unavailable" => "证据不可用", _ => "质量未知" };
-        var status = (recording ? "记录中" : "未记录") + " · " + mode + (experimental ? " · 附着贡献" : "") + " · " + detail;
+        var status = (recording ? "记录中" : "未记录") + " · " + mode + (experimental
+            ? " · " + string.Join("＋", new[] { SupportAttribution ? "直伤" : null, ResourceAttribution ? "附着" : null,
+                SelfAttribution ? "自拐" : null }.OfType<string>()) : "") + " · " + detail;
         if (!Connected) status += " / 连接断开";
         if (label.Length > 0 && label != mode) status += " · " + label;
-        var qualityTip = theory ? "模拟数据，不应用实验性资源分配" :
+        var qualityTip = theory ? "模拟数据，使用普通分配" :
             string.Join("\n", new[] { "rdps", "timing" }.Select(key => key + "：" + EvidenceView.Exact(quality.Get(key))));
         var action = history ? new Rect(sizes.Width - 10 - sizes.ActionWidth, height - sizes.Footer + 3,
             sizes.ActionWidth, sizes.Footer - 6) : Rect.Empty;

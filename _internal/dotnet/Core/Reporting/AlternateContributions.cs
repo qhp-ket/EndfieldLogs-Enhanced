@@ -5,35 +5,45 @@ using EndfieldLogs.Core.Resources;
 
 namespace EndfieldLogs.Core.Reporting;
 
-// A live batch owns one immutable ordinary ledger. Only the latest requested overlay totals are retained.
+// A live batch owns one immutable ordinary ledger. Retain at most one set of totals per requested view.
 internal sealed record ResourceEvidence(DamageShareResult Ordinary, ContributionSources Sources,
     IReadOnlyList<EvidenceObject> Records, IReadOnlyList<EvidenceObject> Signals, ResourceStamp[]? Stamps = null)
 {
-    private (ResourceWeights Weights, AlternateContributions Result)? latest;
-    internal ResourceWeights? SummaryWeights => latest?.Weights;
+    private DamageShareResult? selfLedger;
+    private readonly Dictionary<AttributionViews, (ResourceWeights Weights, AlternateContributions Result)> summaries = [];
 
-    internal AlternateContributions Summary(ResourceWeights weights)
+    internal AlternateContributions Summary(ResourceWeights weights, out bool calculated)
     {
-        if (latest is { } previous && previous.Weights == weights) return previous.Result;
+        calculated = !summaries.TryGetValue(weights.Views, out var previous) || previous.Weights != weights;
+        if (!calculated) return previous.Result!;
         var result = Calculate(weights, summary: true);
-        latest = (weights, result);
+        summaries[weights.Views] = (weights, result);
         return result;
     }
 
     internal AlternateContributions Calculate(ResourceWeights weights, bool summary = false)
     {
-        var other = Sources.WithResources(summary);
-        var adjusted = ResourceAllocation.Apply(Ordinary, Records, Signals, weights, other, totalsOnly: summary, stamps: Stamps);
-        return new(adjusted.Totals, other, other.ResourceHits.ToDictionary(index => index,
-            index => (EvidenceObject)adjusted.Hits[index].Evidence.Get("rdps_contributions")));
+        var resources = weights.Views.UsesResources();
+        var root = weights.Views.UsesSelf() ? (selfLedger ??= SelfBuffAllocation.Apply(Ordinary)) : Ordinary;
+        var baseline = weights.Views.UsesSupport() ? SupportAllocation.Apply(root, weights.DirectPercent, resources) : root;
+        var other = ReferenceEquals(baseline, Ordinary) && resources ? Sources.WithResources(summary) :
+            new ContributionSources(baseline.Hits, resources, summary);
+        var adjusted = resources ? ResourceAllocation.Apply(baseline, Records, Signals, weights, other,
+            totalsOnly: summary, stamps: Stamps) : baseline;
+        IEnumerable<int> changed = other.ResourceHits;
+        if (!summary && !ReferenceEquals(baseline, Ordinary))
+            changed = changed.Union(Enumerable.Range(0, baseline.Hits.Count)
+                .Where(index => !ReferenceEquals(baseline.Hits[index].Evidence, Ordinary.Hits[index].Evidence)));
+        return new(adjusted.Totals, other, changed.ToDictionary(index => index,
+            index => (EvidenceObject)adjusted.Hits[index].Evidence.Get("rdps_contributions")), ReferenceEquals(root, Ordinary) || summary ? null : root.Hits);
     }
 }
 
-// Share all hit evidence. Keep the experimental breakdown only for the hits that actually used a resource.
+// Share all hit evidence. Keep the experimental breakdown only for the hits changed by this view.
 internal sealed record AlternateContributions(IReadOnlyDictionary<string, double> Totals, ContributionSources Sources,
-    IReadOnlyDictionary<int, EvidenceObject> ChangedHits)
+    IReadOnlyDictionary<int, EvidenceObject> ChangedHits, IReadOnlyList<ReportHitInput>? SelfHits = null)
 {
-    internal EvidenceObject Attach(EvidenceObject snapshot)
+    internal EvidenceObject Attach(EvidenceObject snapshot, AttributionViews view = AttributionViews.Resource)
     {
         if (snapshot.Get("participants") is not EvidenceArray participants ||
             snapshot.Get("battle") is not EvidenceObject battle) return snapshot;
@@ -58,7 +68,7 @@ internal sealed record AlternateContributions(IReadOnlyDictionary<string, double
         }
         return new(new Dictionary<string, EvidenceValue>(snapshot.Fields)
         {
-            ["resource_participants"] = new EvidenceArray(actors),
+            [view.Participants()] = new EvidenceArray(actors),
         });
     }
 }

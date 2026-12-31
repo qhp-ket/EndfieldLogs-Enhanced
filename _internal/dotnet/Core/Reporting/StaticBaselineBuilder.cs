@@ -7,7 +7,11 @@ namespace EndfieldLogs.Core.Reporting;
 
 public sealed record StaticBaselineResult(IReadOnlyDictionary<string,EvidenceObject> Loadouts,bool LoadoutStale,
     IReadOnlyDictionary<string,double> StaticArtsStrength,IReadOnlyList<ReportHitInput> Hits,
-    IReadOnlyDictionary<string,HashSet<string>> ActiveSuits,IReadOnlyDictionary<string,string> ActiveWeapons);
+    IReadOnlyDictionary<string,HashSet<string>> ActiveSuits,IReadOnlyDictionary<string,string> ActiveWeapons)
+{
+    internal IReadOnlyDictionary<string, AbilityContribution>? Abilities { get; init; }
+    internal IReadOnlyDictionary<string, EvidenceObject>? ArtsItems { get; init; }
+}
 
 /// <summary>Attach proven static sources and observed base attack without retiring unresolved passives.</summary>
 public sealed class StaticBaselineBuilder(BattleLoadoutResolver loadouts,StaticMultiplierDeriver multipliers,
@@ -24,18 +28,21 @@ public sealed class StaticBaselineBuilder(BattleLoadoutResolver loadouts,StaticM
     public static StaticBaselineBuilder Load(ResourceFiles files)=>new(BattleLoadoutResolver.Load(files),StaticMultiplierDeriver.Load(files),
         StaticArtsStrengthDeriver.Load(files),new(files));
 
-    public StaticBaselineResult Prepare(ReportBaselineInput input,BigInteger firstHitMs)
-        => PrepareCore(input, firstHitMs, ownsHits: false);
+    public StaticBaselineResult Prepare(ReportBaselineInput input, BigInteger firstHitMs,
+        IReadOnlyList<EvidenceObject>? records = null, bool itemDetails = false)
+        => PrepareCore(input, firstHitMs, ownsHits: false, records: records, itemDetails: itemDetails);
 
-    internal StaticBaselineResult PrepareOwned(ReportBaselineInput input,BigInteger firstHitMs,LiveHitPreparationCache? cache = null)
-        => PrepareCore(input, firstHitMs, ownsHits: true, cache);
+    internal StaticBaselineResult PrepareOwned(ReportBaselineInput input, BigInteger firstHitMs,
+        LiveHitPreparationCache? cache = null, IReadOnlyList<EvidenceObject>? records = null, bool itemDetails = false)
+        => PrepareCore(input, firstHitMs, ownsHits: true, cache, records, itemDetails);
 
-    private StaticBaselineResult PrepareCore(ReportBaselineInput input,BigInteger firstHitMs,bool ownsHits,LiveHitPreparationCache? cache = null)
+    private StaticBaselineResult PrepareCore(ReportBaselineInput input,BigInteger firstHitMs,bool ownsHits,
+        LiveHitPreparationCache? cache = null, IReadOnlyList<EvidenceObject>? records = null, bool itemDetails = false)
     {
         var first=input.Hits.FirstOrDefault()?.Evidence;
         var anchor=first is null ? firstHitMs : Int(first.Fields.GetValueOrDefault("ts_ms") ?? throw new KeyNotFoundException("ts_ms"));
         var line=first is null ? BigInteger.Zero : Int(CatalogValues.Or(first.Get("line_no"),new EvidenceInteger(0)));
-        var selected=loadouts.Select(input.Loadouts.Groups,input.Loadouts.Fallback,anchor,line.IsZero ? null : line)
+        var selected=loadouts.Select(input.Loadouts.Groups,input.Loadouts.Fallback,anchor,line.IsZero ? null : line,out var battleStart)
             .ToDictionary(pair=>pair.Key,pair=>pair.Value,StringComparer.Ordinal);
         var observed=input.Hits.Select(hit=>Text(hit.Evidence.Get("character_key")))
             .Where(key=>key.StartsWith("chr_",StringComparison.Ordinal)).ToHashSet(StringComparer.Ordinal);
@@ -57,14 +64,32 @@ public sealed class StaticBaselineBuilder(BattleLoadoutResolver loadouts,StaticM
             foreach(var entry in derived.Entries) sum+=BuffEvidence.OptionalFloat(entry.Get("rate")) ?? 0;
             staticArts[key]=sum;
         }
-        cache?.Begin(this,selected);
+        var hitRows = selected;
+        if (stale && battleStart != null && battleStart.Fields.Keys.All(observed.Contains))
+        {
+            // A trial member can have no loadout. Keep only independently proven arts
+            // from this battle's own slots, without carrying any older equipment forward.
+            hitRows = new(StringComparer.Ordinal);
+            foreach (var (key, value) in battleStart.Fields)
+            {
+                if (value is not EvidenceObject slot || Text(slot.Get("character_key")) != key) continue;
+                var current = multipliers.Derive(loadouts.WithoutMismatchedWeaponSkills(slot)).Loadout;
+                var entries = arts.Derive(current).Entries;
+                if (entries.Count == 0) continue;
+                staticArts[key] = entries.Sum(entry => BuffEvidence.OptionalFloat(entry.Get("rate")) ?? 0);
+                hitRows[key] = BuffEvidence.Object(("static_arts_strength_entries", new EvidenceArray(entries.ToArray())));
+            }
+        }
+        var abilities = selected.ToDictionary(pair => pair.Key, pair => AbilityContribution.From(pair.Value, multipliers, itemDetails));
+        var states = AbilityTalents.Select(observed, records ?? [], activeWeapons.ContainsValue(TimedWeaponAbility.Weapon));
+        cache?.Begin(this, hitRows, states);
         var hits=new List<ReportHitInput>(input.Hits.Count);
         foreach(var hitInput in input.Hits)
         {
             ReportHitInput PrepareHit()
             {
                 var hit=ownsHits ? FrozenEvidence.OwnedMutableRoot(hitInput.Evidence) : (EvidenceObject)BuffEvidence.Clone(hitInput.Evidence);var fields=Fields(hit);
-                var character=Text(hit.Get("character_key"));var row=cache?.Loadout(character) ?? selected.GetValueOrDefault(character) ?? Empty;
+                var character=Text(hit.Get("character_key"));var row=cache?.Loadout(character) ?? hitRows.GetValueOrDefault(character) ?? Empty;
                 fields["static_multiplier_entries"]=new EvidenceArray(Entries(row,"static_multiplier_entries").Items.ToArray());
                 fields["rdps_unresolved_static_multiplier_sources"]=new EvidenceArray(Entries(row,"rdps_unresolved_static_multiplier_sources").Items.ToArray());
                 fields["static_arts_strength_entries"]=Entries(row,"static_arts_strength_entries");
@@ -75,26 +100,15 @@ public sealed class StaticBaselineBuilder(BattleLoadoutResolver loadouts,StaticM
                 var flatEntries=new EvidenceArray(flat.Cast<EvidenceValue>().ToArray());
                 fields["static_flat_attack_entries"]=cache is null ? BuffEvidence.Clone(flatEntries) : FrozenEvidence.CopyOwned(flatEntries);
                 var level=CatalogValues.Or(hit.Get("attacker_stats_level"),row.Get("character_level"));
-                var baseStats=characters.Get(character,level is EvidenceInteger exact ? exact.Value : null) ?? Empty;
+                var exactLevel = (level as EvidenceInteger)?.Value;
+                var baseStats = characters.Get(character,exactLevel) ?? characters.AmbiguousLevelTypes(character,exactLevel) ?? Empty;
                 var basic=BuffEvidence.OptionalFloat(hitInput.BasicAttributes.GetValueOrDefault(2) ?? EvidenceNull.Value)
                     ?? BuffEvidence.OptionalFloat(baseStats.Get("atk"));
                 var weapon=BuffEvidence.OptionalFloat(row.Get("weapon_base_atk"));
                 if(basic is >0 && weapon is >0) fields["base_attack_for_percent"]=new EvidenceReal(basic.Value+weapon.Value);
-                double? Attribute(EvidenceValue type)
-                {
-                    if(type is EvidenceObject or EvidenceArray) throw new InvalidCastException("Unhashable character attribute type");
-                    foreach(var (key,value) in hitInput.Attributes)
-                        if(EvidenceJson.PythonEquals(new EvidenceInteger(key),type)) return BuffEvidence.OptionalFloat(value);
-                    return null;
-                }
-                var main=Attribute(baseStats.Get("main_attr_type"));var sub=Attribute(baseStats.Get("sub_attr_type"));
-                var mainScale=Attribute(new EvidenceInteger(78));var subScale=Attribute(new EvidenceInteger(79));
-                if(main is >=0 && sub is >=0 && mainScale is >=0 && subScale is >=0)
-                {
-                    var mainInteger=new BigInteger(main.Value);var subInteger=new BigInteger(sub.Value);
-                    // Python converts the truncated integer back to double for each multiplication.
-                    fields["attack_ability_factor"]=new EvidenceReal(1.0+(double)mainInteger*mainScale.Value+(double)subInteger*subScale.Value);
-                }
+                AbilityContribution.Attach(hitInput, baseStats, abilities.GetValueOrDefault(character), fields,
+                    AbilityTalents.Rate(hit, states), activeWeapons.GetValueOrDefault(character) == TimedWeaponAbility.Weapon
+                        ? TimedWeaponAbility.Rate(hit, states) : default);
                 return hitInput with { Evidence=hit };
             }
             hits.Add(cache is null ? PrepareHit() : cache.Prepare(hitInput,PrepareHit));
@@ -102,6 +116,7 @@ public sealed class StaticBaselineBuilder(BattleLoadoutResolver loadouts,StaticM
         IReadOnlyList<ReportHitInput> annotated = hits;
         if(cache is null) EnemyHpEvidence.AnnotateOwned(hits.Select(hit=>hit.Evidence).ToArray());
         else annotated=cache.Annotate(hits);
-        return new(selected,stale,staticArts,annotated,activeSuits,activeWeapons);
+        return new(selected,stale,staticArts,annotated,activeSuits,activeWeapons)
+            { ArtsItems = Allocation.StatusItems.StaticSources(hitRows, itemDetails), Abilities = abilities };
     }
 }

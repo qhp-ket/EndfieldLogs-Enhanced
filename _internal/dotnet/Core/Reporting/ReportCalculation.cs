@@ -52,8 +52,9 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         string? traceText, bool includeDebug, CancellationToken cancellationToken, LiveAllocationCache? cache, bool summary, bool ownsHits)
     {
         cancellationToken.ThrowIfCancellationRequested();
-        var prepared = ownsHits ? baseline.PrepareOwned(input.Baseline, startMs, summary ? cache?.HitPreparation : null)
-            : baseline.Prepare(input.Baseline, startMs);
+        var itemDetails = !summary && (resourceAttribution || retainResourceEvidence);
+        var prepared = ownsHits ? baseline.PrepareOwned(input.Baseline, startMs, summary ? cache?.HitPreparation : null, input.Records, itemDetails)
+            : baseline.Prepare(input.Baseline, startMs, input.Records, itemDetails);
         cancellationToken.ThrowIfCancellationRequested();
         var hitEvidence = prepared.Hits.Select(hit => hit.Evidence).ToArray();
         var assembled = ownsHits ? windows.BuildOwned(input.Records, hitEvidence, endMs,
@@ -67,11 +68,17 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
             : buffEvents?.Build(assembled.Records, assembled.Windows, startMs, endMs);
         var records = described?.Records ?? assembled.Records;
         cancellationToken.ThrowIfCancellationRequested();
-        var allocated = ownsHits ? ledger.ComputeOwned(hits, assembled.Windows, records, traceText, cache, input.Ink, summary)
-            : ledger.Compute(hits, assembled.Windows, records, traceText, cache, input.Ink);
+        var allocationWindows = assembled.Windows;
+        if (resourceAttribution || retainResourceEvidence)
+        {
+            allocationWindows = StatusItems.WithSources(allocationWindows, prepared.ArtsItems);
+            allocationWindows = AbilitySources.WithSources(allocationWindows, input.Baseline.AbilityPanels, prepared);
+        }
+        var allocated = ownsHits ? ledger.ComputeOwned(hits, allocationWindows, records, traceText, cache, input.Ink, summary)
+            : ledger.Compute(hits, allocationWindows, records, traceText, cache, input.Ink, summary);
         cancellationToken.ThrowIfCancellationRequested();
         var sources = new ContributionSources(allocated.Hits, resourceAttribution, summary,
-            ownsHits && summary ? cache?.HitAccounting.Direct : null);
+            ownsHits && summary ? cache?.HitAccounting.Direct : null, ownsHits && summary ? cache?.HitAccounting.Items : null);
         ResourceEvidence? evidence = null;
         if (resourceAttribution) allocated = ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources, stamps: input.ResourceStamps);
         else if (retainResourceEvidence)

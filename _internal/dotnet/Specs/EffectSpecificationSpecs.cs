@@ -22,6 +22,23 @@ internal static class EffectSpecificationSpecs
             return new(approval, new(roots, zones, approval), new(roots));
         }
         var original = EvidenceJsonSignature.Sorted(record);
+        const string talent = "buff_chr_0037_minghe_talent_2_effectbuff";
+        roots[talent] = Obj("""
+            {"damageModifier":[],"attributeModifier":{"isConvertedAttribute":false,"attributeModifiers":[
+            {"attributeType":"PhysicalAndSpellInflictionEnhance","formulaItem":"BaseAddition","modifyAttributeType":"Specific",
+            "param":{"useBlackboardKey":true,"blackboardKey":"yuanshi_add"}}]}}
+            """);
+        var artsCatalog = Catalog(Obj("{}"));
+        var team = Obj("""
+            {"event_key":"buff_chr_0037_minghe_talent_2_effectbuff","source_character_key":"chr_0037_minghe",
+             "target_character_key":"chr_0029_pograni","bb_values":{"yuanshi_add":45,"duration":20}}
+            """);
+        var wrong = new EvidenceObject(new Dictionary<string,EvidenceValue>(team.Fields)
+            { ["source_character_key"] = new EvidenceText("chr_other") });
+        check(artsCatalog.CollectStatic(team).Effects is [var arts] && arts.Get("rate") is EvidenceReal { Value: 45 }
+            && arts.Get("external_rdps_allowed") is EvidenceBoolean { Value: true }
+            && artsCatalog.CollectStatic(wrong).Effects.All(row => row.Get("external_rdps_allowed") is not EvidenceBoolean { Value: true }),
+            "Only Minghe's own typed team talent authorizes external arts at the observed point value");
         var self = Catalog(Obj("{}")).CollectStatic(record);
         check(self.Effects is [var own] && own.Get("external_rdps_allowed") is EvidenceBoolean { Value: false }
             && own.Get("rdps_whitelist_keys") is EvidenceArray { Items.Count: 0 },
@@ -67,6 +84,18 @@ internal static class EffectSpecificationSpecs
                "damageProcessors":[{"$type":"Beyond.Gameplay.Core.DamageScaleProcessor","side":"Defender","zoneName":"NormalCalcZone","addition":{"useBlackboardKey":true,"blackboardKey":"rate"}}]}],
              "attributeModifier":{"isConvertedAttribute":false,"attributeModifiers":[]}}
             """);
+        roots["buff_common_pulse_cryst_triggered"] = roots["conduct"];
+        roots["buff_common_pulse_fire_triggered"] = roots["conduct"];
+        roots["buff_common_pulse_natural_triggered"] = root;
+        var variants = Catalog(Obj("""
+            {"verified_effects":{"buff_common_pulse_pulse_conduct_triggered_do":{
+             "aliases":["buff_common_pulse_cryst_triggered"],"effects":[{"zone":"vuln_taken","element":"all","bb_key":"rate"}]}}}
+            """));
+        var same = Obj("""{"event_key":"buff_common_pulse_fire_triggered","bb_values":{"rate":0.2,"enhanced":1}}""");
+        var different = Obj("""{"event_key":"buff_common_pulse_natural_triggered","bb_values":{"rate":0.2,"enhanced":1}}""");
+        check(variants.CollectStatic(same).Effects.Count(e => e.Get("external_rdps_allowed") is EvidenceBoolean {Value:true}) == 2
+            && variants.CollectStatic(different).Effects.All(e => e.Get("external_rdps_allowed") is not EvidenceBoolean {Value:true}),
+            "Conduct variants share approval only for identical typed modifiers");
         var conductCatalog = Catalog(Obj("""{"verified_effects":{"conduct":{"effects":[{"zone":"vuln_taken","element":"all","bb_key":"rate"}]}}}"""));
         foreach (var flag in new[] { "1", "0", "null" })
         {

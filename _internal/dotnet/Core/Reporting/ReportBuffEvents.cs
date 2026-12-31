@@ -244,7 +244,8 @@ public sealed class ReportBuffEvents(IReadOnlyDictionary<string, EvidenceObject>
                     var end = BigInteger.Min(endMs, index + 1 < states.Length ? Int(states[index + 1].Get("ts_ms")) : endMs);
                     if (end < start) continue;
                     var total = resolved ? PythonFloatSum.Sum(values.Select(value => value!.Value)) : 0;
-                    var segment = Segment(start, end, effect, resolved ? new EvidenceReal(-total) : EvidenceNull.Value, "packet_refresh");
+                    var source = state.Get("source") is EvidenceText { Value: "packet_bb_creation" } ? "packet_bb_creation" : "packet_refresh";
+                    var segment = Segment(start, end, effect, resolved ? new EvidenceReal(-total) : EvidenceNull.Value, source);
                     segment["zone"] = TextValue("res");
                     segment["element"] = effect.Get("element");
                     segment["rate_unit"] = TextValue("resistance_points");

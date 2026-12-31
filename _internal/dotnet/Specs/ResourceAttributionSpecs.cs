@@ -17,6 +17,7 @@ internal static partial class ResourceAttributionSpecs
 
     internal static void Run(Action<bool,string> check)
     {
+        SelfBuffs(check);
         ConversionChains(check);
         IndependentLevels(check);
         ResourceTiming(check);

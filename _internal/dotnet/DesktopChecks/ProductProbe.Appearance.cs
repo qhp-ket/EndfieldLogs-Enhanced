@@ -49,7 +49,13 @@ internal static partial class ProductProbe
                     }
                     if (dialog is BattleSummaryWindow summary)
                     {
-                        check(key + "_core_statistics", summary.Participants.Columns.Count == 6
+                        check(key + "_core_statistics", summary.Participants.Columns.Select(c => c.SortMemberPath).SequenceEqual(new[]
+                            {
+                                nameof(ParticipantRow.Name), nameof(ParticipantRow.Damage), nameof(ParticipantRow.RDamage),
+                                nameof(ParticipantRow.Dps), nameof(ParticipantRow.RDps), nameof(ParticipantRow.CritRate),
+                                nameof(ParticipantRow.Spent), nameof(ParticipantRow.Recovered), nameof(ParticipantRow.Refunded),
+                                nameof(ParticipantRow.Net), nameof(ParticipantRow.HeavyExecution)
+                            })
                             && summary.Participants.Items.OfType<ParticipantRow>().Single() is { Damage: 200, RDamage: 200 });
                         if (!dark) check(key + "_restores_column_width", summary.Participants.Columns[1].Width.Value == 173);
                         summary.Participants.Columns[1].Width = 173; summary.UpdateLayout();
@@ -94,7 +100,7 @@ internal static partial class ProductProbe
                 var skillCell = Descendants<DataGridCell>(analysis.SkillsPage.Table).First();
                 check(mode + "_skills_table_text", skillCell.Foreground is SolidColorBrush cellInk && (dark ? cellInk.Color.R > 180 : cellInk.Color.R < 100));
                 Screenshot(analysis, Path.ChangeExtension(output, "." + mode + "-skills.png"));
-                tabs.SelectedIndex = 2; analysis.UpdateLayout(); Screenshot(analysis, Path.ChangeExtension(output, "." + mode + "-enemies.png")); tabs.SelectedIndex = 0; analysis.UpdateLayout();
+                tabs.SelectedItem = analysis.EnemyPage.Parent; analysis.UpdateLayout(); Screenshot(analysis, Path.ChangeExtension(output, "." + mode + "-enemies.png")); tabs.SelectedIndex = 0; analysis.UpdateLayout();
                 Dialog(mode + "-display", () => Descendants<Button>(analysis).Single(button => Equals(button.Content, "显示设置")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent)),
                     dialog => dialog.Title == "显示设置", dark);
                 Dialog(mode + "-lanes", () => analysis.EditRoleLanes("chr_0001_test"), dialog => dialog is RoleLanesWindow, dark);

@@ -145,10 +145,10 @@ internal static partial class ResourceAttributionSpecs
             "Last Rite keeps the ultimate multiplier and rejects an unbound child or foreign provider");
         var state = new HitAllocation(new(Ordinary(Hit(actor+"_ultimate_skill",actor,
             """ "dpd_raw":{"def_zones":[1,1,1,1,1,1.32]}, """)).Hits[0], [])) {
-            Attacker = actor, ResourceEffects = [new(3, "fragile", actor, .08, .08)] };
+            Attacker = actor, ResourceEffects = [new(3, "fragile", actor, .08, .08, true, null, LastRiteTalent.Child)] };
         state.SelfByZone["fragile"] = .08;
         state.ExternalSums["fragile"] = .20;
-        ResourceAllocation.RecordEffects(state);
+        StatusSettlement.Apply(state, new(1, 50000, 0, new Dictionary<string,double> { [actor] = 50000 }));
         var measured = ResourceAllocation.Apply(Ordinary(state.Hit),rows);
         check(Math.Abs(measured.Totals[Provider] - 25000 * .08 / 1.12) < 1e-6,
             "Last Rite uses the observed amplified denominator after removing unrelated external vulnerability");

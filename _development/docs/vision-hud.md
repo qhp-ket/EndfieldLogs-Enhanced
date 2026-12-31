@@ -11,7 +11,7 @@
 | 连携 CD | `combo_snapshot` v2 | `VisionEngine` 的四槽证据与 `VisionSlotTracker` |
 | 终结技 | `ultimate_snapshot` v1 | `UltimateDial` 与 `ChargeTrack` |
 | 特殊资源 | `resource_snapshot` v1 | `ResourceIcons`、`StackBadge`、`HudTimers` |
-| BUFF 倒计时 | `buff_duration_snapshot` v1 | 战斗事件与本地效果表，无需画面捕获 |
+| BUFF 监控 | `buff_duration_snapshot` v1 | 战斗事件与本地效果表，无需画面捕获 |
 
 - 「图像识别与队伍」使用非模态窗口，重复打开时复用已有窗口。校准期间浮窗仍能接收拖动和缩放操作，锁定与穿透设置照常生效。保存只提交识别与队伍配置，取消或关闭时恢复已保存的配置并释放预览。
 - `Runtime/Vision/VisionService` 独占一个捕获后端。单次取得最新帧，计算可用画面，按需共享像素只读视图。预览页可单独请求连携校准和缩略图。识别结束先归还帧，再通知界面。画面和识别结果均不写入 trace、历史分析、简报或贡献账本。
@@ -53,11 +53,13 @@ python -B _development/tools/build_ultimate_rules.py ../references/akedata-axis 
 
 `HudClock` 使用战斗操作的 `client_tick_tms` 标记每次效果变更，批量送达的事件各自保留原始时刻。战斗时钟采样和心跳的 `logical_ts` 推进显示时间，迟到的采样不会倒拨时钟。两次采样间沿用上次读数，连携减速和暂停都由游戏时钟反映。首个有效采样到达前按扣除明确暂停的经过时间计时。
 
-`BuffDurations` 从本地表、黑板和套装编号获取名称、时长和生效层数上限。独立计时的效果按来源和目标实例分组。每批只发布一份 `rows`，保留可识别、明确限时且仍生效的效果，以及队伍 `party`、主控 `controlled`。`stack_group` 标记快照中各自计时的同组层，`enemy_bonus` 标记已确认的敌方受伤增益。后端不按范围、显示顺序或行数截断。
+`BuffDurations` 从本地表、黑板和套装编号获取名称、时长和生效层数上限。独立计时的效果按来源和目标实例分组。每批发布一份共享快照，包含常规计时 `rows`、队伍 `party`、按队伍位置排列的 `slots`（空位保留）、主控 `controlled` 和独立的 `wolf_blood`。`stack_group` 标记快照中各自计时的同组层，`enemy_bonus` 标记已确认的敌方受伤增益。后端不按范围、显示顺序或行数截断。
 
 破防及电磁、灼热、寒冷、自然附着使用 `EnhanceAndRefresh`。首层的有效 UID 绑定目标实例与模板，后续 `uint.MaxValue` 占位记录按目标和模板找回原实例。每次追加均刷新同一个起点，优先使用本次观测的 `duration`，没有新时长时沿用原值。`layer_count` 受本地表层数上限约束，来源显示最近施加者。结束后清除绑定，孤立的占位记录不会新建计时。`enemy_attachment` 单独标记队伍施加给敌方的共享附着。
 
-`BuffRows` 过滤总时长不足 1 秒的效果、展示噪声和单独创建持续状态的触发动作，按未取整的剩余时间给每个目标的各层重新编号。全队要求至少两名已知成员，同一来源、效果和层号覆盖所有人。主控只看当前干员。两者都包含已识别的敌方受伤增益和共享附着。主控来自 ATB 的 `owner_id` 和近期画面识别，同时可用时优先画面。仅启用 BUFF 不会启动图像捕获。各窗口筛选后合并同层、同来源、同名且显示时间一致的队友项，最后取 1–12 行。
+狼之绯的狼血由 `WolfBlood` 按持有者和实例 UID 追踪。`buff_wpn_sword_0022_layer` 每个生效实例贡献一层，层数上限取 `max_stack`（缺失时为 16）。只有收到 `buff_wpn_sword_0022_final` 和有效的 `duration` 才显示满层剩余时间，提前结束时立即撤下。满层期间继续跟踪新层。特定监控置顶，不受倒计时筛选和条数限制。没有狼血时不保留空行。仅监控狼血且隐藏标题栏时，空窗保持透明。
+
+`BuffRows` 过滤总时长不足 1 秒的效果、展示噪声和单独创建持续状态的触发动作，按未取整的剩余时间给每个目标的各层重新编号。全队要求至少两名已知成员，同一来源、效果和层号覆盖所有人。我方还可选主控、指定位置（可多选）、任意队员或不显示。敌方按 `enemy` 独立筛选，不受我方范围限制。主控来自 ATB 的 `owner_id` 和近期画面识别，同时可用时优先画面。仅启用 BUFF 不会启动图像捕获。各窗口筛选后合并同层、同来源、同名且显示时间一致的队友项，最后取 1–12 行。
 
 `BuffDurationOverlay` 用效果代码、名称、来源和目标匹配前后两次可见行。新效果、顺序改变和续时使用 180 ms 的短距离滑动，按新位置裁剪和命中。正常倒计时不重启动画，首次显示、重连、重新配置和关闭系统动画时直接定位。滑动结束后停止请求额外帧。
 
@@ -70,7 +72,7 @@ python -B _development/tools/build_ultimate_rules.py ../references/akedata-axis 
 | `--check-pages <结果.json>` | 设置、手动身份与潜能、深浅主题和窄布局 |
 | `--check-hud-render <结果.json>` | 离屏绘制、主题、就绪、失效、切换与特效 |
 | `--check-hud <计划.json> <结果.jsonl>` | 本地图片或解码后的 BGRA 视频流，逐帧输出各识别器与合并读数 |
-| `--check-hud-buffs <session文件> <结果.json>` | 按相同输入逐条核对有无计时回调时的结构化事件，只保存统计汇总 |
+| `--check-hud-buffs <session文件> <结果.json> [--screenshots]` | 逐条核对启用监控前后的结构化事件，默认只保存统计汇总。加上 `--screenshots` 后，在符合采样条件时另存狼血叠层、满层、消失三种状态的深色浮窗截图 |
 | `--benchmark-hud <计划.json> <结果.json>` | 同一批常驻图片、不激活的透明窗口、单进程 CPU、内存与提交延迟 |
 | `--check-overlay-lifetime <结果.json>` | 透明窗口启停、穿透、锁定、工厂释放、动画停止及硬件／软件目标对照 |
 | `--probe-vision-lifetime <结果.json> reuse-item` | 合成窗口的真实 WGC 捕获，连续识别、切换模块和完整重启分开核对 |

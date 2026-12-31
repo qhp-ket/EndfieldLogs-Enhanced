@@ -2,6 +2,7 @@ using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Effects;
 using EndfieldLogs.Core.Ingestion;
+using EndfieldLogs.Core.Reporting;
 
 namespace EndfieldLogs.Core.Allocation;
 
@@ -163,7 +164,7 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
         }
         if (zone == "crit") return Reject("crit_not_allocated");
         if (!Zones.Contains(zone)) return Reject(zone == "res" ? "resistance_counterfactual_unresolved" : "utility_not_allocated");
-        if (zone == "arts_strength" && !state.ArtsStrength.Observed) return Reject("arts_strength_only_affects_anomaly_damage");
+        if (zone == "arts_strength" && !state.ArtsStrength.Observed && state.ThunderRatio == 0) return Reject("arts_strength_only_affects_anomaly_damage");
         if (matched.Rate <= 0) return false;
         if (!EffectConditions.AppliesToHit(effect, state.Element, state.School))
         {
@@ -194,7 +195,9 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
     private void Record(HitAllocation state, Candidate candidate, EvidenceObject effect, Matched matched)
     {
         IReadOnlyList<ArtsEffectSource> sources;
-        if (candidate.Enemy)
+        var key = Text(candidate.Window.Get("event_key"));
+        var enhancedStatus = candidate.Enemy && StatusArtsIndex.Applies(key, matched.Zone);
+        if (candidate.Enemy && !enhancedStatus)
         {
             var attributed = ArtsEffectAttribution.Attribute(candidate.Window, effect, state.Windows);
             // Provenance can evaluate historical windows outside this hit's time candidates.
@@ -223,16 +226,25 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
                 state.Attacker == Resources.SiCombo.Actor && Text(candidate.Window.Get("event_key")) == Resources.SiCombo.Potential)
                 state.SiAttackIncluded += source.Rate;
             var record = state.IncludeDebug ? debug.ArtsProvenance(candidate.Window, effect, source.Provider, source.Rate, source.Provenance, self ? "self" : "external") : null;
-            Resources.StatusCredit? resource = null;
-            if (state.Input.TrackResources && candidate.Enemy && source.Provider == candidate.Source &&
-                Resources.ResourceRules.StatusEffect(Text(candidate.Window.Get("event_key")), state.Element ?? "", source.Provider))
+            StatusCredit? resource = null;
+            var track = state.Input.TrackResources && candidate.Enemy && source.Provider == candidate.Source &&
+                Resources.ResourceRules.StatusEffect(key, state.Element ?? "", source.Provider);
+            var arts = enhancedStatus ? (state.Input.StatusArts ?? new(state.Windows)).At(candidate.Window, state.StackPolicy) : null;
+            if (track || arts != null)
             {
                 resource = new((int)Resources.ResourceRules.Number(candidate.Window, "start_line_no"),
-                    matched.Zone, source.Provider, source.Rate, matched.Rate);
+                    matched.Zone, source.Provider, source.Rate, matched.Rate, track, arts, key)
+                    { FixedRate = Resources.ResourceRules.Number(effect, "fixed_resistance_points") };
                 (state.ResourceEffects ??= []).Add(resource);
             }
+            var item = state.Input.TrackResources && source.Provider == candidate.Source
+                ? GainPlan.ItemFromBuff(key) : ItemGain.None;
+            var ability = state.Input.TrackResources && source.Provider == candidate.Source && item == ItemGain.None
+                ? AbilitySources.Fraction(candidate.Window, matched.Zone, source.Rate) : default;
+            var term = state.Input.ItemDetails ? ItemTerm.Trigger(item, effect, matched.Zone, key) : default;
             if (self)
             {
+                GainPlan.Add(state, matched.Zone, source.Rate, item, key, ability, term);
                 if (matched.Zone.StartsWith("prod_", StringComparison.Ordinal))
                     state.SelfFactorByZone[matched.Zone] = state.SelfFactorByZone.GetValueOrDefault(matched.Zone, 1) * (1 + source.Rate);
                 else state.SelfByZone[matched.Zone] = state.SelfByZone.GetValueOrDefault(matched.Zone) + source.Rate;
@@ -240,7 +252,14 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
             else
             {
                 if (!state.ExternalByZone.TryGetValue(matched.Zone, out var rows)) state.ExternalByZone[matched.Zone] = rows = [];
-                rows.Add(new(source.Provider, source.Rate, record) { Resource = resource });
+                // A full item grant and a partial ability grant now follow the
+                // same donor fraction through reallocation and cache replay.
+                if (term.Component != ItemComponent.None)
+                {
+                    ability = default(ItemAmounts).Add(item, 1, term);
+                    item = ItemGain.None;
+                }
+                rows.Add(new(source.Provider, source.Rate, record) { Resource = resource, Item = item, ItemFraction = ability });
             }
             if (record is not null)
             {

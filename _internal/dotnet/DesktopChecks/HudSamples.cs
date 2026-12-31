@@ -12,7 +12,11 @@ internal static class HudSamples
     private static EvidenceObject Message(string type, string field, EvidenceObject[] rows, int sequence)
         => TraceData.Make(("type", type), ("stream_id", "hud-check"), ("sequence", sequence),
             ("schema_version", type == HudStreams.Combo ? 2 : 1),
-            ("snapshot", TraceData.Make(("status", "识别中"), ("layout", "keyboard"), (field, rows))));
+            ("snapshot", type == HudStreams.Buffs
+                ? TraceData.Make(("controlled", "chr_0005_chen"), (field, rows),
+                    ("wolf_blood", new[] { TraceData.Make(("source", "洛茜"), ("maximum", 16),
+                        ("count", sequence == 1 ? 12 : 0), ("remaining", sequence == 1 ? 0 : 18.3), ("duration", 20)) }))
+                : TraceData.Make(("status", "识别中"), ("layout", "keyboard"), (field, rows))));
 
     internal static EvidenceObject Damage() => (EvidenceObject)EvidenceJson.Parse("""
         {"type":"analysis_summary","snapshot":{"battle":{"duration_ms":10000,"total_damage":240000,"total_dps":24000},
@@ -43,6 +47,8 @@ internal static class HudSamples
         EvidenceObject Resource(int i, string id, string label, int? max, double value, string quality = "observed", bool timer = false) =>
             Slot(i, ("id", id), ("name", label), ("maximum", max), ("value", value), ("quality", quality), ("timer", timer));
         EvidenceObject Buff(string name, string source, double seconds, int stack = 0, int layers = 0) => TraceData.Make(("name", name),
+            ("target_key", stack == 0 ? "enemy" : "chr_0005_chen"),
+            ("enemy_bonus", stack == 0 && layers == 0), ("enemy_attachment", layers > 0),
             ("target", stack == 0 ? "敌方" : "陈千语"), ("source", source), ("stack_group", stack),
             ("layer_count", layers), ("duration", stack == 0 && layers == 0 ? 15 : 20), ("remaining", seconds), ("code", "buff_test"));
         return module switch

@@ -20,7 +20,7 @@ public static class AllocationMultipliers
             if (!double.IsFinite(external)) { state.InvalidNumericAllocation = true; break; }
             if (external <= 0) continue;
             var self = state.SelfByZone.GetValueOrDefault(zone);
-            if (!double.IsFinite(self) || (zone == "arts_strength" ? 100 : 1) + self <= 0)
+            if (!double.IsFinite(self) || (zone == "arts_strength" ? state.ArtsDivisor : 1) + self <= 0)
             { state.InvalidNumericAllocation = true; break; }
             double multiplier;
             if (zone.StartsWith("prod_", StringComparison.Ordinal))
@@ -30,8 +30,7 @@ public static class AllocationMultipliers
             }
             else if (zone == "arts_strength")
             {
-                static double Arts(double value) => 1 + Math.Max(value, 0) / 100;
-                var ratio = Arts(self + external) / Arts(self);
+                var ratio = state.ArtsFactor(self + external) / state.ArtsFactor(self);
                 var exponent = state.Hit.Get("arts_strength_damage_factor_count") is EvidenceInteger integer && !integer.Value.IsZero ? (double)integer.Value : 1;
                 multiplier = Math.Pow(ratio, exponent);
                 if (double.IsFinite(ratio) && double.IsFinite(exponent) && double.IsInfinity(multiplier)) throw new OverflowException("Arts multiplier exponent overflow");

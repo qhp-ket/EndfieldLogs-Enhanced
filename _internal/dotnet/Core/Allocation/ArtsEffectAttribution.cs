@@ -55,12 +55,7 @@ public static class ArtsEffectAttribution
         }
         var total = PythonFloatSum.Sum(pointsByProvider.Values);
         if (total <= 0) return new([new(source, final, null)], windows);
-        static double Multiplier(double value)
-        {
-            var normalized = Math.Max(value, 0);
-            return 1 + 2 * normalized / (normalized + 300);
-        }
-        var without = final * (Multiplier(self) / Multiplier(self + total));
+        var without = final * (StatusArts.Factor(self) / StatusArts.Factor(self + total));
         var external = Math.Max(final - without, 0);
         List<ArtsEffectSource> sources = [new(source, without, null)];
         foreach (var (provider, points) in pointsByProvider)

@@ -34,6 +34,7 @@ public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObj
         var known = baseline.CompareTo(current) <= 0;
         double points = 0;
         var persistent = false;
+        var includesCreation = false;
         HashSet<EffectSignature> covered = [];
         for (var index = 0; index < state.Windows.Count; index++)
         {
@@ -49,10 +50,11 @@ public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObj
             if (start.CompareTo(current) <= 0 && current.CompareTo(end) <= 0)
             {
                 persistent = true;
-                points += PythonFloatSum.Sum((state.EffectsAtHit.GetValueOrDefault(index) ?? []).Cast<EvidenceObject>()
-                    .Where(effect => effect.Get("resistance_point_source") is EvidenceText { Value: "packet_bb_update_and_refresh" }
-                        && EffectConditions.AppliesToHit(effect, state.Element, state.School))
-                    .Select(effect => EffectIdentity.Float(effect.Fields["rate"])));
+                var reductions = (state.EffectsAtHit.GetValueOrDefault(index) ?? []).Cast<EvidenceObject>()
+                    .Where(effect => effect.Get("resistance_point_source") is EvidenceText { Value: "packet_bb_update_and_refresh" or "packet_bb_creation" }
+                        && EffectConditions.AppliesToHit(effect, state.Element, state.School)).ToArray();
+                includesCreation |= reductions.Any(effect => effect.Get("resistance_point_source") is EvidenceText { Value: "packet_bb_creation" });
+                points += PythonFloatSum.Sum(reductions.Select(effect => EffectIdentity.Float(effect.Fields["rate"])));
             }
         }
         var attributeName = state.Element switch { "physical" => "PhysicalResistance", "natural" => "NaturalResistance", "cryst" => "CrystResistance",
@@ -72,7 +74,8 @@ public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObj
         {
             state.EffectiveResistance = initial.Value - points;
             state.ResistanceNumerator = 100 - state.EffectiveResistance;
-            state.ResistanceSource = "ENTITY_STATS+packet_bb_refresh+complete_instant_report";
+            state.ResistanceSource = includesCreation ? "ENTITY_STATS+packet_bb_creation+complete_instant_report"
+                : "ENTITY_STATS+packet_bb_refresh+complete_instant_report";
         }
     }
 }

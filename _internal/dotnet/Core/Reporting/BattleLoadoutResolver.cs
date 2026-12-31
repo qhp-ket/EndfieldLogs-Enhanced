@@ -21,7 +21,13 @@ public sealed class BattleLoadoutResolver(IReadOnlyDictionary<string,string> ski
 
     public IReadOnlyDictionary<string,EvidenceObject> Select(IReadOnlyList<EvidenceObject> groups,
         IReadOnlyDictionary<string,EvidenceObject> fallback,BigInteger? anchorMs,BigInteger? anchorLineNumber=null)
+        => Select(groups, fallback, anchorMs, anchorLineNumber, out _);
+
+    internal IReadOnlyDictionary<string,EvidenceObject> Select(IReadOnlyList<EvidenceObject> groups,
+        IReadOnlyDictionary<string,EvidenceObject> fallback,BigInteger? anchorMs,BigInteger? anchorLineNumber,
+        out EvidenceObject? battleStart)
     {
+        battleStart = null;
         var nonempty=groups.Where(group=>group.Get("rows") is EvidenceObject { Fields.Count:>0 }).ToArray();
         if(nonempty.Length==0) return fallback.ToDictionary(pair=>pair.Key,pair=>Copy(pair.Value),StringComparer.Ordinal);
         Dictionary<string,EvidenceObject> state=new(StringComparer.Ordinal);
@@ -35,6 +41,7 @@ public sealed class BattleLoadoutResolver(IReadOnlyDictionary<string,string> ski
                     && LoadoutMerging.Integer(CatalogValues.Or(group.Get("line_no"),new EvidenceInteger(0)))>line) continue;
             }
             selected=(EvidenceObject)group.Get("rows");
+            battleStart = Text(group.Get("reason")) == "BATTLE_START" ? selected : null;
             foreach(var (key,value) in selected.Fields)
                 if(value is EvidenceObject row) state[key]=LoadoutMerging.MergeTracked(state.GetValueOrDefault(key),Copy(row));
         }

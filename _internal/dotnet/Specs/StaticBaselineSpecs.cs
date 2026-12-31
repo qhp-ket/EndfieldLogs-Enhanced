@@ -30,13 +30,15 @@ internal static class StaticBaselineSpecs
                  {"attrIndex":2,"attrType":87,"modifierType":5,"modifyAttributeType":0,"attrValues":[30]}]}]}
                 """);
             Write("data/local_tables/character/items/"+Character+".json","""
-                {"raw":{"mainAttrType":39,"subAttrType":40,"attributes":[{"Attribute":{"attrs":[{"attrType":0,"attrValue":1},{"attrType":2,"attrValue":100}]}}]}}
+                {"raw":{"mainAttrType":39,"subAttrType":40,"attributes":[{"Attribute":{"attrs":[{"attrType":0,"attrValue":1},{"attrType":2,"attrValue":100}]}},
+                  {"breakStage":2,"Attribute":{"attrs":[{"attrType":0,"attrValue":60},{"attrType":2,"attrValue":200}]}},
+                  {"breakStage":3,"Attribute":{"attrs":[{"attrType":0,"attrValue":60},{"attrType":2,"attrValue":210}]}}]}}
                 """);
             var row=Obj("""{"weapon_template":"wpn_a","weapon_base_atk":50,"character_level":1,"equipment_snapshot_complete":true,"equips":[{"item_id":"equip_a","slot":0}]}""");
             var evidence=Obj("""{"character_key":"chr_0001_alpha","ts_ms":1000,"line_no":10,"target_enemy_key":"eny_test","target_actor_id":"7","enemy_hp_after":900,"hit_value":100,"target_enemy_max_hp":1200,"damage_decorate_mask":256}""");
             IReadOnlyDictionary<BigInteger,EvidenceValue> empty=new Dictionary<BigInteger,EvidenceValue>();
             var attributes=new Dictionary<BigInteger,EvidenceValue>
-            { [39]=new EvidenceReal(10.9),[40]=new EvidenceReal(5.9),[78]=new EvidenceReal(.01),[79]=new EvidenceReal(.02) };
+            { [39]=new EvidenceReal(10.9),[40]=new EvidenceReal(5.9),[76]=new EvidenceReal(.01),[77]=new EvidenceReal(.02),[78]=new EvidenceReal(0),[79]=new EvidenceReal(0) };
             ReportHitInput hit=new(evidence,empty,new Dictionary<BigInteger,EvidenceValue> { [2]=new EvidenceReal(110) },attributes);
             ReportBaselineInput Input(IReadOnlyList<ReportHitInput>? hits=null,EvidenceObject? loadout=null,IReadOnlyList<EvidenceObject>? groups=null)=>new(
                 new(groups ?? [],new Dictionary<string,EvidenceObject> { [Character]=loadout ?? row }),hits ?? [hit],
@@ -66,6 +68,10 @@ internal static class StaticBaselineSpecs
             var textOnly=builder.Prepare(Input([hit with { Evidence=Change(evidence,("attacker_stats_basic_attrs",Obj("""{"2":999}"""))),BasicAttributes=empty }]),1000);
             check(textOnly.Hits.Single().Evidence.Get("base_attack_for_percent") is EvidenceReal { Value:150 },
                 "A textual attribute key cannot substitute for the integer-key basic attack observation");
+            var boundary=builder.Prepare(Input([hit with { BasicAttributes=empty }],Change(row,("character_level",new EvidenceInteger(60)))),1000);
+            check(boundary.Hits.Single().Evidence.Get("base_attack_for_percent") is EvidenceNull
+                && boundary.Hits.Single().Evidence.Get("attack_ability_factor") is EvidenceReal scale && Math.Abs(scale.Value-1.2)<1e-14,
+                "A breakthrough boundary keeps character-level ability types without guessing a base attack");
             var unknown=builder.Prepare(Input([hit with { BasicAttributes=empty }],Change(row,("character_level",new EvidenceInteger(90)))),1000);
             check(unknown.Hits.Single().Evidence.Get("base_attack_for_percent") is EvidenceNull
                 && unknown.Hits.Single().Evidence.Get("attack_ability_factor") is EvidenceNull,
@@ -78,6 +84,18 @@ internal static class StaticBaselineSpecs
             check(preserved.Hits.Single().Evidence.Get("rdps_unresolved_static_multiplier_sources") is EvidenceArray { Items.Count:1 },
                 "A complete table and valid hit attributes cannot retire an unresolved equipment source blocker");
             var firstGroup=Obj("""{"ts_ms":900,"line_no":1,"rows":{}}""");
+            var partial = Change(firstGroup, ("reason", new EvidenceText("BATTLE_START")),
+                ("rows", new EvidenceObject(new Dictionary<string,EvidenceValue>
+                    { [Character] = Change(row, ("character_key", new EvidenceText(Character))) })));
+            var guest = hit with { Evidence = Change(evidence, ("character_key",new EvidenceText("chr_guest"))) };
+            var team = builder.Prepare(Input([hit, guest], groups:[partial]), 1000);
+            check(team.LoadoutStale && team.Loadouts.Count == 0 && team.StaticArtsStrength[Character] == 30
+                && !team.StaticArtsStrength.ContainsKey("chr_guest")
+                && team.Hits[0].Evidence.Get("static_arts_strength_entries") is EvidenceArray { Items.Count: 1 }
+                && team.Hits[0].Evidence.Get("base_attack_for_percent") is EvidenceNull,
+                "A partial battle-start group retains only verified personal arts for present slots");
+            check(builder.Prepare(Input([hit, guest], groups:[Change(partial, ("reason", new EvidenceText("previous")))]), 1000)
+                .StaticArtsStrength.Count == 0, "An unrelated partial loadout does not contribute arts");
             var laterGroup=Obj("""{"ts_ms":1000,"line_no":11,"rows":{}}""");
             EvidenceObject Group(EvidenceObject group,int attack)=>Change(group,("rows",new EvidenceObject(new Dictionary<string,EvidenceValue>
             { [Character]=Change(row,("weapon_base_atk",new EvidenceInteger(attack))) })));

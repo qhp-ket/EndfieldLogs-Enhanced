@@ -1,21 +1,55 @@
 {
   "schema_version": 2,
-  "name": "BUFF 倒计时",
+  "name": "BUFF 监控",
   "settings": [
     {
-      "key": "scope",
-      "label": "生效范围",
+      "key": "wolf_blood",
+      "label": "狼之绯-狼血",
       "type": "select",
-      "default": "all",
+      "default": "on",
       "options": [
-        { "value": "all", "label": "全部效果" },
-        { "value": "team", "label": "仅全队生效" },
-        { "value": "active", "label": "仅主控生效" }
+        { "value": "on", "label": "显示" },
+        { "value": "off", "label": "不显示" }
+      ]
+    },
+    {
+      "key": "show_enemies",
+      "label": "敌方效果",
+      "type": "select",
+      "default": "on",
+      "options": [
+        { "value": "on", "label": "显示" },
+        { "value": "off", "label": "不显示" }
+      ]
+    },
+    {
+      "key": "scope",
+      "label": "我方效果",
+      "type": "select",
+      "default": "active",
+      "options": [
+        { "value": "team", "label": "全队生效" },
+        { "value": "active", "label": "主控生效" },
+        { "value": "slot", "label": "选定位置生效" },
+        { "value": "all", "label": "任意队员生效" },
+        { "value": "none", "label": "不显示我方" }
+      ]
+    },
+    {
+      "key": "slots",
+      "label": "队伍位置",
+      "type": "multiselect",
+      "default": ["1"],
+      "options": [
+        { "value": "1", "label": "1 号位" },
+        { "value": "2", "label": "2 号位" },
+        { "value": "3", "label": "3 号位" },
+        { "value": "4", "label": "4 号位" }
       ]
     },
     {
       "key": "max_rows",
-      "label": "最多显示",
+      "label": "倒计时条数",
       "type": "slider",
       "min": 1,
       "max": 12,
