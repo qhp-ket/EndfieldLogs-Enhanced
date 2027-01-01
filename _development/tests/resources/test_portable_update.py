@@ -9,6 +9,7 @@ import zipfile
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'tools'))
 import build_dotnet_portable as portable
 import portable_update as updates
+import test_portable_upgrade as upgrade
 
 
 class UpdateTools(unittest.TestCase):
@@ -16,6 +17,21 @@ class UpdateTools(unittest.TestCase):
         folder = tempfile.TemporaryDirectory()
         self.addCleanup(folder.cleanup)
         self.root = Path(folder.name)
+
+    def test_upgrade_driver_matches_current_sources(self):
+        code = portable.ROOT / '_internal/dotnet'
+        for name in ('Runtime/Updates/ReleaseUpdates.cs', 'Runtime/Updates/UpdateDownload.cs',
+                     'Runtime/Updates/Shared/Transactions/UpdatePlan.cs', 'Desktop/Presentation/MainWindow.cs',
+                     'Desktop/Presentation/MainWindow.Shell.cs', 'Desktop/Presentation/UpdatePanel.cs',
+                     'DesktopChecks/IsolatedSettings.cs', 'Desktop/Program.cs', 'Desktop/ProductApplication.cs'):
+            target = self.root / name
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((code / name).read_bytes())
+        upgrade.prepare_driver(self.root)
+        for name in ('ReleaseUpdates', 'UpdateDownload'):
+            source = (self.root / 'Runtime/Updates' / (name + '.cs')).read_text(encoding='utf8')
+            self.assertIn('new FixtureHandler()', source)
+            self.assertNotIn('new HttpClientHandler', source)
 
     def package(self, version, extra):
         path = self.root / f'Endfield-Logs-Enhanced-{version}-csharp-windows-x64'

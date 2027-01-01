@@ -58,11 +58,19 @@ def isolate(out, key):
     insert(pins, declaration.group(), f'Trusted = ["{pin}"];')
     run('dotnet', 'build', 'UpdateSigner', '-c', 'Release', '-p:NuGetAudit=false', cwd=code)
     run('dotnet', updates.SIGNER, 'check', key, cwd=code)
+    prepare_driver(code)
+    return code
+
+
+def prepare_driver(code):
     # Simulate the API and CDN only in this disposable build. Keep production asset and signature checks.
     runtime = code / 'Runtime/Updates'
-    for name, options in [('ReleaseUpdates', ''), ('UpdateDownload', ', UseCookies = false')]:
-        insert(runtime / (name + '.cs'), 'new HttpClientHandler { AllowAutoRedirect = false' + options + ' }',
-               'new FixtureHandler()')
+    for name in ('ReleaseUpdates', 'UpdateDownload'):
+        path = runtime / (name + '.cs')
+        handlers = re.findall(r'new HttpClientHandler\s*\{[^{}]*\}', path.read_text(encoding='utf8'))
+        if len(handlers) != 1:
+            raise ValueError(f'Expected one HTTP handler in {name}')
+        insert(path, handlers[0], 'new FixtureHandler()')
     (runtime / 'FixtureHandler.cs').write_text('''
 namespace EndfieldLogs.Runtime.Updates;
 internal sealed class FixtureHandler : HttpMessageHandler
@@ -81,6 +89,10 @@ internal sealed class FixtureHandler : HttpMessageHandler
            'internal readonly UpdatePanel updates;')
     insert(code / 'Desktop/Presentation/MainWindow.cs', 'occupied: () => ServicesBusy',
            'occupied: () => ServicesBusy || Environment.GetEnvironmentVariable("TEST_FAIL") is "defer" or "discard" or "closewaiting" or "badqueue"')
+    # Address the actual controls, independent of the number of layout panels or button order.
+    insert(code / 'Desktop/Presentation/UpdatePanel.cs', 'internal bool Busy =>', '''
+    internal (Button, Button, Button, ProgressBar) TestControls => (check, install, cancel, progress);
+    internal bool Busy =>''')
     end = '{p.Total / 1048576d:N2} MiB";'
     insert(code / 'Desktop/Presentation/UpdatePanel.cs', end, end + '''
                 if (progress.Value == 1 && !progress.IsIndeterminate)
@@ -115,35 +127,33 @@ internal sealed class FixtureHandler : HttpMessageHandler
                         if (scenario is "online" or "fallback" or "cancel" or "defer" or "discard" or "closewaiting" or "badqueue")
                         {
                             var panel = window.updates;
-                            var actions = panel.Children.OfType<System.Windows.Controls.WrapPanel>().Single();
-                            var buttons = actions.Children.OfType<System.Windows.Controls.Button>().ToArray();
-                            var bar = panel.Children.OfType<System.Windows.Controls.ProgressBar>().Single();
-                            void Click(int index)
+                            var (check, install, cancel, bar) = panel.TestControls;
+                            void Click(System.Windows.Controls.Button button)
                             {
-                                if (!buttons[index].IsEnabled) throw new IOException(panel.Status);
-                                buttons[index].RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
+                                if (!button.IsEnabled) throw new IOException(panel.Status);
+                                button.RaiseEvent(new RoutedEventArgs(System.Windows.Controls.Button.ClickEvent));
                             }
-                            Click(0);
+                            Click(check);
                             while (panel.Busy) await Task.Delay(20);
                             if (panel.Release?.Options.FirstOrDefault()?.Delta != true) throw new IOException(panel.Status);
-                            Click(1);
+                            Click(install);
                             if (bar.Visibility != Visibility.Visible) throw new IOException("Missing progress bar");
                             if (scenario is "defer" or "discard" or "closewaiting" or "badqueue")
                             {
-                                while (panel.Busy && buttons[3].Content?.ToString() != "下次启动时安装") await Task.Delay(20);
+                                while (panel.Busy && cancel.Content?.ToString() != "下次启动时安装") await Task.Delay(20);
                                 if (!panel.Busy) throw new IOException(panel.Status);
                                 if (scenario != "closewaiting")
                                 {
-                                    Click(3);
+                                    Click(cancel);
                                     panel.ResumeWhenIdle();
-                                    if (buttons[3].Content?.ToString() != "放弃更新") throw new IOException(panel.Status);
-                                    if (scenario == "discard") Click(3);
+                                    if (cancel.Content?.ToString() != "放弃更新") throw new IOException(panel.Status);
+                                    if (scenario == "discard") Click(cancel);
                                 }
                                 window.Close();
                             }
                             else if (scenario == "cancel")
                             {
-                                Click(3);
+                                Click(cancel);
                                 while (panel.Busy) await Task.Delay(20);
                                 if (panel.Status != "已取消更新" || bar.Visibility == Visibility.Visible) throw new IOException(panel.Status);
                                 File.WriteAllText(Path.Combine(root, "cancelled.txt"), panel.Status);
@@ -181,7 +191,6 @@ internal sealed class FixtureHandler : HttpMessageHandler
                              ('File.Move(file, backup);', 'backup'), ('File.Move(staged, file);', 'apply'),
                              ('if (saved) File.Move(backup, file);', 'rollback')]:
         insert(plan, statement, statement + f'\n            if (Environment.GetEnvironmentVariable("TEST_FAIL") == "{label}") Environment.Exit(77);')
-    return code
 
 
 def build(out, code, template, key):
