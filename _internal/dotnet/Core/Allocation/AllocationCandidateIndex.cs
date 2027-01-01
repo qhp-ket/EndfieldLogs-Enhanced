@@ -14,7 +14,18 @@ internal sealed class TemporalCandidates<T>
     private readonly PriorityQueue<int, (BigInteger End, int Order)> expiry = new();
     private BigInteger? lastStamp;
     private int cursor;
-    public TemporalCandidates(IEnumerable<Entry> entries) => rows = entries.OrderBy(row => row.Start).ThenBy(row => row.Order).ToArray();
+    public TemporalCandidates(IEnumerable<Entry> entries)
+    {
+        rows = entries.ToArray();
+        // Packet order normally already matches the temporal ordering.
+        for (var i = 1; i < rows.Length; i++)
+        {
+            var order = Nullable.Compare(rows[i - 1].Start, rows[i].Start);
+            if (order < 0 || order == 0 && rows[i - 1].Order <= rows[i].Order) continue;
+            rows = rows.OrderBy(row => row.Start).ThenBy(row => row.Order).ToArray();
+            break;
+        }
+    }
     public IReadOnlyList<T> At(BigInteger stamp)
     {
         if (lastStamp is null || stamp < lastStamp)

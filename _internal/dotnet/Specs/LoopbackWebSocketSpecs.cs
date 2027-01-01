@@ -46,16 +46,16 @@ internal static class LoopbackWebSocketSpecs
             LoopbackWebSocketRequest.Parse(Request("/ws?analysis=full&combined_attribution=1"),Token,out _)?.Views == AttributionViews.Ordinary,
             "Independent overlay subscriptions request exactly the selected summary views");
         check(LoopbackWebSocketRequest.Parse(Request("/ws?analysis=summary&resource_attribution=1"), Token, out _) is
-            { Summary: true, ResourceAttribution: true } &&
+            { Analysis: true, ResourceAttribution: true } &&
             LoopbackWebSocketRequest.Parse(Request("/ws?analysis=none&resource_attribution=1"), Token, out _) is { ResourceAttribution: false } &&
             LoopbackWebSocketRequest.Parse(Request("/ws?analysis=summary&resource_attribution=1&resource_attribution=1"), Token, out _) is { ResourceAttribution: false },
             "Only an explicit, unambiguous compact subscription can request the alternate participant projection");
-        check(status == 101 && native is { Summary: false, Accept: "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" },
+        check(status == 101 && native is { Analysis: true, Accept: "s3pPLMBiTxaQ9kYGzzhZRbK+xOo=" },
             "The loopback upgrade accepts native clients and matches the RFC 6455 handshake example");
         check(LoopbackWebSocketRequest.Parse(Request("/?analysis=summary", "Origin: https://example.invalid\r\n"), Token, out status) is null && status == 403,
             "An Origin-bearing request requires its explicit capability before upgrade");
         var browser = Request("/?analysis=summary&access_token=" + Token, "Origin: https://example.invalid\r\n");
-        check(LoopbackWebSocketRequest.Parse(browser, Token, out status) is { Summary: true } && status == 101,
+        check(LoopbackWebSocketRequest.Parse(browser, Token, out status) is { Analysis: true } && status == 101,
             "A valid capability allows the compact browser stream");
         check(LoopbackWebSocketRequest.Parse(browser.Replace("\r\n\r\n", "\r\nOrigin: https://second.invalid\r\n\r\n", StringComparison.Ordinal), Token, out status) is null
             && LoopbackWebSocketRequest.Parse(Request("/?access_token=" + Token + "&access_token=" + Token, "Origin: x\r\n"), Token, out _) is null,
@@ -64,14 +64,14 @@ internal static class LoopbackWebSocketSpecs
             && LoopbackWebSocketRequest.Parse(Request().Replace("Sec-WebSocket-Version: 13", "Sec-WebSocket-Version: 12", StringComparison.Ordinal), Token, out _) is null,
             "The restricted upgrade rejects HTTP request bodies and incompatible protocol versions");
 
-        var compactCalls = 0; var fullCalls = 0;
-        using LiveAnalysisStreams streams = new(compact => new(() => (_, _, _, _) =>
+        var compactCalls = 0;
+        using LiveAnalysisStreams streams = new(() => new(() => (_, _, _) =>
         {
-            if (compact) Interlocked.Increment(ref compactCalls); else Interlocked.Increment(ref fullCalls);
+            Interlocked.Increment(ref compactCalls);
             return new(new Dictionary<string, EvidenceValue> { ["value"] = new EvidenceInteger(100) });
-        }, new(Summary: compact)), TimeSpan.Zero, TimeSpan.Zero);
+        }), TimeSpan.Zero);
         var subscriptionCalls = 0;
-        LoopbackWebSocketServer server = new(0, Token, (compact, resources) => { Interlocked.Increment(ref subscriptionCalls); return streams.Subscribe(compact, resources); },
+        LoopbackWebSocketServer server = new(0, Token, resources => { Interlocked.Increment(ref subscriptionCalls); return streams.Subscribe(resources); },
             () => new() { ["type"] = "hello", ["schema_version"] = 2, ["state"] = "live" });
         using CancellationTokenSource stop = new();
         var analyses = streams.RunAsync(stop.Token); var transport = server.RunAsync(stop.Token);
@@ -84,7 +84,7 @@ internal static class LoopbackWebSocketSpecs
                 "A real .NET WebSocket client receives hello before the selected analysis stream");
             streams.FeedLine(Hit);
             var frame = ReadSnapshot(client, "analysis_summary");
-            check(frame["snapshot"]!["value"]!.GetValue<int>() == 100 && Volatile.Read(ref fullCalls) == 0,
+            check(frame["snapshot"]!["value"]!.GetValue<int>() == 100 && Volatile.Read(ref compactCalls) == 1,
                 "Loopback transport consumes the production mailbox and does not request full analysis for compact clients");
             server.PublishEvent(new("synthetic", 1234, "probe", new Dictionary<string, object?> { ["number"] = 9 }));
             var events = Read(client);
@@ -100,8 +100,8 @@ internal static class LoopbackWebSocketSpecs
                 "Authorized browser-origin clients receive the retained compact result");
 
             using ClientWebSocket full = new(); Wait(full.ConnectAsync(endpoint, stop.Token));
-            check(Read(full)["type"]!.GetValue<string>() == "hello" && ReadSnapshot(full, "analysis_snapshot")["snapshot"] is not null
-                && Volatile.Read(ref fullCalls) == 1, "A full-report connection activates an independent calculator using retained trace context");
+            check(Read(full)["type"]!.GetValue<string>() == "hello" && ReadSnapshot(full, "analysis_summary")["snapshot"] is not null
+                && Volatile.Read(ref compactCalls) == 1, "A default connection reuses the existing summary");
             Wait(client.CloseAsync(WebSocketCloseStatus.NormalClosure, "", stop.Token));
             using ClientWebSocket reconnected = new(); Wait(reconnected.ConnectAsync(new(endpoint, "?analysis=summary"), stop.Token));
             Read(reconnected);

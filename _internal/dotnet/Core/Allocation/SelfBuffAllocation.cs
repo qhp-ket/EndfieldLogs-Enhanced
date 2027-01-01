@@ -25,7 +25,7 @@ internal static class SelfBuffAllocation
             foreach (var owner in before.Fields.Keys.Union(after.Fields.Keys))
                 totals[owner] = totals.GetValueOrDefault(owner) + (Number(after, owner) - Number(before, owner));
             var fields = new Dictionary<string, EvidenceValue>(hit.Fields);
-            foreach (var field in new[] { "_items", "_nested_items", "_arts_support", "_resource_effects", "status_arts" }) fields.Remove(field);
+            foreach (var field in new[] { "_items", "_nested_items", "_skill_gains", "_arts_support", "_resource_effects", "status_arts" }) fields.Remove(field);
             foreach (var pair in delta.Fields) fields[pair.Key] = pair.Value;
             hits[i] = hits[i] with { Evidence = new(fields) };
         }
@@ -44,6 +44,7 @@ internal static class SelfBuffAllocation
         Dictionary<string, double> amounts = new(StringComparer.Ordinal) { [actor] = direct };
         Dictionary<string, ItemAmounts> items = new(StringComparer.Ordinal);
         Dictionary<string, double> units = new(StringComparer.Ordinal);
+        Dictionary<string, Dictionary<string, double>>? origins = null;
         foreach (var row in zones)
         {
             var zone = Text(row, "zone");
@@ -61,11 +62,18 @@ internal static class SelfBuffAllocation
             talent += Number(row, "talent") * unit;
             amounts[actor] += own * unit;
             items[actor] = items.GetValueOrDefault(actor) + ItemAmounts.Read(row.Get("items")) * unit;
+            if (row.Get("own_origins") is EvidenceObject ownSources)
+                foreach (var id in ownSources.Fields.Keys)
+                    SkillGains.Credit(origins ??= [], actor, id, unit * Number(ownSources, id));
+            var donorSources = row.Get("donor_origins") as EvidenceArray;
+            var donorIndex = 0;
             foreach (var donor in donors)
             {
                 var owner = ((EvidenceText)donor.Items[0]).Value;
                 var credit = unit * Weight(donor);
                 amounts[owner] = amounts.GetValueOrDefault(owner) + credit;
+                if (donorSources != null && donorSources.Items[donorIndex++] is EvidenceText origin)
+                    SkillGains.Credit(origins ??= [], owner, origin.Value, credit);
                 if (!GainPlan.ItemZone(zone)) continue;
                 // Original plans store a single full-item kind. Ability-based
                 // buffs instead carry the weapon and gear fractions of this donor.
@@ -76,6 +84,7 @@ internal static class SelfBuffAllocation
             }
         }
         Dictionary<string, EvidenceValue> fields = new() { ["_self_support"] = new EvidenceReal(amounts[actor] - direct) };
+        if (origins != null) SkillGains.Capture(fields, origins);
         if (talent > 0) fields["_talent_support"] = new EvidenceReal(talent);
         if (plan.Get("statuses") is EvidenceArray { Items.Count: > 0 } statuses)
         {
@@ -86,7 +95,7 @@ internal static class SelfBuffAllocation
                 var status = new StatusCredit((int)Number(row, "line"), Text(row, "zone"), Text(row, "provider"),
                     Number(row, "rate"), Number(row, "full"), row.Get("resources") is EvidenceBoolean { Value: true },
                     points == null ? null : new StatusArts(points.Values.Sum(), points)
-                        { Items = StatusItems.Read(row.Get("arts_items")) }, Text(row, "key"))
+                        { Items = StatusItems.Read(row.Get("arts_items")), Origins = row.Get("arts_origins") as EvidenceObject }, Text(row, "key"))
                     { FixedRate = Number(row, "fixed") };
                 fractions[status] = Number(row, "fraction");
             }

@@ -7,16 +7,33 @@ namespace EndfieldLogs.Core.Reporting;
 
 // A live batch owns one immutable ordinary ledger. Retain at most one set of totals per requested view.
 internal sealed record ResourceEvidence(DamageShareResult Ordinary, ContributionSources Sources,
-    IReadOnlyList<EvidenceObject> Records, IReadOnlyList<EvidenceObject> Signals, ResourceStamp[]? Stamps = null)
+    IReadOnlyList<EvidenceObject> Records, IReadOnlyList<EvidenceObject> Signals, IReadOnlyList<ResourceStamp>? Stamps = null)
 {
     private DamageShareResult? selfLedger;
     private readonly Dictionary<AttributionViews, (ResourceWeights Weights, AlternateContributions Result)> summaries = [];
 
-    internal AlternateContributions Summary(ResourceWeights weights, out bool calculated)
+    // Settlement can outlive the ingestion engine. Keep the totals, but never
+    // retain checkpoints or a second self ledger just to switch a finished view.
+    internal EvidenceObject ProjectSummaries(EvidenceObject snapshot, ResourceWeights weights)
+    {
+        var policies = weights.Requested().ToArray();
+        var missing = AttributionViews.Ordinary;
+        foreach (var policy in policies)
+            if (!summaries.TryGetValue(policy.Views, out var cached) || cached.Weights != policy)
+                missing |= policy.Views;
+        var demand = weights with { Views = missing };
+        LiveAlternateCache? shared = missing == AttributionViews.Ordinary ? null : new();
+        foreach (var policy in policies)
+            snapshot = Summary(policy, out _, shared, demand).Attach(snapshot, policy.Views);
+        return snapshot;
+    }
+
+    internal AlternateContributions Summary(ResourceWeights weights, out bool calculated,
+        LiveAlternateCache? live = null, ResourceWeights? demand = null)
     {
         calculated = !summaries.TryGetValue(weights.Views, out var previous) || previous.Weights != weights;
         if (!calculated) return previous.Result!;
-        var result = Calculate(weights, summary: true);
+        var result = live == null ? Calculate(weights, summary: true) : live.Summary(this, demand!, weights.Views);
         summaries[weights.Views] = (weights, result);
         return result;
     }
@@ -30,12 +47,13 @@ internal sealed record ResourceEvidence(DamageShareResult Ordinary, Contribution
             new ContributionSources(baseline.Hits, resources, summary);
         var adjusted = resources ? ResourceAllocation.Apply(baseline, Records, Signals, weights, other,
             totalsOnly: summary, stamps: Stamps) : baseline;
+        if (summary) return new(adjusted.Totals, other, new Dictionary<int, EvidenceObject>());
         IEnumerable<int> changed = other.ResourceHits;
-        if (!summary && !ReferenceEquals(baseline, Ordinary))
+        if (!ReferenceEquals(baseline, Ordinary))
             changed = changed.Union(Enumerable.Range(0, baseline.Hits.Count)
                 .Where(index => !ReferenceEquals(baseline.Hits[index].Evidence, Ordinary.Hits[index].Evidence)));
         return new(adjusted.Totals, other, changed.ToDictionary(index => index,
-            index => (EvidenceObject)adjusted.Hits[index].Evidence.Get("rdps_contributions")), ReferenceEquals(root, Ordinary) || summary ? null : root.Hits);
+            index => (EvidenceObject)adjusted.Hits[index].Evidence.Get("rdps_contributions")), ReferenceEquals(root, Ordinary) ? null : root.Hits);
     }
 }
 

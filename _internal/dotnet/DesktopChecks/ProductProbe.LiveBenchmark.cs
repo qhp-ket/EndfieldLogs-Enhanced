@@ -158,10 +158,10 @@ internal static partial class ProductProbe
                         ["feed_and_drain_cpu_ms"] = (process.TotalProcessorTime - cpu).TotalMilliseconds,
                         ["measured_feed_ms"] = feedEnd - start,
                         ["drain_ms"] = Math.Max(0, clock.Elapsed.TotalMilliseconds - feedEnd),
-                        ["state"] = streams.State(), ["unused_full_state"] = streams.State(false),
+                        ["state"] = streams.State(),
                         ["summary_json"] = PythonSortedJson.Serialize(window.Summary.Snapshot!),
                         ["passed"] = displayedRevision == events.Length && !streams.State().Dirty
-                            && streams.State().LastError is null && streams.State(false).Calculations == 0,
+                            && streams.State().LastError is null,
                     };
                     cycles.Add(completed);
                     foreach (var (key, value) in completed) result[key] = value;

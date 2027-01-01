@@ -87,6 +87,11 @@ internal static class LiveEventEngineSpecs
             var recovered = engine.SnapshotEvents(new(3, 4, 0, events), summary: true)!;
             check(Battle(recovered).Get("total_damage") is EvidenceInteger { Value: var recoveredTotal } && recoveredTotal == 200,
                 "Replaying a failed event generation cannot double count its consumed prefix");
+            var tick = Event(5, start + 4000, "clock_tick", Obj("""{"source":"CS_BATTLE_OP","tick_ms":4000,"operation_seq":10}"""));
+            builds = engine.Diagnostics.ReportBuilds;
+            var ticked = engine.SnapshotEvents(new(3, 5, events.Length, [tick]), summary: true);
+            check(engine.Diagnostics.ReportBuilds == builds && engine.Diagnostics.ConsumedEvents == events.Length + 1
+                && EvidenceJson.PythonEquals(recovered, ticked!), "A clock anchor advances ingestion without reallocating a completed battle");
         }
         finally { Directory.Delete(root, recursive: true); }
     }

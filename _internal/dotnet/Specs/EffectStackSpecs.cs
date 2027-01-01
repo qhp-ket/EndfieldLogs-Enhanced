@@ -26,6 +26,13 @@ internal static class EffectStackSpecs
             "Unselected windows reset per-hit state while keeping persistent evidence");
         var resetSignature = skipped.Windows.Select(EvidenceJsonSignature.Sorted).ToArray();
         var activeAgain = EffectStackSelection.Select(hit, skipped.Windows, new(1500), policy);
+        var buffer = activeAgain.Windows.ToArray();
+        var partial = EffectStackSelection.SelectTracked(hit, buffer, new(1500), policy, [1], [0, 1], false, ownsWindows: true);
+        check(partial.Windows[0].Get("_buff_enabled_at_hit") is EvidenceNull
+            && partial.Windows[1].Get("_buff_enabled_at_hit") is EvidenceBoolean { Value: true }
+            && partial.EffectsAtHit.Count == 1 && partial.EffectsAtHit[1].Count == 1
+            && activeAgain.Windows[0].Get("_buff_enabled_at_hit") is EvidenceBoolean { Value: true },
+            "Overlapping tracked indices reset only stale windows and preserve the newly evaluated state and earlier snapshot");
         var inactiveAgain = EffectStackSelection.Select(hit, activeAgain.Windows, new(2001), policy, []);
         check(skipped.Windows.Select(EvidenceJsonSignature.Sorted).SequenceEqual(resetSignature)
             && activeAgain.UnresolvedZones.SetEquals(["amp"])

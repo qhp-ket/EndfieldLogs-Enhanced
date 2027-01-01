@@ -3,7 +3,7 @@
 《明日方舟：终末地》的第三方战斗日志客户端，基于 ZMDLogs / Endfield Logs 源码开发。
 可实时查看队伍伤害与干员贡献，也可在战斗时间轴上回看技能、增益和操作记录。
 
-**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.6** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
+**[下载 Windows x64 便携版](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)** · 当前版本 **0.3.7** · 支持 Windows 10 2004 及以上版本，自带 .NET 运行时。
 
 **实时抓包需要安装 [Npcap](https://npcap.com/#download)**，安装时勾选 **Install Npcap in WinPcap API-compatible Mode**。只查看已有战斗日志可跳过这一步。
 
@@ -15,7 +15,7 @@
 
 图中两扇浮窗对应同一场战斗。陈千语实际造成 **812,799** 点伤害，占全队的 **20.7%**。计入附着贡献后，她的 rDMG 从左侧的 **413,356（10.5%）** 增至右侧的 **649,614（16.6%）**，全队总伤害保持不变。
 
-背景条的长度以当前排名第一的干员为基准。rDMG 条分为自身伤害（淡红）、增益贡献（淡橙）和提供附着等资源（淡绿）三部分。资源贡献仅在开启「附着资源贡献」时显示。悬停在干员名上，可查看直伤与拐力中来自武器词条、装备词条和套装的贡献。在战斗时间轴的「武器装备贡献」中选择干员，可查看武器各词条、装备属性与套装效果的贡献。选中技能块后，进入「详情 → 逐击证据」，点击「分配明细」可查看单次伤害的分配。
+背景条的长度以当前排名第一的干员为基准。rDMG 条分为自身伤害（淡红）、增益贡献（淡橙）和提供附着等资源（淡绿）三部分。资源贡献仅在开启「附着资源贡献」时显示。悬停在干员名上，可查看直伤与拐力中来自武器词条、装备词条和套装的贡献。
 
 每行下方的两条细线分别表示技力消耗（上）和返还与恢复（下）。右下角列出净消耗和每格技力对应的伤害或贡献。浮窗底部标明记录状态和数据来源。
 
@@ -39,6 +39,10 @@
 
 客户端通过 Npcap 被动抓包，调用本机游戏的 `GameAssembly.dll` 解码。整个过程不向游戏进程注入代码或安装钩子，不读写游戏内存，也不修改游戏文件。
 
+战斗时间轴的「技能伤害构成」按技能统计实际伤害。「技能贡献构成」按当前算法列出每名干员的直伤、拐力和资源贡献，可筛选分区或合并同一分类。表内占比以当前筛选结果为准，背景条以其中最高项为准。选择「资源贡献」还可查看消耗的资源权重。
+
+在「武器装备贡献明细」中选择干员，可查看武器各词条、装备属性与套装效果的贡献。选中技能块后，进入「详情 → 逐击证据」，点击「分配明细」可查看单次伤害的分配。
+
 ## 使用便携包
 
 从[发布页](https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/latest)下载完整包（文件名以 `-csharp-windows-x64.zip` 结尾），解压到新的可写目录，双击 `EndfieldLogs-Enhanced.exe`。
@@ -46,9 +50,9 @@
 - **实时统计**　在「设置」中选择游戏目录下的 `Endfield.exe`，回到首页点击「启动抓包」，再启动游戏。
 - **图像识别**　连携 CD、终结技充能和特殊资源可独立于抓包使用。在「悬浮窗 → 图像识别与队伍…」选择游戏窗口和干员，启用对应浮窗。
 - **历史记录**　在「战斗日志」点击「导入 trace…」，双击记录打开战斗时间轴。旧版 `.jsonl` 和 `.log` 均可直接导入。
-- **更新软件**　在「设置 → 关于与更新」点击「检查更新」，发现新版后点击「一键更新」。
+- **更新软件**　在「设置 → 关于与更新」检查并安装更新。检查和下载更新共用「下载源」，可选择 GitHub 官方、自动检测或指定镜像。
 
-**启动抓包时自动开始记录。** 按 `Ctrl+I` 可停止或恢复记录，实时统计不受影响。停止抓包后若需重新抓包，须重启游戏。
+**启动抓包时自动开始记录。** 识别到战斗结束后，记录自动加入列表，实时伤害浮窗保留本场结果。按 `Ctrl+I` 可停止或恢复记录，实时统计不受影响。停止抓包后若需重新抓包，须重启游戏。
 
 按 `Ctrl+O` 显示或隐藏浮窗，按 `Ctrl+Shift+O` 隐藏或恢复主窗口。更多操作见[便携版使用说明](_development/portable/README.csharp.zh-CN.md)。
 
@@ -79,8 +83,8 @@ Git 采用源码白名单，个人状态、真实日志、原始数据、安装�
 
 | 功能 | 实现链路 | 代码入口 |
 | --- | --- | --- |
-| 采集与日志 | Npcap → TCP 重组 → 解密／分帧 → protobuf → 业务会话 → [trace JSONL v3](./_development/docs/trace-jsonl.md) | `Native/`、`Capture/`、`Protocol/`、`Runtime/Capture/`、`Runtime/Tracing/`、`Core/Tracing/` |
-| 实时伤害／贡献 | trace 增量摄取 → 基线／效果／逐击归因 → 简报或完整报告 → 本机发布 | `Core/Ingestion/`、`Core/Reporting/`、`Core/Realtime/`、`Runtime/Realtime/` |
+| 采集与日志 | Npcap → TCP 重组 → 解密／分帧 → protobuf → 业务事件 → 按需写入 session 和 [trace JSONL v3](./_development/docs/trace-jsonl.md) | `Native/`、`Capture/`、`Protocol/`、`Runtime/Capture/`、`Runtime/Events/`、`Runtime/Tracing/`、`Core/Tracing/` |
+| 实时伤害／贡献 | 战斗事件增量摄取 → 基线／效果／逐击归因 → 按订阅发布简报 | `Core/Ingestion/`、`Core/Reporting/`、`Core/Realtime/`、`Runtime/Realtime/` |
 | 战斗日志与战斗时间轴 | 文件范围索引 → 选中后后台分析 → 原生时间轴及证据详情 | `Runtime/History/`、`Desktop/Presentation/` |
 | 浮窗 | v2 JSON 皮肤 → 最小数据订阅 → Direct2D／DirectWrite 绘制 → 原生窗口 | `Runtime/Overlays/`、`Desktop/Overlays/`、`Native/Windows/` |
 | 图像识别 | 游戏 HWND → 单路 WGC → 连携、终结技、专属资源 → 按需推送浮窗，详见[识别与计时](./_development/docs/vision-hud.md) | `Native/Windows/`、`Runtime/Vision/`、`Runtime/Services/` |
@@ -88,7 +92,7 @@ Git 采用源码白名单，个人状态、真实日志、原始数据、安装�
 | 官网上传 | 原始 trace／status 与兼容证明 → 独立官网 uploader | `Core/Integrity/`、`Runtime/Tracing/`、`Runtime/History/` |
 | 数据与发行 | 资源清单校验 → 应用及私有 .NET／WPF → 源码／许可／逐文件 SHA-256 → ZIP | `Core/Catalog/`、`_development/tools/build_dotnet_portable.py`（仓库根目录） |
 
-简报和完整报告共用 Core 的计算入口，支持迟到证据、缓存失效和会话重置；固定 Python 计算参考用于差分，独立契约测试验证关键边界。Python／Qt 产品源码由 `main/python-qt` 分支维护，此目录不再保留副本；差分工具通过显式参考路径和哈希清单读取基准。
+实时简报和历史完整报告分开生成，共用 Core 的效果与分配规则。固定 Python 计算参考用于差分，独立契约测试验证关键边界。Python／Qt 产品源码由 `main/python-qt` 分支维护，此目录不再保留副本；差分工具通过显式参考路径和哈希清单读取基准。
 
 ## 测试与打包
 

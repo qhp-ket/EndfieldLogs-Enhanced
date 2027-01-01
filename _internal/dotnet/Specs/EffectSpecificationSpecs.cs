@@ -28,6 +28,21 @@ internal static class EffectSpecificationSpecs
             {"attributeType":"PhysicalAndSpellInflictionEnhance","formulaItem":"BaseAddition","modifyAttributeType":"Specific",
             "param":{"useBlackboardKey":true,"blackboardKey":"yuanshi_add"}}]}}
             """);
+        roots[MorningStar.Key] = MorningStar.Projection;
+        var weapon = Obj("""
+            {"event_key":"buff_wpn_pistol_0013_up","source_character_key":"chr_0006_wolfgd",
+             "source_weapon_template":"wpn_pistol_0013","target_character_key":"chr_0016_laevat",
+             "bb_values":{"dmg_up":0.143,"duration":20,"max_stack":1}}
+            """);
+        var star = Catalog(Obj("{}")).CollectStatic(weapon).Effects;
+        check(star.Count == 5 && star.All(item => item.Get("rate") is EvidenceReal { Value: 0.143 } &&
+            item.Get("external_rdps_allowed") is EvidenceBoolean { Value: true }),
+            "Tomorrow's Star uses the observed rate for its five damage types");
+        var mismatch = new EvidenceObject(new Dictionary<string,EvidenceValue>(weapon.Fields)
+            { ["source_weapon_template"] = new EvidenceText("wpn_other") });
+        check(Catalog(Obj("{}")).CollectStatic(mismatch).Effects.All(item =>
+            item.Get("external_rdps_allowed") is not EvidenceBoolean { Value: true }),
+            "A contradictory weapon identity cannot authorize a team bonus");
         var artsCatalog = Catalog(Obj("{}"));
         var team = Obj("""
             {"event_key":"buff_chr_0037_minghe_talent_2_effectbuff","source_character_key":"chr_0037_minghe",

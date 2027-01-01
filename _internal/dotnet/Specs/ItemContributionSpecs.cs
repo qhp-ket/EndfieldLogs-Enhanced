@@ -9,6 +9,14 @@ internal static class ItemContributionSpecs
 
     internal static void Run(Action<bool, string> check, ReportHitInput input)
     {
+        var trigger = new ItemTerm(ItemComponent.WeaponTrigger, "dmg_inc:fire", "buff_wpn_pistol_0013_up");
+        foreach (var data in new[] { "{}", """{"loadout":[{"character_key":"caster","weapon_template":"wpn_pistol_0013"}]}""" })
+        {
+            var labels = ItemContributionLabels.Find(Obj(data), "caster");
+            check(labels.Name(trigger, null) == "明日之星 · 强攻·全般支援 · 全队物理和法术增伤" &&
+                labels.Name(trigger with { Effect = "dmg_inc:cryst" }, null) == labels.Name(trigger, null),
+                "Morning Star team bonus keeps a single label even without a loadout snapshot");
+        }
         var snapshot = Obj("""
             {"loadout":[{"character_key":"caster","weapon_name":"热熔切割器","weapon_template":"wpn_sword_0012",
               "weapon_catalog_skilllist":[{"skillName":"意志提升·大"},{"skillName":"攻击提升·大"},{"skillName":"流转·高热解放"}],

@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Globalization;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
@@ -10,12 +11,12 @@ namespace EndfieldLogs.Core.Allocation;
 public sealed record InkObservation(BigInteger Number, string Kind, IReadOnlyDictionary<string, string> Fields,
     EvidenceValue? Release = null, EvidenceValue? Identity = null, bool IdentityPresent = false, bool InvalidIdentity = false)
 {
-    public static InkObservation FromEvent(BigInteger index, TraceEvent item)
+    public static InkObservation FromEvent(BigInteger index, BattleEvent item)
     {
         if (item.Type is not ("ink_release" or "blackboard_dynamic" or "blackboard_calculation" or "actor_mapping" or "skill_cast"))
             return new(index, "other", new Dictionary<string, string>());
         var data = item.Type is "ink_release" or "blackboard_calculation" ? BlackboardWire.Observation(item)
-            : TraceModel.Data(item);
+            : item.ReadFields();
         if (item.Type == "ink_release") return new(index, "release", new Dictionary<string, string>(), BlackboardWire.ReleaseObservation(data));
         if (item.Type == "blackboard_dynamic") return new(index, "operation", DynamicWire.Fields(data), Identity: BuffPacketWire.Observation(data, pairs: false), IdentityPresent: true);
         if (item.Type == "blackboard_calculation")

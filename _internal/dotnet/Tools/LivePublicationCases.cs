@@ -21,12 +21,20 @@ internal static class LivePublicationCases
             var zone = TimeZoneInfo.CreateCustomTimeZone("fixed-fixture", TimeSpan.FromMinutes(minutes), "fixed-fixture", "fixed-fixture");
             if (!analyses.TryGetValue(minutes, out var analysis)) analyses[minutes] = analysis = BattleReportAnalysis.Load(resources.Files, zone);
             var date = DateOnly.ParseExact(config["date"]!.GetValue<string>(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
-            LiveSessionOptions options = new(Summary: config["summary"]!.GetValue<bool>());
-            using LiveSnapshotPublisher publisher = new(new(() => new LiveBattleEngine(ingestion, analysis, date, zone).Snapshot, options), TimeSpan.Zero);
+            // Old full-report fixtures exercise the offline projection only. Production
+            // sessions and the wire protocol always publish the summary frame type.
+            var compact = config["summary"]!.GetValue<bool>();
+            using LiveSnapshotPublisher publisher = new(new(() =>
+            {
+                var offline = new LiveBattleEngine(ingestion, analysis, date, zone);
+                return (lines, timer, token) => offline.Snapshot(lines, timer, compact, token);
+            }), TimeSpan.Zero);
             Dictionary<string, string> streams = [];
             JsonNode? Normalized(LiveSnapshotFrame? frame)
             {
                 if (frame is null) return null;
+                if (frame.Type != "analysis_summary") throw new InvalidDataException("Unexpected live frame type");
+                if (!compact) frame = frame with { Type = "analysis_snapshot" }; // fixed Python fixture envelope
                 if (!streams.TryGetValue(frame.StreamId, out var id)) streams[frame.StreamId] = id = "stream-" + streams.Count;
                 return FieldCases.Canonical((frame with { StreamId = id, Snapshot = OrdinarySnapshotContract.Comparable(frame.Snapshot) }).ToEvidence());
             }

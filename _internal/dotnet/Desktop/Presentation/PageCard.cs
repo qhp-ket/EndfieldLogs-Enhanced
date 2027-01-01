@@ -7,10 +7,20 @@ namespace EndfieldLogs.Desktop.Presentation;
 /// <summary>Shared page sections; typography and colors follow the owning window.</summary>
 internal sealed class PageCard : Border
 {
-    internal PageCard(string title, UIElement content, bool compact = false)
+    private PageCard()
     {
         CornerRadius = new(6); BorderThickness = new(1);
         SetResourceReference(BorderBrushProperty, "PageCardBorder"); SetResourceReference(BackgroundProperty, "PageCardBackground");
+    }
+
+    internal PageCard(UIElement content, Thickness padding) : this()
+    {
+        Padding = padding;
+        Child = content;
+    }
+
+    internal PageCard(string title, UIElement content, bool compact = false) : this()
+    {
         DockPanel body = new();
         var heading = Ui.Text(title, compact ? 15 : null);
         heading.FontWeight = FontWeights.SemiBold;

@@ -8,10 +8,11 @@ public sealed record ReportBaselineInput(ReportLoadoutInput Loadouts,IReadOnlyLi
 {
     internal AbilityPanel[] AbilityPanels { get; init; } = [];
 
-    public static ReportBaselineInput Capture(BattleIngestionStream stream)=>Capture(stream, ReportHitInput.Capture);
+    public static ReportBaselineInput Capture(BattleIngestionStream stream) =>
+        Capture(stream, stream.Hits.Hits.Select(ReportHitInput.Capture).ToArray());
 
-    internal static ReportBaselineInput Capture(BattleIngestionStream stream, Func<DamageHit, ReportHitInput> project)=>new(ReportLoadoutInput.Capture(stream),
-        stream.Hits.Hits.Select(project).ToArray(),
+    internal static ReportBaselineInput Capture(BattleIngestionStream stream, IReadOnlyList<ReportHitInput> hits,
+        ReportLoadoutInput? snapshot = null) => new(snapshot ?? ReportLoadoutInput.Capture(stream), hits,
         stream.Party.ActiveSuits.ToDictionary(pair=>pair.Key,pair=>new HashSet<string>(pair.Value,StringComparer.Ordinal),StringComparer.Ordinal))
         { AbilityPanels = AbilityPanel.Capture(stream.Entities) };
 }

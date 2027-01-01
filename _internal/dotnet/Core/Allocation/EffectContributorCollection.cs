@@ -244,7 +244,7 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
             var term = state.Input.ItemDetails ? ItemTerm.Trigger(item, effect, matched.Zone, key) : default;
             if (self)
             {
-                GainPlan.Add(state, matched.Zone, source.Rate, item, key, ability, term);
+                GainPlan.Add(state, matched.Zone, source.Rate, item, key, ability, term, state.Input.ItemDetails ? SkillGains.Origin(candidate.Window) : "");
                 if (matched.Zone.StartsWith("prod_", StringComparison.Ordinal))
                     state.SelfFactorByZone[matched.Zone] = state.SelfFactorByZone.GetValueOrDefault(matched.Zone, 1) * (1 + source.Rate);
                 else state.SelfByZone[matched.Zone] = state.SelfByZone.GetValueOrDefault(matched.Zone) + source.Rate;
@@ -259,7 +259,11 @@ public sealed class EffectContributorCollection(AllocationDebug debug)
                     ability = default(ItemAmounts).Add(item, 1, term);
                     item = ItemGain.None;
                 }
-                rows.Add(new(source.Provider, source.Rate, record) { Resource = resource, Item = item, ItemFraction = ability });
+                rows.Add(new(source.Provider, source.Rate, record)
+                {
+                    Resource = resource, Item = item, ItemFraction = ability,
+                    SkillSource = state.Input.ItemDetails ? SkillGains.Id(key, SkillGains.Origin(candidate.Window), matched.Zone, term) : null
+                });
             }
             if (record is not null)
             {

@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;

@@ -10,6 +10,12 @@ namespace EndfieldLogs.Runtime.Tracing;
 /// <summary>Typed event boundary and insertion-ordered Python trace JSON, separate from transport projection.</summary>
 internal static partial class TraceData
 {
+    internal static bool DecimalRange(EvidenceValue value, BigInteger min, BigInteger limit, bool signed = false)
+    {
+        if (value is not (EvidenceInteger or EvidenceText)) return false;
+        var text = S(value); var digits = signed && text.StartsWith('-') ? text[1..] : text;
+        return digits.Length > 0 && digits.All(unit => unit is >= '0' and <= '9') && BigInteger.TryParse(text, out var number) && number >= min && number < limit;
+    }
     internal static EvidenceValue Value(object? value) => value switch
     {
         null => EvidenceNull.Value,
@@ -17,8 +23,9 @@ internal static partial class TraceData
         string text => new EvidenceText(text),
         bool flag => new EvidenceBoolean(flag),
         BigInteger integer => new EvidenceInteger(integer),
-        byte or sbyte or short or ushort or int or uint or long or ulong =>
-            new EvidenceInteger(BigInteger.Parse(Convert.ToString(value, CultureInfo.InvariantCulture)!, CultureInfo.InvariantCulture)),
+        ulong unsigned => new EvidenceInteger(unsigned),
+        byte or sbyte or short or ushort or int or uint or long =>
+            new EvidenceInteger(Convert.ToInt64(value, CultureInfo.InvariantCulture)),
         double real => new EvidenceReal(real),
         float real => new EvidenceReal(real),
         IReadOnlyDictionary<string, object?> map => new EvidenceObject(map.ToDictionary(pair => pair.Key, pair => Value(pair.Value), StringComparer.Ordinal)),

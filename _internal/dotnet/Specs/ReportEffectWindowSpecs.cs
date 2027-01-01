@@ -18,6 +18,16 @@ internal static class ReportEffectWindowSpecs
 
     public static void Run(Action<bool,string> check)
     {
+        EffectRecordCache order = new();
+        var z = Obj("""{"start_ts_ms":10,"event_key":"z"}""");
+        var a = Change(z, ("event_key", new EvidenceText("a")));
+        var b = Change(z, ("start_ts_ms", new EvidenceInteger(11)));
+        var revised = Change(z, ("end_ts_ms", new EvidenceInteger(15)));
+        EvidenceObject[][] revisions = [[z, b], [z, a, b], [revised, a, b], [revised], [revised, a], [], [a, z]];
+        foreach (var revision in revisions)
+            check(order.OrderSummary(revision).SequenceEqual(EffectWindowSet.OrderLimited(revision)),
+                "Incremental window ordering matches stable cold ordering through ties, replacement and truncation");
+
         var root=Obj("""
             {"lifeType":"Infinity","stackingSettings":{"stackingType":"Unlimited"},"damageModifier":[
               {"enableSide":"Attacker","condition":{"onlyExecuteWhenSourceIsMainChar":false,"onlyExecuteWhenSourceIsGuard":false,"actionData":[]},

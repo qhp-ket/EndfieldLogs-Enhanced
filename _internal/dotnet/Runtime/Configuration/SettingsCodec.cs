@@ -10,7 +10,7 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
     private readonly SettingsStorage storage = storage ?? new();
     public SettingsContext Context => context;
     private static readonly string[] Columns = ["damage", "damage_rate", "rdamage", "rdamage_rate"];
-    private static readonly HashSet<string> WidthKeys = ["skills", "participants", "contributions", "hits", "enemy_stats", "enemy_poise"];
+    private static readonly HashSet<string> WidthKeys = ["skills", "skill_damage", "skill_contributions", "participants", "contributions", "hits", "enemy_stats", "enemy_poise"];
     [GeneratedRegex(@"\A[A-Za-z0-9_-]{43,128}\z")]
     private static partial Regex Token();
     public ApplicationSettings Load(string? path = null)
@@ -126,6 +126,7 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
             ToggleRecordingHotkey = SettingsData.Or(payload.Get("toggle_recording_hotkey"), "Ctrl+I"),
             StartCaptureOnLaunch = SettingsData.IsTrue(payload.Get("start_capture_on_launch")),
             CheckUpdatesOnStart = SettingsData.IsTrue(SettingsData.Get(payload, "check_updates_on_start", true)),
+            UpdateMirror = Updates.UpdateDownload.NormalizeMirror(SettingsData.Or(payload.Get("update_mirror"), "")),
             IgnoredUpdateVersion = SettingsData.Or(payload.Get("ignored_update_version"), ""),
             ShowCharacterAvatars = SettingsData.IsTrue(SettingsData.Get(payload, "show_character_avatars", true)),
             CharacterAvatarPercent = Avatar(SettingsData.Get(payload, "character_avatar_percent", 100)),
@@ -162,6 +163,7 @@ public sealed partial class SettingsCodec(SettingsContext context, SettingsStora
             ("theme_mode", Theme(new EvidenceText(settings.ThemeMode))), ("gui_font_percent", Font(SettingsData.Value(settings.FontPercent))),
             ("battle_font_percent", Font(SettingsData.Value(settings.BattleFontPercent))),
             ("start_capture_on_launch", settings.StartCaptureOnLaunch), ("check_updates_on_start", settings.CheckUpdatesOnStart), ("ignored_update_version", settings.IgnoredUpdateVersion),
+            ("update_mirror", Updates.UpdateDownload.NormalizeMirror(settings.UpdateMirror)),
             ("show_character_avatars", settings.ShowCharacterAvatars), ("character_avatar_percent", Avatar(SettingsData.Value(settings.CharacterAvatarPercent))),
             ("start_input_recording_on_launch", settings.StartInputRecordingOnLaunch), ("input_settings", settings.InputSettings), ("input_log_bindings", settings.InputLogBindings), ("vision_settings", settings.VisionSettings),
             ("battle_table_widths", TableWidths(settings.BattleTableWidths)), ("battle_lane_configs", LaneConfigs(settings.BattleLaneConfigs)),

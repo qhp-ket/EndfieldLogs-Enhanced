@@ -117,7 +117,7 @@ internal static class RuntimeBenchmark
             feed_p50_ms = Percentile(feedCosts, .5), feed_p95_ms = Percentile(feedCosts, .95), feed_max_ms = feedCosts.Max(),
             producer_lateness_p95_ms = Percentile(producerLateness, .95),
             summary = SessionBenchmark.Summary(final.Snapshot), frames, state,
-            unused_full_state = streams.State(false), managed_allocated_bytes = GC.GetTotalAllocatedBytes(),
+            managed_allocated_bytes = GC.GetTotalAllocatedBytes(),
             caught_up = state.SourceRevision == state.Revision && !state.Dirty && state.LastError is null
         };
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!);

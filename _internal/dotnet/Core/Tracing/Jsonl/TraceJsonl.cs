@@ -77,6 +77,15 @@ public static class TraceJsonl
         return value;
     }
 
+    internal static EvidenceObject ReadObject(ReadOnlySpan<byte> line, EvidenceJson.ReadOnlyContext context)
+    {
+        EvidenceObject value;
+        try { value = RequireObject(context.ParseUtf8(line)); }
+        catch (FormatException error) { throw new InvalidDataException("Invalid trace JSON", error); }
+        Finite(value);
+        return value;
+    }
+
     internal static TraceRecord Validate(EvidenceObject value, bool header)
     {
         if (header)

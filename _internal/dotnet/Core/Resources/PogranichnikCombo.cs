@@ -19,9 +19,9 @@ internal sealed class PogranichnikCombo(ResourceClock clock)
         internal bool Confirmed { get; set; }
     }
     private sealed record Trigger(EvidenceObject Row, Spend? Spend);
-    private readonly Dictionary<(string Owner, int Rank), Trigger> pending = [];
-    private readonly Dictionary<int, Spend?> spent = [];
-    private readonly Dictionary<string, Spend> awaitingHit = [];
+    private Dictionary<(string Owner, int Rank), Trigger> pending = [];
+    private Dictionary<int, Spend?> spent = [];
+    private Dictionary<string, Spend> awaitingHit = [];
     private double spentAt;
     private (string Owner, string Instance, int Rank, Origin? Source) active;
 
@@ -66,8 +66,9 @@ internal sealed class PogranichnikCombo(ResourceClock clock)
                 if (!clock.During(marker, row)) continue;
                 var duration = Number(marker, "raw_duration_ms");
                 if (clock.End(marker) == 0 && time - clock.Time(marker) >= (duration > 0 ? duration : 6000)) continue;
+                // The combo spends its own rank marker, independently of the earlier crush/fracture.
                 active = (owner, Text(row, "skill_inst_id"), level,
-                    trigger.Spend is { Confirmed: true } confirmed ? confirmed.Source : null);
+                    trigger.Spend is { Confirmed: true, Source: { } source } ? source with { Units = level } : null);
             }
         }
     }
@@ -90,5 +91,22 @@ internal sealed class PogranichnikCombo(ResourceClock clock)
             (2, 177) or (3, 154 or 161) or (4, 131 or 138) => active.Source,
             _ => null
         };
+    }
+
+    internal PogranichnikCombo Fork()
+    {
+        var copy = (PogranichnikCombo)MemberwiseClone();
+        // A counter and its pending slash can refer to the same mutable proof.
+        Dictionary<Spend, Spend> cloned = new(ReferenceEqualityComparer.Instance);
+        Spend? CopySpend(Spend? spend)
+        {
+            if (spend is null) return null;
+            if (!cloned.TryGetValue(spend, out var result)) cloned[spend] = result = spend with { };
+            return result;
+        }
+        copy.pending = pending.ToDictionary(p => p.Key, p => p.Value with { Spend = CopySpend(p.Value.Spend) });
+        copy.spent = spent.ToDictionary(p => p.Key, p => CopySpend(p.Value));
+        copy.awaitingHit = awaitingHit.ToDictionary(p => p.Key, p => CopySpend(p.Value)!);
+        return copy;
     }
 }

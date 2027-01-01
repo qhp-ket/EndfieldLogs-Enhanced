@@ -1,13 +1,13 @@
+using EndfieldLogs.Core.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Reporting;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Realtime;
 
 /// <summary>The caller supplies only the suffix after its acknowledged watermark, within one generation.</summary>
-public sealed record LiveEventBatch(long Generation, long Revision, int AfterEvidenceIndex, IReadOnlyList<TraceEvent> Events);
+public sealed record LiveEventBatch(long Generation, long Revision, int AfterEvidenceIndex, IReadOnlyList<BattleEvent> Events);
 public sealed record LiveObserverClock(long TimestampMs, BigInteger ElapsedMs);
 
 public sealed partial class LiveBattleEngine
@@ -26,7 +26,7 @@ public sealed partial class LiveBattleEngine
     }
 
     /// <summary>Direct event ingestion. No accumulated trace string, prefix scan or legacy rendering is involved.</summary>
-    public EvidenceObject? SnapshotEvents(LiveEventBatch batch, LiveObserverClock? observer = null, bool summary = false,
+    internal EvidenceObject? SnapshotEvents(LiveEventBatch batch, LiveObserverClock? observer = null, bool summary = false,
         CancellationToken cancellationToken = default)
     {
         lock (gate)
@@ -48,6 +48,10 @@ public sealed partial class LiveBattleEngine
             stream ??= new(resources);
             try
             {
+                // Clock anchors affect future ingestion. Still accept them and advance
+                // the watermark, even when no new allocation is needed.
+                var clocksOnly = summary && sameGeneration && batch.Events.Count > 0
+                    && cached?.Get("battle") is EvidenceObject battle && Catalog.CatalogValues.Truth(battle.Get("total_damage"));
                 foreach (var item in batch.Events)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
@@ -59,14 +63,16 @@ public sealed partial class LiveBattleEngine
                         var relative = (stamp - origin) % 86_400_000;
                         stamp = origin + (relative < 0 ? relative + 86_400_000 : relative);
                     }
+                    clocksOnly &= item.Type == "clock_tick";
                     stream.Accept(++consumedEvents, item with { CapturedAtMs = stamp });
                     ingestedLines++;
                 }
                 eventRevision = batch.Revision;
-                if (hasCache && cachedEventRevision == eventRevision && cachedSummary == summary)
+                if (hasCache && (cachedEventRevision == eventRevision || clocksOnly) && cachedSummary == summary)
                 {
                     if (cachedObserver == observer)
                     {
+                        cachedEventRevision = eventRevision;
                         cachedReads++;
                         return CopySnapshot();
                     }
@@ -74,6 +80,7 @@ public sealed partial class LiveBattleEngine
                         stream.Timers.OfficialStartMs, LiveClockProjection.SemanticTimes(stream), referenceDate, observer.ElapsedMs, timeZone) is { } clocked)
                     {
                         cancellationToken.ThrowIfCancellationRequested();
+                        cachedEventRevision = eventRevision;
                         cached = clocked; cachedObserver = observer; clockProjections++;
                         return CopySnapshot();
                     }
@@ -96,7 +103,8 @@ public sealed partial class LiveBattleEngine
                     } };
                 }
                 reportBuilds++;
-                var result = analysis.BuildOwnedSnapshot(input, "", summary, cancellationToken, allocation);
+                var result = summary ? live.Calculate(input, "", cancellationToken, allocation)
+                    : analysis.BuildOfflineSnapshot(input, "", cancellationToken, allocation);
                 cancellationToken.ThrowIfCancellationRequested();
                 cached = result; cachedEventRevision = eventRevision; cachedObserver = observer;
                 cachedSummary = summary; hasCache = true;

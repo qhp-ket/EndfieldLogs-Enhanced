@@ -1,7 +1,7 @@
+using EndfieldLogs.Core.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -31,7 +31,7 @@ public static class StageWire
             .Where(value => value is { IsZero: false }).Select(value => value!.Value).ToArray();
     }
 
-    public static (string Marker, IReadOnlyDictionary<string, string> Fields, IReadOnlyList<BigInteger>? Tags) Observation(TraceEvent item)
+    public static (string Marker, IReadOnlyDictionary<string, string> Fields, IReadOnlyList<BigInteger>? Tags) Observation(BattleEvent item)
     {
         if (item.Type is not ("dungeon" or "contracts" or "battle_result")) throw new InvalidDataException("Expected stage event");
         if (item.Data.Get("source") is not EvidenceText { Value.Length: > 0 } source) throw new InvalidDataException("Stage source is required");

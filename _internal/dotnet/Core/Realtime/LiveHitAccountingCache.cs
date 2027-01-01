@@ -11,7 +11,7 @@ namespace EndfieldLogs.Core.Realtime;
 internal sealed class LiveHitAccountingCache
 {
     private sealed record Entry(EvidenceObject Source, EvidenceObject Contributions, int BlockerCount,
-        bool IntegerTimes, BigInteger Latest, int FirstLatest, int FirstUnresolved, double? PreviousDirect);
+        bool IntegerTimes, BigInteger Latest, int FirstLatest, int FirstUnresolved, double? PreviousDirect, int ItemStart);
     private readonly List<Entry> rows = [];
     private struct BasisCheckpoint
     {
@@ -19,27 +19,37 @@ internal sealed class LiveHitAccountingCache
         internal PythonNumericSum.Accumulator Total;
     }
     private readonly List<BasisCheckpoint> basis = [];
+    internal EvidenceValue? Total => basis.Count == rows.Count && rows.Count > 0 ? basis[^1].Total.Value : null;
+    internal LiveEnemyCounts Enemies { get; } = new();
     private readonly Dictionary<string, double> direct = new(StringComparer.Ordinal);
+    private readonly List<(string Key, ItemAttribution? Before)> itemUndo = [];
     internal Dictionary<string, ItemAttribution> Items { get; } = new(StringComparer.Ordinal);
     internal IReadOnlyDictionary<string, double> Direct => direct;
     internal int UnchangedPrefix { get; private set; }
     internal long PreparedHits { get; private set; }
     internal long BasisPreparedHits { get; private set; }
-    internal IEnumerable<EvidenceObject> Contributions => rows.Select(row => row.Contributions);
+    internal EvidenceObject ContributionAt(int index) => rows[index].Contributions;
     internal int BlockerCount => rows.Count == 0 ? 0 : rows[^1].BlockerCount;
     // Diagnostic/full-evidence callers can still request rows; summaries retain only counts.
     internal IEnumerable<EvidenceObject> Blockers => rows.SelectMany(row => AllocationPreflight.HitBlockers(row.Source));
 
-    internal void Clear() { rows.Clear(); basis.Clear(); direct.Clear(); Items.Clear(); UnchangedPrefix = 0; }
+    internal void Clear() { rows.Clear(); basis.Clear(); Enemies.Clear(); direct.Clear(); Items.Clear(); itemUndo.Clear(); UnchangedPrefix = 0; }
 
-    internal void Update(IReadOnlyList<ReportHitInput> hits)
+    internal void Update(IReadOnlyList<ReportHitInput> hits, int first = 0)
     {
-        var first = 0;
         while (first < Math.Min(rows.Count, hits.Count) && ReferenceEquals(rows[first].Source, hits[first].Evidence)) first++;
         UnchangedPrefix = first;
         for (int i = rows.Count - 1; i >= first; --i)
         {
-            ContributionSources.AddItems(Items, rows[i].Source, -1);
+            Enemies.Retract(rows[i].Source);
+            // Subtracting a credit need not restore the original floating-point value.
+            while (itemUndo.Count > rows[i].ItemStart)
+            {
+                var (key, before) = itemUndo[^1];
+                itemUndo.RemoveAt(itemUndo.Count - 1);
+                if (before.HasValue) Items[key] = before.Value;
+                else Items.Remove(key);
+            }
             if (rows[i].Source.Get("character_key") is not EvidenceText owner) continue;
             if (rows[i].PreviousDirect is { } previous) direct[owner.Value] = previous;
             else direct.Remove(owner.Value);
@@ -65,7 +75,8 @@ internal sealed class LiveHitAccountingCache
             var contributions = hit.Get("rdps_contributions") as EvidenceObject
                 ?? (EvidenceObject)FrozenEvidence.Capture(new EvidenceObject(new Dictionary<string, EvidenceValue>()));
             var blockers = (previous?.BlockerCount ?? 0) + AllocationPreflight.HitBlockerCount(hit);
-            ContributionSources.AddItems(Items, hit);
+            var itemStart = itemUndo.Count;
+            ContributionSources.AddItems(Items, hit, itemUndo);
             double? previousDirect = null;
             if (hit.Get("character_key") is EvidenceText owner)
             {
@@ -73,7 +84,8 @@ internal sealed class LiveHitAccountingCache
                 if (contributions.Fields.TryGetValue(owner.Value, out var amount))
                     direct[owner.Value] = saved + ContributionSources.DirectAmount(hit, amount);
             }
-            rows.Add(new(hit, contributions, blockers, integer, latest, firstLatest, unresolved, previousDirect));
+            Enemies.Append(hit, index);
+            rows.Add(new(hit, contributions, blockers, integer, latest, firstLatest, unresolved, previousDirect, itemStart));
             PreparedHits++;
         }
     }

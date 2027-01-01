@@ -25,7 +25,11 @@ internal static partial class ResourceAttributionSpecs
             Row(Pulse,"chr_later",7,60,uid:"11",end:150),
             Row(Crush,"chr_trigger",8,100,uid:"10") };
         var detonation = Ordinary(Hit(Explosion,Minghe,""" "dynamic_bb_values":{"7":3.3,"8":13.2}, """));
-        var thunder = ResourceAllocation.Apply(detonation,lightning);
+        var meter = new EndfieldLogs.Core.Allocation.ContributionSources(detonation.Hits, true);
+        var thunder = ResourceAllocation.Apply(detonation,lightning, sources: meter);
+        check(Units(meter, thunder, Minghe, Explosion) == 1.75 && Units(meter, thunder, Provider, Explosion) == 1.5 &&
+            Units(meter, thunder, Other, Explosion) == .75, "Four thunder units reserve Minghe's independent layer before conversion");
+        CheckResourceFork(check, detonation, lightning, 7, 45);
         check(thunder.Totals[Minghe] == 71875 && thunder.Totals[Provider] == 18750 && thunder.Totals[Other] == 9375
             && thunder.Totals.Count == 4, "Stored pulse identities survive conduction and thunder; neither trigger nor later layers participate");
         var bonus = ResourceAllocation.Apply(Ordinary(Hit("attack",Minghe,""" "_resource_damage_factor":1.2, """)),lightning);
@@ -97,12 +101,31 @@ internal static partial class ResourceAttributionSpecs
             Row(MoltenFlame.Energy,MoltenFlame.Actor,5,40,"3",bb:"""{"count":3}"""),
             Row(MoltenFlame.Energy,MoltenFlame.Actor,6,45,"3"), Row(MoltenFlame.Full,MoltenFlame.Actor,7,70,"3"),
             Row(MoltenFlame.Burn,MoltenFlame.Actor,8,90,uid:"77",end:200) };
-        var plus = ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Skill,MoltenFlame.Actor,""" "action_id":36, """)),flame);
+        var slash = Ordinary(Hit(MoltenFlame.Skill,MoltenFlame.Actor,""" "action_id":36, """));
+        CheckResourceFork(check, slash, flame, 6, 40);
+        var plus = ResourceAllocation.Apply(slash,flame);
         var burn = ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Burn,MoltenFlame.Actor)),flame);
         check(plus.Totals[Provider]==25000 && plus.Totals[Other]==12500 && burn.Totals[Provider]==25000,
             "Empowered slash and forced burn inherit molten layers");
         check(ResourceAllocation.Apply(Ordinary(Hit(MoltenFlame.Skill,MoltenFlame.Actor)),flame).Totals.Count==2,
             "An ordinary Laevatain attack retains its baseline");
+        // Real forced burns create a second buff. Its hit references the child only.
+        var parent = flame[..^1].Append(Row(MoltenFlame.Burn, MoltenFlame.Actor, 8, 90, uid:"76", end:200)).ToArray();
+        var periodic = Ordinary(Hit(MoltenFlame.Burning, MoltenFlame.Actor));
+        double PeriodicCredit(string parentId, string target, int action)
+        {
+            var signals = new ResourceSignals();
+            signals.Observe(9, new(9, 90, "buff_apply", Obj($$"""
+                {"template":"buff_common_burning_status","buff_inst_id":"77","target_id":"{{target}}",
+                 "origin":{"environment_type":"Buff","environment_inst_id":"{{parentId}}","action_id":{{action}} } }
+                """), Obj("{}")));
+            var result = ResourceAllocation.Apply(periodic, parent, signals.Snapshot());
+            return result.Totals.GetValueOrDefault(Provider);
+        }
+        check(PeriodicCredit("76","8",3) == 25000, "A periodic burn inherits the exact forced burn's molten batch");
+        check(PeriodicCredit("75","8",3) == 0 && PeriodicCredit("76","9",3) == 0 &&
+            PeriodicCredit("76","8",2) == 0 && ResourceAllocation.Apply(periodic, flame).Totals.Count == 2,
+            "Timing, target or reused instance alone cannot identify a forced burn");
         PassiveFlameChain(check);
         MoltenCasts(check);
         ConsumptionOrder(check);
@@ -201,6 +224,19 @@ internal static partial class ResourceAttributionSpecs
             Row(MoltenFlame.Energy,owner,7,45,"3",bb:"""{"count":2}"""),
             Row(MoltenFlame.Full,owner,8,70,"3") };
         var hit = Ordinary(Hit(MoltenFlame.Skill+"_during_ult",owner,""" "action_id":72, """));
+        var partial = new[] {
+            Row(Fire,Provider,1,10,uid:"1",end:140),
+            Row(Fire,Other,2,15),
+            Row(Fire,"chr_left",3,20),
+            Row(MoltenFlame.Passive,owner,4,40,"3"),
+            rows[3],rows[4],rows[5],rows[6] };
+        var inferred = ResourceAllocation.Apply(hit,partial);
+        check(inferred.Totals.GetValueOrDefault(Provider)==12500 && inferred.Totals.GetValueOrDefault(Other)==12500 &&
+            !inferred.Totals.ContainsKey("chr_left"),
+            "A partial passive absorption without a counter consumes only the oldest granted layers");
+        var ambiguous = ResourceAllocation.Apply(hit,partial.Append(Row(Fire,Provider,4,40,"9","4",150)).ToArray());
+        check(!ambiguous.Totals.ContainsKey(Provider) && !ambiguous.Totals.ContainsKey(Other),
+            "An ambiguous target cannot acquire a neighboring enemy's fire provenance");
         var paid = ResourceAllocation.Apply(hit,rows);
         check(paid.Totals[Provider]==12500 && paid.Totals[Other]==12500 && paid.Totals["chr_support"]==28000,
             "Teammate passive turns marked fire layers into molten flame for the empowered ultimate skill");

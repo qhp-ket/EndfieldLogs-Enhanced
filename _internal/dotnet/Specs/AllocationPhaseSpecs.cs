@@ -119,6 +119,10 @@ internal static class AllocationPhaseSpecs
             return state;
         }
         AllocationResistance resistance = new(new Dictionary<string, EvidenceObject>());
+        var noWindow = Prepare(hit, [], [Obj("""{"target_actor_id":"e1","event_key":"unmodeled","ts_ms":900,"line_no":1}""")]);
+        resistance.Resolve(noWindow);
+        check(noWindow.EffectiveResistance is null && noWindow.ResistanceNumerator is null,
+            "Condition records alone cannot establish a persistent resistance reduction");
         var state = Selected(hit);
         resistance.Resolve(state);
         check(state.EffectiveResistance == 10 && state.ResistanceNumerator == 90
@@ -144,6 +148,9 @@ internal static class AllocationPhaseSpecs
         var covered = Selected(hit, [Change(hidden, ("uid", new EvidenceText("u1")), ("ts_ms", new EvidenceInteger(900)), ("line_no", new EvidenceInteger(1)))]);
         withRoots.Resolve(covered);
         check(covered.EffectiveResistance == 10, "The same UID and raw start coordinates identify an already modeled persistent instance");
+        var reusedUid = Selected(hit, [Change(hidden, ("uid", new EvidenceText("u1")), ("ts_ms", new EvidenceInteger(900)), ("line_no", new EvidenceInteger(2)))]);
+        withRoots.Resolve(reusedUid);
+        check(reusedUid.EffectiveResistance is null, "The same UID on a different start line cannot bypass the resistance guard");
     }
 
     private static void Ingestion(Action<bool, string> check, AllocationBaselines baselines)

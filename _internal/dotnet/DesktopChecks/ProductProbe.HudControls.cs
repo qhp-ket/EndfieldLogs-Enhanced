@@ -74,26 +74,51 @@ internal static partial class ProductProbe
                 check("hud_buff_scope_default", scope.SelectedItem is ComboBoxItem { Content: "主控生效" });
                 CheckBox Find(string text) => Descendants<CheckBox>(page).Single(x => x.Content as string == text);
                 var wolf = Find("狼之绯-狼血");
-                var enemy = Descendants<ComboBox>(page).Single(x =>
-                    System.Windows.Automation.AutomationProperties.GetName(x) == "敌方效果");
-                check("buff_filters_aligned", scope.TranslatePoint(new(), page).X < enemy.TranslatePoint(new(), page).X &&
-                    Math.Abs(scope.TranslatePoint(new(), page).Y - enemy.TranslatePoint(new(), page).Y) < 1);
+                var attachments = Find("附着");
+                var anomalies = Find("异常");
+                var modifiers = Find("增减益");
                 var position = Find("3 号位");
-                check("buff_filter_defaults", wolf.IsChecked == true && enemy.SelectedItem is ComboBoxItem { Content: "显示" } &&
+                bool Hidden(string label) => ((FrameworkElement)((FrameworkElement)Find(label).Parent).Parent).Visibility == Visibility.Collapsed;
+                void Expand(string label) => Descendants<Button>(page).Single(x =>
+                    System.Windows.Automation.AutomationProperties.GetName(x) == label + "筛选选项")
+                    .RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                var allyLabel = Descendants<TextBlock>(page).Single(x => x.Text == "我方");
+                var enemyLabel = Descendants<TextBlock>(page).Single(x => x.Text == "敌方");
+                check("buff_filters_aligned", Math.Abs(allyLabel.TranslatePoint(new(), page).X -
+                    enemyLabel.TranslatePoint(new(), page).X) <= 1 && scope.TranslatePoint(new(0, scope.ActualHeight), page).Y <
+                    enemyLabel.TranslatePoint(new(), page).Y);
+                check("buff_filter_defaults", wolf.IsChecked == true && attachments.IsChecked == false &&
+                    anomalies.IsChecked == true && modifiers.IsChecked == true &&
+                    Hidden("灼热") && Hidden("碎甲") && Hidden("来自我方") &&
                     ((Panel)position.Parent).Visibility == Visibility.Collapsed);
+                Expand("异常");
+                Find("燃烧").IsChecked = true;
                 scope.SelectedIndex = 2;
                 position.IsChecked = true;
                 wolf.IsChecked = false;
-                enemy.SelectedIndex = 1;
+                attachments.IsChecked = true;
+                Expand("附着");
+                Expand("增减益");
                 layout(page, "dark", 940, 720, 100);
                 save(page, "buff-monitor-slots", 940, 720);
                 layout(page, "dark", 840, 720, 115);
+                var firstSlot = Find("1 号位").TranslatePoint(new(), page);
+                check("buff_slot_stays_with_ally_filter", firstSlot.Y > scope.TranslatePoint(new(), page).Y &&
+                    firstSlot.X > scope.TranslatePoint(new(), page).X &&
+                    position.TranslatePoint(new(), page).Y < enemyLabel.TranslatePoint(new(), page).Y &&
+                    Find("灼热").TranslatePoint(new(), page).X > attachments.TranslatePoint(new(), page).X);
                 save(page, "buff-monitor-compact", 840, 720);
                 layout(page, "dark", 940, 720, 100);
+                check("buff_groups_expanded", !Hidden("灼热") && !Hidden("碎甲") && !Hidden("来自我方"));
+                attachments.IsChecked = false;
+                anomalies.IsChecked = false;
+                modifiers.IsChecked = false;
                 var filters = codec.Load().Overlays.Single(e => e.SourceValue == "buff_duration").TemplateSettings;
                 check("buff_filter_persist", ((Panel)position.Parent).Visibility == Visibility.Visible &&
                     TraceData.Text(filters.Get("scope")) == "slot" && TraceData.Text(filters.Get("wolf_blood")) == "off" &&
-                    TraceData.Text(filters.Get("show_enemies")) == "off" && SettingsData.Strings(filters.Get("slots")).SequenceEqual(["1", "3"]));
+                    filters.Get("enemy_groups") is EndfieldLogs.Core.Compatibility.EvidenceArray { Items.Count: 0 } &&
+                    SettingsData.Strings(filters.Get("enemy_abnormalities")).SequenceEqual(["fracture", "conduct", "corrosion", "burning"]) &&
+                    SettingsData.Strings(filters.Get("slots")).SequenceEqual(["1", "3"]));
                 title.IsChecked = false; scope.SelectedIndex = 3; frame!.IsChecked = false;
                 check("buff_slots_hide", ((Panel)position.Parent).Visibility == Visibility.Collapsed);
                 var saved = settings.Current.Overlays.Single(e => e.SourceValue == "buff_duration");

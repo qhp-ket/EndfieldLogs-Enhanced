@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Globalization;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
@@ -59,7 +60,7 @@ public static class StructuredEntity
     private static double? Project(double value) => double.IsFinite(value)
         ? double.Parse(value.ToString("g6", CultureInfo.InvariantCulture), CultureInfo.InvariantCulture) : null;
 
-    public static StructuredEntityObservation Observation(TraceEvent item)
+    public static StructuredEntityObservation Observation(BattleEvent item)
     {
         if (item.Type is not ("entity_stats" or "entity_attributes" or "entity_value" or "entity_die" or "ability_spawn")) throw new InvalidDataException("Expected entity event");
         if (item.Type is "entity_value" or "entity_die" or "ability_spawn")
@@ -76,7 +77,7 @@ public static class StructuredEntity
         if (!item.Data.Fields.TryGetValue("entity_id", out var rawIdentity)) throw new InvalidDataException("Missing entity identity");
         if (rawIdentity is not EvidenceNull && (rawIdentity is not EvidenceText text || text.Value.Length == 0 || text.Value.Any(unit => unit is < '0' or > '9')))
             throw new InvalidDataException("Entity instance IDs must be decimal strings");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (data.Get("template") is not EvidenceText template || data.Get("kind") is not (EvidenceText or EvidenceNull))
             throw new InvalidDataException("Expected entity labels");
         var kind = (data.Get("kind") as EvidenceText)?.Value;

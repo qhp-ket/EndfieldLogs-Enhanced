@@ -70,7 +70,7 @@ internal static class ResourceRules
                 skill is sweetpie or sweetpie + "_projhit" or sweetpie + "_projhit_2" or sweetpie + "_projhit_3",
             _ => false
         };
-        return direct ? new([actor]) : null;
+        return direct ? Origin.Single(new(actor, Origin.SkillOf(row))) : null;
     }
 
     internal static bool ConsumesAttachment(string key, string actor, string school, string input) => key switch

@@ -23,12 +23,15 @@ internal static class LiveSessionCases
             var date = DateOnly.ParseExact(config["date"]!.GetValue<string>(), "yyyy-MM-dd", CultureInfo.InvariantCulture);
             var settings = config["options"]!;
             LiveSessionOptions options = new(settings["idle_split_ms"]?.GetValue<long>() ?? 30_000,
-                settings["summary"]!.GetValue<bool>(), settings["align_to_data_watermark"]!.GetValue<bool>(),
+                settings["align_to_data_watermark"]!.GetValue<bool>(),
                 settings["min_reparse_interval_ms"]?.GetValue<double>() ?? 0);
             long wall = 0;
             double monotonic = 0;
-            using LiveBattleSession session = new(() => new LiveBattleEngine(ingestion, analysis, date, zone).Snapshot,
-                options, () => wall, () => monotonic);
+            using LiveBattleSession session = new(() =>
+            {
+                var offline = new LiveBattleEngine(ingestion, analysis, date, zone);
+                return (lines, timer, token) => offline.Snapshot(lines, timer, settings["summary"]!.GetValue<bool>(), token);
+            }, options, () => wall, () => monotonic);
             JsonArray actual = [];
             foreach (var operation in config["operations"]!.AsArray())
             {

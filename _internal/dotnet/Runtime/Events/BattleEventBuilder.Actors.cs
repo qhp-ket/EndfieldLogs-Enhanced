@@ -1,11 +1,12 @@
+using EndfieldLogs.Runtime.Tracing;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using static EndfieldLogs.Runtime.Tracing.TraceData;
 
-namespace EndfieldLogs.Runtime.Tracing;
+namespace EndfieldLogs.Runtime.Events;
 
-public sealed partial class TraceBridge
+internal sealed partial class BattleEventBuilder
 {
     private void WriteSquad(long ts, IEnumerable<(string Template, EvidenceValue Id)> members, EvidenceObject origin)
     {
@@ -87,7 +88,7 @@ public sealed partial class TraceBridge
             if (Id(row.Get("skill_inst_id")) is not { } id) continue;
             var resolved = skills.GetValueOrDefault(id) ?? ResolveSkill(row.Get("template_str_id"), row.Get("template_int_id"));
             if (resolved is not null) skills[id] = resolved;
-            if (structuredV3)
+            if (extendedEvidence)
                 BindSkill(id, row, e.Get("owner_inst_id"), fromScene: true);
             var source = Text(row.Get("skill_source"));
             if (source.Length > 0 && !skillSources.ContainsKey(id)) skillSources[id] = source;
@@ -153,7 +154,7 @@ public sealed partial class TraceBridge
     private void Attach(EvidenceObject e, long ts)
     {
         var id = Id(e.Get("skill_inst_id")); var src = Id(e.Get("src_inst_id"));
-        if (structuredV3 && id is { } instance) BindSkill(instance, e, e.Get("src_inst_id"), fromScene: false);
+        if (extendedEvidence && id is { } instance) BindSkill(instance, e, e.Get("src_inst_id"), fromScene: false);
         var source = src is null ? null : names.GetValueOrDefault(src.Value);
         var skill = ResolveSkill(e.Get("template_str_id"), e.Get("template_int_id"));
         var character = Character(skill);

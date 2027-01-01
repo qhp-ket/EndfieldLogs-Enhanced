@@ -1,11 +1,12 @@
 using System.Runtime.InteropServices;
+using EndfieldLogs.Native.Windows;
 using Windows.Graphics;
 using Windows.Graphics.Capture;
 using WinRT;
 
 namespace EndfieldLogs.Desktop.Vision;
 
-/// <summary>One capture target shared across worker restarts; never retains a device, session or frame pool.</summary>
+/// <summary>One capture target and a short-lived idle D3D device. No frames, staging texture, pool or session.</summary>
 public sealed unsafe class WgcCaptureItemCache : IDisposable
 {
     private readonly object gate = new();
@@ -14,7 +15,14 @@ public sealed unsafe class WgcCaptureItemCache : IDisposable
     private uint thread, process;
     private SizeInt32 size;
     private bool disposed;
-    private int created;
+    private readonly TimeSpan retention;
+    private IdleDevice? standby;
+    private int created, reused;
+
+    public WgcCaptureItemCache() : this(TimeSpan.FromSeconds(30)) { }
+    internal WgcCaptureItemCache(TimeSpan retention) => this.retention = retention;
+    internal int DeviceReuses { get { lock (gate) return reused; } }
+    internal bool HasIdleDevice { get { lock (gate) return standby?.Occupied == true; } }
     internal int CreatedCount { get { lock (gate) return created; } }
     internal bool HasItem { get { lock (gate) return item is not null; } }
 
@@ -36,6 +44,49 @@ public sealed unsafe class WgcCaptureItemCache : IDisposable
         }
     }
 
+    internal D3DReadback? TakeDevice(GraphicsCaptureItem target)
+    {
+        lock (gate)
+        {
+            if (!ReferenceEquals(item, target) || standby is null) return null;
+            var device = standby.Take(); standby = null;
+            if (device is not null) reused++;
+            return device;
+        }
+    }
+
+    internal bool ReturnDevice(GraphicsCaptureItem target, D3DReadback device)
+    {
+        lock (gate)
+        {
+            if (disposed || !ReferenceEquals(item, target) || standby?.Occupied == true) return false;
+            if (GetWindowThreadProcessId((nint)window, out var pid) != thread || pid != process) { Clear(); return false; }
+            device.ReleaseStaging();
+            standby = new(device, retention);
+            return true;
+        }
+    }
+
+    // Each expiry owns its own slot. A late callback cannot close a checked-out or re-cached device.
+    private sealed class IdleDevice : IDisposable
+    {
+        private D3DReadback? held;
+        private readonly System.Threading.Timer expiry;
+        public IdleDevice(D3DReadback device, TimeSpan lifetime)
+        {
+            held = device;
+            expiry = new(static state => ((IdleDevice)state!).Dispose(), this, Timeout.Infinite, Timeout.Infinite);
+            expiry.Change(lifetime, Timeout.InfiniteTimeSpan);
+        }
+        public bool Occupied => Volatile.Read(ref held) is not null;
+        public D3DReadback? Take()
+        {
+            expiry.Dispose();
+            return Interlocked.Exchange(ref held, null);
+        }
+        public void Dispose() => Take()?.Dispose();
+    }
+
     internal void ObserveSize(GraphicsCaptureItem target, SizeInt32 dimensions)
     {
         lock (gate) if (ReferenceEquals(item, target)) size = dimensions;
@@ -53,7 +104,11 @@ public sealed unsafe class WgcCaptureItemCache : IDisposable
 
     internal void Clear()
     {
-        lock (gate) { item = null; window = 0; thread = process = 0; size = default; }
+        lock (gate)
+        {
+            item = null; window = 0; thread = process = 0; size = default;
+            standby?.Dispose(); standby = null;
+        }
     }
 
     public void Dispose()

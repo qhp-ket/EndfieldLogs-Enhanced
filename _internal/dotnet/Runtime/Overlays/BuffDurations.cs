@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
@@ -14,7 +15,7 @@ namespace EndfieldLogs.Runtime.Overlays;
 internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> roots,
     IReadOnlyDictionary<string, string> names, Dictionary<string, string>? gear = null)
 {
-    private sealed record Instance(long Start, long End, string Code, string Name, string Source, string Target,
+    private sealed record Instance(long Start, long End, string Code, string Name, string Source, string? SourceKey, string Target,
         string? TargetKey, BigInteger? TargetId, int? Limit, int LayerCount, bool Enemy, bool EnemyBonus, bool EnemyAttachment);
     private readonly WolfBlood wolfBlood = new();
     private readonly EffectStackPolicy stacking = new(roots);
@@ -55,8 +56,8 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
             seconds is <= 0 or > 86400) return;
         var source = ActorIdentity.CharacterKey(change.Source);
         var target = ActorIdentity.CharacterKey(change.Target);
-        if (source is null && target is null) return;
         var enemy = ActorIdentity.EnemyKey(change.Target) != null;
+        if (!enemy && source is null && target is null) return;
         var label = TimedBuffNames.Known(code) ?? names.GetValueOrDefault(code);
         var tags = enemy || label == null ? BuffLabelCatalog.TimedLabel(code, source ?? "", enemy, change.Values.Keys) : null;
         label ??= tags;
@@ -69,10 +70,11 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
         var end = change.Timestamp + (long)Math.Round(seconds * 1000);
         var (limit, layers) = StackLimits(code, change.Values, change.Applications);
         active[id] = new(change.Timestamp, end, code, label,
-            source == null ? "未知来源" : TimelineSkills.CharacterName(source),
+            source != null ? TimelineSkills.CharacterName(source) :
+                ActorIdentity.EnemyKey(change.Source) != null ? "敌方" : "未知来源", source,
             target == null ? (enemy ? "敌方" : "未知目标") : TimelineSkills.CharacterName(target), target, change.TargetId,
             limit, layers, enemy, enemy && source != null && TimedBuffNames.AmplifiesIncomingDamage(code, tags),
-            enemy && source != null && layers > 0);
+            enemy && AttachmentTemplate.Element(code) != null);
     }
 
     public EvidenceObject Snapshot(long now, IReadOnlyList<VisionMember>? squad = null, string? controlled = null)
@@ -82,10 +84,14 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
             if (row.End <= now) expired.Add(id);
         foreach (var id in expired) active.Remove(id);
 
+        string?[] slots = new string?[4];
+        foreach (var member in squad ?? [])
+            if (member.Slot is >= 0 and < 4) slots[member.Slot] = member.CharacterKey;
+
         // One entry per effective timer. Group numbers are local to this snapshot and reveal no actor IDs.
         List<EvidenceValue> rows = new(active.Count);
         int container = 0;
-        foreach (var group in active.Values.GroupBy(x => (x.Code, x.Source, x.Target, x.TargetId)))
+        foreach (var group in active.Values.GroupBy(x => (x.Code, x.Source, x.SourceKey, x.Target, x.TargetId)))
         {
             // A new application may arrive just before the replaced instance's end in the same tick.
             var maximum = group.First().Limit;
@@ -95,13 +101,12 @@ internal sealed class BuffDurations(IReadOnlyDictionary<string, EvidenceObject> 
             foreach (var effect in current)
                 rows.Add(TraceData.Make(("name", effect.Name), ("source", effect.Source), ("target", effect.Target),
                     ("target_key", effect.TargetKey), ("code", effect.Code), ("stack_group", stack),
+                    ("from_party", effect.SourceKey != null && (squad is not { Count: > 0 } ||
+                        Array.IndexOf(slots, effect.SourceKey) >= 0)),
                     ("enemy", effect.Enemy), ("enemy_bonus", effect.EnemyBonus), ("enemy_attachment", effect.EnemyAttachment),
                     ("layer_count", effect.LayerCount), ("remaining", (effect.End - now) / 1000d),
                     ("duration", (effect.End - effect.Start) / 1000d)));
         }
-        string?[] slots = new string?[4];
-        foreach (var member in squad ?? [])
-            if (member.Slot is >= 0 and < 4) slots[member.Slot] = member.CharacterKey;
         var wolf = wolfBlood.Snapshot(now, squad);
         return new(new Dictionary<string, EvidenceValue>
         {

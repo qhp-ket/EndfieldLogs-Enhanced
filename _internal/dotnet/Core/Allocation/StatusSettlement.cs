@@ -73,8 +73,11 @@ internal static class StatusSettlement
                 {
                     if (owner == status.Provider && selfZones == null) continue;
                     var amount = pool * (points / participating);
-                    owners.Add(BuffEvidence.Object(("character_key", new EvidenceText(owner)),
-                        ("points", new EvidenceReal(points)), ("value", new EvidenceReal(amount))));
+                    var donor = BuffEvidence.Object(("character_key", new EvidenceText(owner)),
+                        ("points", new EvidenceReal(points)), ("value", new EvidenceReal(amount)));
+                    if (arts.Origins?.Get(owner) is EvidenceObject origins)
+                        ((Dictionary<string, EvidenceValue>)donor.Fields)["origins"] = origins;
+                    owners.Add(donor);
                     if (arts.Items?.GetValueOrDefault(owner) is { Total: > 0 } items && points > 0)
                         (nestedItems ??= [])[owner] = nestedItems.GetValueOrDefault(owner) + items * (amount / points);
                     if (owner == status.Provider) continue;
@@ -99,7 +102,7 @@ internal static class StatusSettlement
             if (fromSupport && transferred > 0)
                 fields["_self_support"] = new EvidenceReal(((EvidenceReal)fields["_self_support"]).Value - transferred);
             if (!status.TrackResources) continue;
-            var row = BuffEvidence.Object(("line", new EvidenceInteger(status.Line)), ("provider", new EvidenceText(status.Provider)),
+            var row = BuffEvidence.Object(("line", new EvidenceInteger(status.Line)), ("key", new EvidenceText(status.Key)), ("provider", new EvidenceText(status.Provider)),
                 ("rate", new EvidenceReal(status.FullRate)), ("fraction", new EvidenceReal(fraction)),
                 ("credit", new EvidenceReal(self && !fromSupport && participating <= 0 ? 0 : basis)));
             if (!self && retainedItems.Total > 0 && basis > 0)

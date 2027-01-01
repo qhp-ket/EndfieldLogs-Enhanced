@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -13,7 +13,7 @@ public static class StructuredBuffPacket
         ["actionId"] = PythonDisplay.String(data.Get("action_id")), ["ownerId"] = PythonDisplay.String(data.Get("target_id")),
         ["srcId"] = PythonDisplay.String(data.Get("source_actor_id")),
     };
-    public static void Accept(TraceEvent item, int evidenceIndex, BuffPacketObservations packets)
+    public static void Accept(BattleEvent item, int evidenceIndex, BuffPacketObservations packets)
     {
         if (item.Type is not ("buff_creation" or "buff_origin" or "buff_enable" or "buff_keyword" or "buff_unresolved"))
             throw new InvalidDataException("Expected BUFF packet event");
@@ -22,7 +22,7 @@ public static class StructuredBuffPacket
         foreach (var key in new[] { "buff_inst_id", "source_actor_id", "target_id", "owner_id", "operation_owner_id", "environment_inst_id" })
             if (observation.Get(key) is not EvidenceNull && (observation.Get(key) is not EvidenceText id || id.Value.Length == 0 || id.Value.Any(unit => unit is < '0' or > '9')))
                 throw new InvalidDataException("Instance identities must be decimal strings");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (item.Type == "buff_unresolved") packets.ObserveUnresolved(UnresolvedFields(data), evidenceIndex, item.CapturedAtMs,
             (data.Get("reason") as EvidenceText)?.Value ?? "unresolved_buff_action_phase");
         else packets.Observe(item.Type, BuffPacketWire.Observation(data), evidenceIndex, item.CapturedAtMs);

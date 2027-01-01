@@ -233,6 +233,9 @@ public sealed class EffectApproval(EvidenceObject registry, IReadOnlyDictionary<
             return exact.Count == 1 || exact.Select(row => EvidenceJsonSignature.Sorted(row.Entry)).Distinct(StringComparer.Ordinal).Count() == 1
                 ? With(exact[0].Entry, ("_rdps_whitelist_keys", Strings(exact.Select(row => row.Key).Order(StringComparer.Ordinal)))) : null;
         }
+        if (effectKey == MorningStar.Key && !Truth(record.Get("packet_mapping_rejected")) &&
+            Text(record.Get("source_weapon_template")) is "" or "wpn_pistol_0013" &&
+            (!requireGuard || MatchesGuard(MorningStar.Approval, record))) return MorningStar.Approval;
         if (effectKey == MingheTalent && !Truth(record.Get("packet_mapping_rejected")) &&
             (!requireGuard || MatchesGuard(MingheTeamArts, record))) return MingheTeamArts;
         List<EvidenceObject> prefixes = [];

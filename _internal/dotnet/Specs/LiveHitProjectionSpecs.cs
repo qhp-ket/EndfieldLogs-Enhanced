@@ -67,6 +67,28 @@ internal static class LiveHitProjectionSpecs
             ((Dictionary<string, EvidenceValue>)((EvidenceObject)publicCapture.Evidence.Get("baseline")).Fields)["1"] = new EvidenceInteger(-1);
             check(((EvidenceObject)cache.Capture(hit).Evidence.Get("baseline")).Get("1") is EvidenceReal { Value: 5 },
                 "Public mutable projections remain independent of the live engine's immutable cache");
+            var batch = cache.CaptureSummary(stream.Hits);
+            var unchanged = cache.CaptureSummary(stream.Hits);
+            check(unchanged.StablePrefix == 2 && unchanged.Follows(batch.Token) && cache.InspectedHits == 2,
+                "A fresh summary does not query revisions on its unchanged hit prefix");
+            stream.Packets.ObserveAttributeReport(2, EvidenceJson.Parse("{\"reportPresent\":true}"));
+            stream.Packets.ObserveAttributeReport(2, EvidenceJson.Parse("{\"reportPresent\":false}"));
+            stream.Accept(4, "[00:00:02.100] HP_V2 #3 src=chr_0001_alpha atk=chr_0001_alpha tgt=eny_0001_target atkId=11 tgtId=22 skill=skill_test hit=50 eHP=900");
+            var revised = cache.CaptureSummary(stream.Hits);
+            check(revised.Updates().SequenceEqual([1, 2]) && revised.StablePrefix == 1 && cache.InspectedHits == 4
+                && revised[1].Evidence.Get("packet_attribute_report_unresolved") is EvidenceBoolean { Value: true }
+                && !ReferenceEquals(revised[1], batch[1]) && ReferenceEquals(revised[0], batch[0]),
+                "Multiple late changes coalesce by hit and travel with the newly appended suffix");
+            LiveHitPreparationCache preparation = new();
+            object owner = new();
+            preparation.Begin(owner, new Dictionary<string, EvidenceObject>());
+            preparation.PrepareBatch(unchanged, row => row);
+            preparation.PrepareBatch(revised, row => row);
+            check(preparation.SkippedPreparations == 1, "Only the confirmed input prefix bypasses baseline lookup");
+            var next = cache.CaptureSummary(stream.Hits);
+            preparation.Begin(new object(), new Dictionary<string, EvidenceObject>());
+            preparation.PrepareBatch(next, row => row);
+            check(preparation.SkippedPreparations == 1, "Changed baseline context invalidates the stable prefix");
             SummaryCapture(check, root);
         }
         finally { Directory.Delete(root, recursive: true); }
@@ -89,16 +111,16 @@ internal static class LiveHitProjectionSpecs
         var full = BattleReportInput.Capture(stream, date);
         var summary = BattleReportInput.CaptureLive(stream, new(), new(), date, summary: true);
         check(full.Sources is { AtbEvents.Count: 1, PoiseEvents.Count: 1, RefreshEvents.Count: 1, DynamicEvents.Count: 1 }
-            && summary.Sources is { AtbEvents.Count: 0, PoiseEvents.Count: 0, RefreshEvents.Count: 0, DynamicEvents.Count: 1 }
-            && full.Sources.DynamicEvents.Zip(summary.Sources.DynamicEvents).All(pair => EvidenceJson.PythonEquals(pair.First, pair.Second)),
-            "Summary capture omits display histories while retaining dynamic calculation evidence");
+            && summary.Sources is { AtbEvents.Count: 0, PoiseEvents.Count: 0, RefreshEvents.Count: 0, DynamicEvents.Count: 0 }
+            && summary.Timing.ObservedTimes == null && full.Timing.ObservedTimes != null,
+            "Summary capture omits display bindings and redundant timer observations");
         var analysis = BattleReportAnalysis.Load(files, TimeZoneInfo.Utc);
         var expectedSummary = analysis.BuildSnapshot(full, "", summary: true)!;
         check(EvidenceJson.PythonEquals(expectedSummary, analysis.BuildSnapshot(summary, "", summary: true)!),
             "Capturing summary sources directly preserves the full-capture summary's damage, contributions and quality");
         var before = analysis.BuildSnapshot(full, "")!;
         var laterFull = BattleReportInput.CaptureLive(stream, new(), new(), date);
-        check(laterFull.Sources is { AtbEvents.Count: 1, PoiseEvents.Count: 1, RefreshEvents.Count: 1 }
+        check(laterFull.Sources is { DynamicEvents.Count: 1, AtbEvents.Count: 1, PoiseEvents.Count: 1, RefreshEvents.Count: 1 }
             && EvidenceJson.PythonEquals(before, analysis.BuildSnapshot(laterFull, "")!),
             "Requesting a full report after summary capture retains all original display histories and evidence");
         LiveBattleEngine engine = new(resources, analysis, date, TimeZoneInfo.Utc);
@@ -108,5 +130,14 @@ internal static class LiveHitProjectionSpecs
             && EvidenceJson.PythonEquals(engine.Snapshot(lines, summary: true)!, expectedSummary)
             && engine.Diagnostics.TraceReplays == 0,
             "Switching live summary to full and back preserves complete output without replaying ingestion");
+        LiveHitProjectionCache projections = new();
+        var loadout = projections.CaptureLoadout(stream);
+        check(ReferenceEquals(loadout, projections.CaptureLoadout(stream)), "Stable loadout snapshot is shared within an ingestion revision");
+        stream.Loadouts.BeginGroup("SC_SELF_SCENE_INFO", 6, 1100);
+        var revised = projections.CaptureLoadout(stream);
+        check(revised.Groups.Count == loadout.Groups.Count + 1, "Late loadout evidence updates the snapshot without changing the prior input");
+        stream.Party.Loadouts["chr_test"] = new(new Dictionary<string, EvidenceValue>());
+        stream.Party.DiscardStaleLoadout("chr_trial");
+        check(!ReferenceEquals(revised, projections.CaptureLoadout(stream)), "Trial party reset invalidates loadout preparation");
     }
 }

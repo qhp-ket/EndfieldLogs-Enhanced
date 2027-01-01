@@ -20,9 +20,12 @@ public sealed class PartyObservationState
         return participant;
     }
 
+    internal long LoadoutRevision { get; set; }
+
     public void DiscardStaleLoadout(string character)
     {
         if (Loadouts.Count == 0 || Loadouts.ContainsKey(character)) return;
+        LoadoutRevision++;
         Loadouts.Clear();
         ActiveSuits.Clear();
         ActiveWeapons.Clear();

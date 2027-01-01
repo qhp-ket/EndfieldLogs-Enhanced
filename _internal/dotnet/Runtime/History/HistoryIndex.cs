@@ -12,12 +12,12 @@ namespace EndfieldLogs.Runtime.History;
 public sealed class HistoryIndex(string directory, HistoryCatalog? catalog = null, ResourceFiles? resources = null)
 {
     internal HistoryReportCache Reports { get; } = new(Path.Combine(directory, "reports"));
-    private const int CacheVersion = 4;
+    private const int CacheVersion = 5;
     private readonly Lazy<DungeonCatalog> dungeons = new(() => new(resources ?? new ResourceFiles(AppContext.BaseDirectory)));
     private readonly Lazy<CharacterResourceCatalog> characters = new(() => new(resources ?? new ResourceFiles(AppContext.BaseDirectory)));
 
     // Keep identifiers in the cache so updated game data also applies to existing recordings.
-    private HistoryRecord ResolveNames(HistoryRecord row)
+    internal HistoryRecord ResolveNames(HistoryRecord row)
     {
         var team = row.SquadTemplates.Count != 0 ? row.SquadTemplates.Select(key => characters.Value.Name(key) ?? key)
             : row.Players.OrderBy(player => player.SquadIndex).Select(player =>
@@ -48,7 +48,7 @@ public sealed class HistoryIndex(string directory, HistoryCatalog? catalog = nul
                 && saved.Records.All(row => row.StructuredSource is { } previous && TraceVolumes.SameSources(previous, structured)))
             && (session?.Volumes[0].Header is null || saved.Records.Count > 0
                 && saved.Records.All(row => row.SessionSource is { } previous && SessionVolumes.SameSources(previous, session))))
-            return saved.Records.Select(ResolveNames).ToArray();
+            return saved.Records.Select(row => ResolveNames(structured is null ? row : row with { StructuredSource = structured })).ToArray();
         var records = structured is not null ? HistoryCatalog.ReadStructured(structured, cancellationToken)
             : session?.Volumes[0].Header is not null ? HistoryCatalog.ReadSession(session, cancellationToken) : catalog.Read(path, trace, cancellationToken);
         if (signature != HistoryFileSignature.Read(path)) throw new InvalidDataException("日志正在变化，请稍后刷新记录");
@@ -64,7 +64,7 @@ public sealed class HistoryIndex(string directory, HistoryCatalog? catalog = nul
         {
             var oldCache = CachePath(oldPath, trace); var saved = Read(oldCache);
             if (saved is not { Version: CacheVersion } || saved.Source != oldPath || saved.Trace != trace || saved.Signature != signature) continue;
-            var records = saved.Records.Select(row => HistoryFiles.Relocate(row, oldPath, newPath)).ToArray();
+            var records = saved.Records.Select(HistoryFiles.Relocator(oldPath, newPath)).ToArray();
             if (Save(CachePath(newPath, trace), new(CacheVersion, newPath, trace, saved.Signature, records)))
                 try { File.Delete(oldCache); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { }
         }

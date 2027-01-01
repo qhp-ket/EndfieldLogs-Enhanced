@@ -1,5 +1,6 @@
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Effects;
+using EndfieldLogs.Runtime.Overlays;
 using static EndfieldLogs.Desktop.Presentation.EvidenceView;
 
 namespace EndfieldLogs.Desktop.Overlays;
@@ -8,11 +9,18 @@ namespace EndfieldLogs.Desktop.Overlays;
 internal static class BuffRows
 {
     private readonly record struct Timer(string Name, string Code, string Source, string Target, string TargetKey,
-        bool Enemy, int Stack, double Remaining, double Duration, int LayerCount, int Layer = 0);
+        bool Enemy, bool FromParty, int Stack, double Remaining, double Duration, int LayerCount, int Layer = 0);
 
-    // These short-lived actions create a separate status with its own UID and duration.
-    // Showing the action as well would announce expiry just after the effect starts.
-    private static bool IsTrigger(string code) => code is
+    // Damage actions and internal control markers have their own lifetimes.
+    // Show the timed reaction itself, never its trigger or its child marker.
+    private static bool IsActionOrMarker(string code) => code is
+        "buff_physical_before_airborne" or "buff_physical_before_knockdown" or "buff_physical_before_crushed" or
+        "buff_physical_handle_cryst_break" or "buff_common_natural_natural_triggered_typhoea" or
+        "buff_physical_crushed" or "buff_physical_do_crushed" or "buff_physical_airborne" or "buff_physical_knockdown" or
+        "buff_common_airborne_with_lightning" or "buff_common_knockdown_with_lightning" or
+        "buff_common_fire_fire_triggered" or "buff_common_cryst_cryst_triggered" or
+        "buff_common_pulse_pulse_triggered" or "buff_common_natural_natural_triggered" or
+        "buff_common_cryst_triggered_physical_break" or "buff_common_frozen" or "buff_common_do_frozen" or
         "buff_physical_fracture" or "buff_common_pulse_pulse_conduct_triggered" or
         "buff_common_cryst_cryst_frozen_triggered" or "buff_common_natural_natural_corrupt_triggered" or
         "buff_common_natural_fire_triggered_wrapper" or "buff_common_natural_cryst_triggered_wrapper" or
@@ -25,10 +33,11 @@ internal static class BuffRows
             Text(row.Get("target_key")), row.Get("enemy") is EvidenceBoolean enemy ? enemy.Value :
                 Text(row.Get("target")) == "敌方" || row.Get("enemy_bonus") is EvidenceBoolean { Value: true } ||
                 row.Get("enemy_attachment") is EvidenceBoolean { Value: true },
+            row.Get("from_party") is EvidenceBoolean party ? party.Value : row.Get("enemy_bonus") is EvidenceBoolean { Value: true },
             (int)(Number(row.Get("stack_group")) ?? 0), Number(row.Get("remaining")) ?? 0, Number(row.Get("duration")) ?? 0,
             (int)(Number(row.Get("layer_count")) ?? 0)))
             .Where(x => x.Name.Length > 0 && x.Duration >= 1 && x.Remaining > 0 &&
-                !IsTrigger(x.Code) && !BuffDisplayClassification.IsNoise(x.Code))
+                !IsActionOrMarker(x.Code) && !BuffDisplayClassification.IsNoise(x.Code))
             .OrderBy(x => x.Remaining).ThenBy(x => x.Name, StringComparer.Ordinal);
         // Rank exact expiry times per recipient, before rounding. Ties still occupy distinct layers.
         Dictionary<int, int> ranks = [];
@@ -80,9 +89,9 @@ internal static class BuffRows
     }
 
     public static BuffRow[] Select(EvidenceObject snapshot, string scope, int maximum,
-        bool showEnemies = true, EvidenceArray? slots = null, bool wolfBlood = true)
+        EnemyBuffFilter? enemies = null, EvidenceArray? slots = null, bool wolfBlood = true)
     {
-        var timers = Ranked(snapshot).Where(x => x.Enemy ? showEnemies : x.TargetKey.Length > 0);
+        var timers = Ranked(snapshot).Where(x => x.Enemy ? enemies?.Includes(x.Code, x.FromParty) ?? true : x.TargetKey.Length > 0);
         var controlled = Text(snapshot.Get("controlled"));
         var visible = scope switch
         {

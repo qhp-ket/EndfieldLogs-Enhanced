@@ -73,14 +73,16 @@ internal static partial class ProductProbe
         var oldIgnored = settings.Current.IgnoredUpdateVersion;
         TaskCompletionSource<ReleaseUpdate?> query = new(TaskCreationOptions.RunContinuationsAsynchronously);
         using UpdatePanel panel = new(settings, _ => { }, (_, _, _) => query.Task);
+        string? announcement = null;
+        panel.VersionChanged += version => announcement = version;
         var pending = panel.CheckAsync(true);
         check("manual_update_disables_duplicate_requests", panel.Busy && panel.Status == "正在检查更新…");
         var release = new ReleaseUpdate("999.0.0", DateTimeOffset.Parse("2026-10-28T10:20:30Z", System.Globalization.CultureInfo.InvariantCulture), new("https://github.com/qhp-ket/EndfieldLogs-Enhanced/releases/tag/v999.0.0"));
         query.SetResult(release); await pending;
-        check("update_result_reaches_native_about_panel", !panel.Busy && panel.Release?.Version == "999.0.0" && panel.Status.Contains("2026-10-28", StringComparison.Ordinal)
-            && panel.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().Count(button => button.Visibility == Visibility.Visible) == 5
-            && panel.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ElementAt(1).Content?.ToString() == "一键更新");
-        panel.Ignore(); check("ignore_update_persists_existing_config_field", settings.Current.IgnoredUpdateVersion == "999.0.0" && panel.Release is null);
+        check("update_result_reaches_native_about_panel", !panel.Busy && announcement == "999.0.0" && panel.Release?.Version == "999.0.0" && panel.Status.Contains("2026-10-28", StringComparison.Ordinal)
+            && panel.Children.OfType<WrapPanel>().SelectMany(row => row.Children.OfType<Button>()).Count(button => button.Visibility == Visibility.Visible) == 5
+            && panel.Children.OfType<WrapPanel>().SelectMany(row => row.Children.OfType<Button>()).ElementAt(1).Content?.ToString() == "一键更新");
+        panel.Ignore(); check("ignore_update_persists_existing_config_field", settings.Current.IgnoredUpdateVersion == "999.0.0" && panel.Release is null && announcement is null);
         settings.Update(current => current with { IgnoredUpdateVersion = oldIgnored });
         TaskCompletionSource<ReleaseUpdate?> late = new(TaskCreationOptions.RunContinuationsAsynchronously);
         UpdatePanel closed = new(settings, _ => throw new InvalidOperationException("Late update notification"), (_, _, _) => late.Task);

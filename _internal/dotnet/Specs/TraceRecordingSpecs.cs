@@ -31,10 +31,9 @@ internal static class TraceRecordingSpecs
             var archive = new DateTime(2026, 11, 1, 12, 0, 0);
             Dictionary<string, string> resources = new() { ["runtime"] = "synthetic-中文" };
             TraceHeader header = new("synthetic", 1, null, "csharp", "test", "Asia/Shanghai", 480, resources);
-            using var live = LiveBattleSession.Create(new ResourceFiles(folder.FullName), new(2026, 11, 1), new(Summary: false), TimeZoneInfo.Utc);
+            using var live = LiveBattleSession.Create(new ResourceFiles(folder.FullName), new(2026, 11, 1), timeZone: TimeZoneInfo.Utc);
             using var streams = LiveAnalysisStreams.Create(new ResourceFiles(folder.FullName), new(2026, 11, 1), TimeZoneInfo.Utc);
             using var summarySubscription = streams.Subscribe();
-            using var fullSubscription = streams.Subscribe(compact: false);
             streams.FlushPendingAsync().GetAwaiter().GetResult();
             TraceRecording? active = null;
             List<IReadOnlyList<TraceEvent>> batches = []; var notifications = 0;
@@ -44,15 +43,22 @@ internal static class TraceRecordingSpecs
                 var disk = Read(active!.FilePath!).OfType<TraceEvent>().TakeLast(batch.Count).ToArray();
                 check(disk.Select(TraceJsonl.Serialize).SequenceEqual(batch.Select(TraceJsonl.Serialize)),
                     "The complete canonical business batch is reader-visible before direct live delivery");
-                batches.Add(batch); live.FeedEvents(batch); streams.FeedEvents(batch);
+                batches.Add(batch); live.FeedEvents(disk);
             }, header, folder.FullName, archiveTime: archive, onChanged: () => notifications++);
             active = recording;
             var firstPath = recording.FilePath!;
             check(recording.IsWriting(firstPath) && Read(firstPath).Single() is TraceHeader { Volume: 1 },
                 "A structured recording reserves its file and flushes its header before accepting events");
             resources["runtime"] = "changed";
+            using var native = TraceRecording.CreateLive(streams.FeedEvents, header);
             recording.BeginSession(0);
-            GameSessionBusiness business = new("synthetic", recording.Handle);
+            native.BeginSession(0);
+            void Submit(BattleLogEvent item)
+            {
+                recording.Handle(item);
+                native.Handle(item);
+            }
+            GameSessionBusiness business = new("synthetic", Submit);
             void Observe(string name, string json, long time, string direction = "sc")
             {
                 var message = JsonParser.Default.Parse(json, ProtocolCatalog.Messages[name]);
@@ -70,7 +76,7 @@ internal static class TraceRecordingSpecs
             check(live.State.HitCount == 1 && ((EvidenceObject)before.Get("battle")).Get("total_damage") is EvidenceInteger { Value: var total } && total == 124,
                 "Decoded protobuf damage is recorded and reaches the real typed calculator with existing rounding");
             var count = recording.EventsWritten;
-            recording.Handle(new BattleLogEvent("synthetic", 1100, "BattleOpAddBuff", new Dictionary<string, object?>
+            Submit(new BattleLogEvent("synthetic", 1100, "BattleOpAddBuff", new Dictionary<string, object?>
                 { ["buff_inst_id"] = 71L, ["str_id"] = "buff_test", ["src_inst_id"] = 11L, ["target_inst_id"] = 33L }));
             check(recording.EventsWritten == count, "An incomplete BUFF group remains pending before rotation");
             var nextPath = recording.RotateVolume(archive);
@@ -82,7 +88,7 @@ internal static class TraceRecordingSpecs
             using (new FileStream(firstPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None)) { }
             check(live.State.HitCount == 1 && EvidenceJson.PythonEquals(before, live.SnapshotAsync().GetAwaiter().GetResult()!),
                 "Rotation releases the old handle without resetting live calculation or its current result");
-            recording.Handle(new BattleLogEvent("synthetic", 1200, "BattleOpFinishBuff", new Dictionary<string, object?> { ["buff_inst_id"] = 71L }));
+            Submit(new BattleLogEvent("synthetic", 1200, "BattleOpFinishBuff", new Dictionary<string, object?> { ["buff_inst_id"] = 71L }));
             var continued = Read(nextPath).OfType<TraceEvent>().ToArray();
             check(continued.Select(item => item.Type).SequenceEqual(["buff_apply", "buff_end"])
                 && continued[0].CapturedAtMs == 1100 && continued[^1].Data.Get("template") is EvidenceText { Value: "buff_test" },
@@ -97,13 +103,17 @@ internal static class TraceRecordingSpecs
                 "A manual split after midnight retains same-directory volume links");
             streams.FlushPendingAsync().GetAwaiter().GetResult(); // The capture reset clears each observer first.
             streams.FlushPendingAsync().GetAwaiter().GetResult();
-            check(streams.State().HitCount == 2 && streams.State(compact: false).HitCount == 2,
-                "The recorded business batch enters both demanded production sessions");
+            check(streams.State().HitCount == 2,
+                "The recorded business batch enters the live session once");
             check(streams.Current().Snapshot?.Get("battle") is EvidenceObject summaryBattle
                 && EvidenceJson.PythonEquals(summaryBattle.Get("total_damage"), new EvidenceInteger(248)),
                 "The real summary publisher receives typed damage groups");
-            check(EvidenceJson.PythonEquals(streams.Current(compact: false).Snapshot!, LiveSnapshotPublisher.TransportCopy(live.ReadSnapshot()!)),
-                "One recorded event group drives real summary and full-report publishers without legacy text conversion");
+            check(streams.Current().Snapshot?.Get("timeline_events") is EvidenceNull,
+                "Live subscriptions do not expose a second full-report stream");
+            var replay = live.SnapshotAsync().GetAwaiter().GetResult()!;
+            check(replay.Get("participants") is EvidenceArray { Items.Count: > 0 }
+                && EvidenceJson.PythonEquals(streams.Current().Snapshot!.Get("participants"), replay.Get("participants")),
+                "Direct capture and JSONL replay agree on participant summaries across a BUFF and volume change");
             recording.Dispose(); recording.Dispose();
             var events = Read(firstPath).Concat(Read(nextPath)).Concat(Read(finalPath)).OfType<TraceEvent>().ToArray();
             check(events.Select(item => item.Sequence).SequenceEqual(Enumerable.Range(1, events.Length).Select(index => (long)index))

@@ -102,7 +102,7 @@ internal sealed partial class HistoryPage : DockPanel
         void Load(bool details) => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: details,
             resourceDetails: details && resourceDetails.IsChecked == true,
             supportDetails: details && supportDetails.IsChecked == true, selfDetails: details && selfDetails.IsChecked == true));
-        analysisButton = Command("战斗时间轴", () => Load(true), "查看时间轴、技能构成和敌方数据。也可双击一条战斗记录。", true);
+        analysisButton = Command("战斗时间轴", () => Load(true), "查看时间轴、技能伤害与贡献、武器装备明细和敌方数据。也可双击一条战斗记录。", true);
         loadButton = Command("选中记录", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
         liveButton = Command("实时日志", returnLive, "将悬浮窗切回实时数据，保留列表选择。");
         var refresh = Command("刷新记录", () => track(history.RefreshAsync()), "重新扫描战斗日志目录");

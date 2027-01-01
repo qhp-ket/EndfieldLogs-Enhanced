@@ -78,7 +78,11 @@ internal static partial class ResourceAttributionSpecs
         var input = new[] { Impact(12,200,300,9), Impact(13,201,301,8), Impact(14,200,300,8), Impact(15,201,300,9) };
         var ordinary = Ordinary(input[0]) with { Hits = input.Select(x=>Ordinary(x).Hits[0]).ToArray(),
             Totals = new Dictionary<string,double> { [Minghe]=400000, ["chr_support"]=112000 } };
-        var result = ResourceAllocation.Apply(ordinary, records, signals.Snapshot());
+        var sources = new EndfieldLogs.Core.Allocation.ContributionSources(ordinary.Hits, true);
+        var result = ResourceAllocation.Apply(ordinary, records, signals.Snapshot(), sources: sources);
+        check(Units(sources, result, Provider, Explosion) == .5 && Units(sources, result, Other, Explosion) == .5 &&
+            Units(sources, result, Minghe, Explosion) == 3,
+            "Two independent two-layer thunder detonations count four units even with splash and converter votes");
         double Share(int i,string actor) => Number(result.Hits[i].Evidence.Get("rdps_contributions") as EvidenceObject,actor);
         check(Share(0,Provider)==12500 && Share(0,Other)==0 && Share(2,Provider)==12500,
             "All victims of the same thunder explosion use the spawning target's charge, regardless of hit order");

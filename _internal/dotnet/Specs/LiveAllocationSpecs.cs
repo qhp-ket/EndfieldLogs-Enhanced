@@ -18,6 +18,7 @@ internal static class LiveAllocationSpecs
         new Dictionary<BigInteger, EvidenceValue>(), new Dictionary<BigInteger, EvidenceValue>());
     public static void Run(Action<bool, string> check)
     {
+        ConditionRevisions(check);
         ContributionRewind(check);
         UnboundedTimes(check);
         LiveHitAccountingSpecs.Run(check);
@@ -115,6 +116,24 @@ internal static class LiveAllocationSpecs
         check(EvidenceJson.PythonEquals(repeated.Hits[1], complete.Hits[1]) && EvidenceJson.PythonEquals(repeated.Summary, complete.Summary),
             "Re-reading an explosion restores its cached evidence without consuming the projectile twice");
         StructuredInk(check, roots, allocator);
+    }
+
+    private static void ConditionRevisions(Action<bool, string> check)
+    {
+        LiveConditionIndex index = new();
+        var old = Obj("""{"uid":"u","target_actor_id":"a"}""");
+        var next = Change(old, ("end_ts_ms", new EvidenceInteger(120)));
+        var other = Change(old, ("target_actor_id", new EvidenceText("b")));
+        index.Update([old, old]);
+        var same = index.ByUid["u"];
+        index.Update([next, old, other]);
+        check(ReferenceEquals(index.ByUid["u"], same) && same.SequenceEqual([next, old, other])
+            && index.ByActor["a"].SequenceEqual([next, old]), "Revised observations preserve duplicate uid order in both live lookups");
+        index.Update([next, other]);
+        check(index.ByUid["u"].SequenceEqual([next, other]) && index.ByActor["a"].SequenceEqual([next])
+            && index.ByActor["b"].SequenceEqual([other]), "Rebinding an actor and trimming a suffix remove stale slots");
+        index.Update([]);
+        check(index.ByUid.Count == 0 && index.ByActor.Count == 0, "Empty history drops retained condition rows");
     }
 
     private static void ContributionRewind(Action<bool, string> check)
@@ -284,6 +303,56 @@ internal static class LiveAllocationSpecs
         check(cache.Diagnostics.ReusedHits == 0 && cache.Diagnostics.LastReplayReason == "semantic evidence changed behind the finalized frontier",
             "Reordered dependencies with an unbounded cutoff still reset every allocation");
         MatchesCold(reordered, hits, contracted, early);
+
+        // Exercise the same hand-off as ReportCalculation, not only the public comparison fallback.
+        cache = new();
+        DamageShareResult Summary(ReportHitInput[] source, EvidenceObject active) =>
+            Calculate(cache.AssembleSummary(source, source.Select(row => row.Evidence).ToArray()), active);
+        Summary(hits, original);
+        var appended = new[] { hits[0], hits[1], hits[2], hits[3], Protect(Change(one,
+            ("ts_ms", new EvidenceInteger(5000)), ("line_no", new EvidenceInteger(50)))) };
+        var more = Summary(appended, original);
+        check(cache.BulkReusedHits == 4 && cache.ComparedHitInputs == 0 && cache.HitAccounting.UnchangedPrefix == 4,
+            "Appending an immutable suffix reuses the proven hit, report and accounting prefix without another input scan");
+        MatchesCold(more, appended, original);
+        var correction = Summary(appended, extended);
+        check(cache.Diagnostics.ReusedHits == 2 && cache.BulkReusedHits == 6 && cache.HitAccounting.UnchangedPrefix == 2,
+            "An earlier dependency cutoff clips the immutable prefix before the newly affected hit");
+        MatchesCold(correction, appended, extended);
+        var replacement = Summary(revised, extended);
+        check(cache.Diagnostics.ReusedHits == 1 && cache.HitAccounting.UnchangedPrefix == 1,
+            "Replacing a finalized input and trimming history retracts the exact previous suffix");
+        MatchesCold(replacement, revised, extended);
+        var back = Summary(backdated, extended);
+        check(cache.Diagnostics.ReusedHits == 0, "A backdated hit cannot redeem a previously established proof");
+        MatchesCold(back, backdated, extended);
+
+        cache = new();
+        var ally = Protect(Change(three, ("character_key", new EvidenceText("ally")), ("source_actor_id", new EvidenceText("2"))));
+        ReportHitInput[] party = [hits[0], hits[1], ally, hits[3]];
+        Summary(party, original);
+        var widened = Change(original, ("end_ts_ms", new EvidenceInteger(4500)));
+        var selective = Summary(party, widened);
+        check(cache.IndependentReuses == 1 && cache.Diagnostics.AllocatedHits == 1
+            && selective.Totals["support"] == 60, "A revised attacker buff preserves another teammate's hit inside the corrected suffix");
+        MatchesCold(selective, party, widened);
+        var uncertain = Change(widened, ("requires_enable_observation", new EvidenceBoolean(true)));
+        var uncertainReport = Summary(party, uncertain);
+        check(cache.Diagnostics.AllocatedHits == party.Length, "Missing enable evidence can affect even an unrelated teammate's hit");
+        MatchesCold(uncertainReport, party, uncertain);
+
+        cache = new();
+        var arts = Change(original, ("target_character_key", new EvidenceText("support")),
+            ("zone_effects", Obj("""{"effects":[{"zone":"arts_strength","rate":20}]}""").Get("effects")));
+        var status = Change(window, ("target_character_key", new EvidenceText("enemy")),
+            ("target_actor_id", new EvidenceText("3")), ("uid", new EvidenceText("status")), ("start_ts_ms", new EvidenceInteger(2600)));
+        DamageShareResult ApplyStatus(EvidenceObject effect) => Calculate(cache.AssembleSummary(party,
+            party.Select(row => row.Evidence).ToArray()), effect, status);
+        ApplyStatus(arts);
+        var moreArts = Change(arts, ("end_ts_ms", new EvidenceInteger(3500)));
+        var revisedStatus = ApplyStatus(moreArts);
+        check(cache.Diagnostics.AllocatedHits == 2, "Arts changes propagate to the provider's later status on the enemy");
+        MatchesCold(revisedStatus, party, moreArts, status);
     }
 
     private static void DependencyTransitions(Action<bool, string> check, DamageShareLedger ledger,

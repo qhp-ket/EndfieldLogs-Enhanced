@@ -7,6 +7,7 @@ internal static class TraceJsonlSpecs
     {
         TraceHeader header = new("synthetic", 1, null, "csharp", "0.2.1", "Asia/Shanghai", 480, new Dictionary<string, string>());
         VersionIsolation(header, check);
+        Utf8AndWriter(header, check);
         var data = (EvidenceObject)EvidenceJson.Parse("""{"label":"中文／技能","values":{"rate":-0.0},"report":false,"empty":[],"none":null,"wide":123456789012345678901234567890}""");
         var source = (EvidenceObject)EvidenceJson.Parse("""{"owner_id":"18446744073709551615","detail_index":0}""");
         TraceEvent first = new(1, 1793412000123, "damage", data, source, 0);
@@ -94,6 +95,39 @@ internal static class TraceJsonlSpecs
         }
         try { reader.Feed(TraceJsonl.Encoding.GetBytes(TraceJsonl.Serialize(second))); throw new InvalidOperationException("Duplicate sequence accepted"); }
         catch (InvalidDataException) { check(true, "Repeated event sequence cannot silently enter the trace"); }
+    }
+
+    private static void Utf8AndWriter(TraceHeader header, Action<bool, string> check)
+    {
+        const string json = """{"😀":"星","z":{"q":[{"b":-0.0,"a":-9223372036854775808},1234567890123456789012345678901234567890]},"\ue000":true,"a":"\u0000\t\r\b\n\f\u001f\\\""}""";
+        var sorted = """{"a":"\u0000\t\r\b\n\f\u001f\\\"","z":{"q":[{"a":-9223372036854775808,"b":-0.0},1234567890123456789012345678901234567890]},"\ue000":true,"😀":"星"}""".Replace("\\ue000", "\ue000", StringComparison.Ordinal);
+        var value = (EvidenceObject)EvidenceJson.Parse(json);
+        check(PythonSortedJson.Serialize(value, compact: true) == sorted,
+            "Nested buffers use code-point key order, exact wide integers, signed zero and Python escaping");
+        var buffer = new PythonSortedJson.Buffer();
+        buffer.Format(new EvidenceText(new string('中', 80_000)), compact: true);
+        check(buffer.Format(value, compact: false).ToString() == PythonSortedJson.Serialize(value)
+            && buffer.Format(value, compact: true).ToString() == sorted,
+            "One outlier leaves neither stale fields nor separators in the serial writer");
+
+        TraceEvent item = new(1, 100, "future_observation", value, new(new Dictionary<string, EvidenceValue>()));
+        var second = item with { Sequence = 2 };
+        using MemoryStream stream = new();
+        using (TraceJsonlWriter writer = new(stream, header, leaveOpen: true)) { writer.Write(item); writer.Write(second); }
+        var bytes = stream.ToArray();
+        var expected = TraceJsonl.Serialize(header) + TraceJsonl.Serialize(item) + TraceJsonl.Serialize(second);
+        check(TraceJsonl.Encoding.GetString(bytes) == expected, "Streaming JSONL matches the compact LF-delimited contract");
+        using TraceJsonlReader reader = new();
+        var split = bytes.AsSpan().IndexOf("😀"u8) + 2;
+        var first = reader.Feed(bytes.AsSpan(0, split));
+        var events = reader.Feed(bytes.AsSpan(split));
+        check(first is [TraceHeader] && events is [TraceEvent a, TraceEvent b] && reader.PendingBytes == 0 &&
+            PythonSortedJson.Serialize(a.Data, true) == sorted && PythonSortedJson.Serialize(b.Data, true) == sorted,
+            "A UTF-8 scalar split across chunks and a following direct line preserve identical evidence");
+        bytes[split] = 0xff;
+        using TraceJsonlReader invalid = new();
+        try { invalid.Feed(bytes); throw new InvalidOperationException("Invalid UTF-8 accepted"); }
+        catch (System.Text.DecoderFallbackException) { check(true, "The byte parser rejects malformed UTF-8 without replacement"); }
     }
 
     private static void VersionIsolation(TraceHeader header, Action<bool, string> check)

@@ -25,7 +25,9 @@ internal sealed class AxisAllocation(AxisActor owner, IEnumerable<AxisBonus> eff
             var sum = providers.Sum(b => b.Rate);
             factors[zone.Key] = full / (full - sum);
             sums[zone.Key] = sum;
-            external[zone.Key] = providers.Select(b => new ExternalEffectContribution(b.Owner.Key, b.Rate, null)).ToArray();
+            external[zone.Key] = providers.Select(b => new ExternalEffectContribution(b.Owner.Key, b.Rate, null)
+                .WithSkillSource(b.Effect, b.Zone, b.Effect == "buff_equipsuit_combosuit_01"
+                    ? new ItemTerm(ItemComponent.SuitTrigger, "dmg_inc", b.Effect) : default)).ToArray();
         }
         return result;
     }
@@ -36,7 +38,12 @@ internal sealed class AxisAllocation(AxisActor owner, IEnumerable<AxisBonus> eff
         foreach (var provider in bonuses.Select(b => b.Owner).Append(owner).DistinctBy(a => a.Key))
             provider.Credit += shares.Contributions.GetValueOrDefault(provider.Key);
         owner.DirectCredit += shares.Contributions.GetValueOrDefault(owner.Key);
-        return shares.Contributions.Select(p => Make(("character_key", p.Key), ("value", p.Value),
-            ("rdmg_sources", (p.Key == owner.Key ? new RDamageSources(p.Value, 0) : new RDamageSources(0, p.Value)).Export()))).ToArray();
+        return shares.Contributions.Select(p =>
+        {
+            var row = Make(("character_key", p.Key), ("value", p.Value),
+                ("rdmg_sources", (p.Key == owner.Key ? new RDamageSources(p.Value, 0) : new RDamageSources(0, p.Value)).Export()));
+            if (shares.SupportTerms(p.Key) is { } terms) ((Dictionary<string, EvidenceValue>)row.Fields)["support_terms"] = terms;
+            return row;
+        }).ToArray();
     }
 }

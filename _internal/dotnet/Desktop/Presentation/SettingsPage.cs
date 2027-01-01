@@ -26,10 +26,27 @@ internal sealed partial class SettingsPage : DockPanel
         StackPanel panel = new() { Margin = new(0, 0, 12, 0), MaxWidth = 1040 };
         Children.Add(new ScrollViewer { Content = panel, VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
             HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled });
-        void Card(string title, UIElement body) =>
-            panel.Children.Add(new PageCard(title, body) { Margin = new(0, 0, 0, 14) });
+        void Card(string title, UIElement body, double verticalPadding = 14)
+        {
+            var heading = Ui.Text(title, 17);
+            heading.Margin = new(9, 0, 0, 0);
+            heading.FontWeight = FontWeights.SemiBold;
+            System.Windows.Automation.AutomationProperties.SetHeadingLevel(heading,
+                System.Windows.Automation.AutomationHeadingLevel.Level2);
+            DockPanel header = new() { Margin = new(1, panel.Children.Count == 0 ? 8 : 22, 0, 9) };
+            header.Children.Add(new Border
+            {
+                Width = 4, Margin = new(0, 3, 0, 3), CornerRadius = new(2),
+                Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 153, 186))
+            });
+            header.Children.Add(heading);
+            panel.Children.Add(header);
+            var card = new PageCard(body, new Thickness(20, verticalPadding, 20, verticalPadding));
+            System.Windows.Automation.AutomationProperties.SetLabeledBy(card, heading);
+            panel.Children.Add(card);
+        }
 
-        var hint = Ui.Text("点击输入框后直接按下组合键。", 12);
+        var hint = Paragraph("点击输入框后直接按下组合键。", 12);
         hint.Opacity = .8;
         DockPanel Labeled(string title)
         {
@@ -48,6 +65,7 @@ internal sealed partial class SettingsPage : DockPanel
             if (shortcut)
             {
                 var title = Ui.Text(label);
+                title.Margin = new(0, 0, 0, 8);
                 DockPanel.SetDock(title, Dock.Top);
                 row.Children.Add(title);
             }
@@ -121,6 +139,7 @@ internal sealed partial class SettingsPage : DockPanel
             parent.Children.Add(box);
         }
 
+        Card("关于与更新", updates);
         StackPanel general = new();
         WrapPanel appearance = new();
         var themeRow = Labeled("界面主题");
@@ -135,10 +154,14 @@ internal sealed partial class SettingsPage : DockPanel
         percentage.TextAlignment = TextAlignment.Right;
         percentage.TextWrapping = TextWrapping.NoWrap;
         percentage.Width = 72;
+        percentage.Margin = new();
+        percentage.VerticalAlignment = VerticalAlignment.Center;
         DockPanel.SetDock(percentage, Dock.Right);
         scale.Children.Add(percentage);
         var fontLabel = Ui.Text("界面字号");
         fontLabel.Width = 104;
+        fontLabel.Margin = new();
+        fontLabel.VerticalAlignment = VerticalAlignment.Center;
         scale.Children.Add(fontLabel);
         scale.ToolTip = "战斗分析默认跟随界面字号，可在其显示设置中单独调整。浮窗字号单独设置。";
         System.Windows.Automation.AutomationProperties.SetName(font, "界面字号");
@@ -149,7 +172,7 @@ internal sealed partial class SettingsPage : DockPanel
         scale.Children.Add(font);
         appearance.Children.Add(scale);
         general.Children.Add(appearance);
-        WrapPanel basics = new();
+        WrapPanel basics = new() { Margin = new(0, 4, 0, 0) };
         Check("avatars", "显示角色头像", current.ShowCharacterAvatars, basics);
         Check("updates", "启动时检查更新", current.CheckUpdatesOnStart, basics);
         Check("capture", "启动时开始抓包", current.StartCaptureOnLaunch, basics);
@@ -159,46 +182,72 @@ internal sealed partial class SettingsPage : DockPanel
         StackPanel experiment = new();
         void Option(string name, UIElement? body, string description, params Border[] sections)
         {
+            if (experiment.Children.Count > 0)
+            {
+                Border divider = new() { Height = 1 };
+                divider.SetResourceReference(BackgroundProperty, "PageCardBorder");
+                experiment.Children.Add(divider);
+            }
             var label = Ui.Text(name);
-            label.Margin = new(0);
+            label.FontWeight = FontWeights.Medium;
+            label.Margin = new(0, 0, 10, 0);
             label.VerticalAlignment = VerticalAlignment.Center;
-            DockPanel header = new();
-            Expander? section = null;
-            StackPanel help = new() { Visibility = Visibility.Collapsed, Margin = new(5, 0, 5, 12) };
-            help.Children.Add(Ui.Text(description));
+            DockPanel header = new() { Margin = new(0, 12, 0, 12) };
+            StackPanel help = new() { Visibility = Visibility.Collapsed };
+            help.Children.Add(Paragraph(description));
             foreach (var block in sections) help.Children.Add(block);
-            var about = Ui.Button("算法说明", () =>
+            var helpBox = Inset(help);
+            helpBox.SetBinding(VisibilityProperty, new System.Windows.Data.Binding(nameof(Visibility)) { Source = help });
+            Expander? section = null;
+            Button ActionButton(string text, Action<Button> click)
+            {
+                var button = Ui.Button(text, () => { });
+                button.Click += (_, _) => click(button);
+                System.Windows.Automation.AutomationProperties.SetName(button, name + text);
+                button.Margin = new(8, 0, 0, 0);
+                button.Padding = new(10, 3, 10, 3);
+                button.MinHeight = 28;
+                DockPanel.SetDock(button, Dock.Right);
+                header.Children.Add(button);
+                return button;
+            }
+            static void Active(Button button, bool active)
+            {
+                if (active)
+                {
+                    button.Background = System.Windows.Media.Brushes.Teal;
+                    button.Foreground = System.Windows.Media.Brushes.White;
+                }
+                else
+                {
+                    button.ClearValue(Control.BackgroundProperty);
+                    button.ClearValue(Control.ForegroundProperty);
+                }
+            }
+            var about = ActionButton("算法说明", button =>
             {
                 if (section != null) section.IsExpanded = false;
                 help.Visibility = help.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+                Active(button, help.Visibility == Visibility.Visible);
             });
-            System.Windows.Automation.AutomationProperties.SetName(about, name + "算法说明");
-            about.Margin = new(8, 0, 0, 0);
-            about.Padding = new(9, 2, 9, 2);
-            about.MinHeight = 26;
-            DockPanel.SetDock(about, Dock.Right);
-            if (body == null)
+            if (body != null)
             {
-                // Reserve the same arrow space without adding an empty expander.
-                var spacer = new System.Windows.Shapes.Path { Visibility = Visibility.Hidden };
-                spacer.SetResourceReference(StyleProperty, "DetailsArrow");
-                header.Children.Add(spacer);
-                Border row = new() { Child = header };
-                row.SetResourceReference(StyleProperty, "DetailsDivider");
-                row.SetResourceReference(Border.PaddingProperty, "DetailsHeaderPadding");
-                experiment.Children.Add(row);
-            }
-            else
-            {
-                section = new() { Header = header, Content = body };
-                section.SetResourceReference(StyleProperty, "DetailsSection");
+                section = new() { Header = header, Content = Inset(body) };
+                section.SetResourceReference(StyleProperty, "AlgorithmSection");
                 System.Windows.Automation.AutomationProperties.SetName(section, name);
-                section.Expanded += (_, _) => help.Visibility = Visibility.Collapsed;
+                var configure = ActionButton("参数设置", _ => section.IsExpanded = !section.IsExpanded);
+                section.Expanded += (_, _) =>
+                {
+                    help.Visibility = Visibility.Collapsed;
+                    Active(about, false);
+                    Active(configure, true);
+                };
+                section.Collapsed += (_, _) => Active(configure, false);
                 experiment.Children.Add(section);
             }
-            header.Children.Add(about);
+            else experiment.Children.Add(header);
             header.Children.Add(label);
-            experiment.Children.Add(help);
+            experiment.Children.Add(helpBox);
         }
         StackPanel details = new();
         resourceShare = new(service.ResourceWeights.AttackerPercent, () => CommitResourceOptions(resourceChanged ?? changed),
@@ -215,7 +264,8 @@ internal sealed partial class SettingsPage : DockPanel
         foreach (var note in details.Children.OfType<TextBlock>())
         {
             note.Opacity = .78;
-            note.Margin = new(25, 0, 0, 6);
+            Ui.SpaceLines(note);
+            note.Margin = new(25, 1, 0, 10);
         }
         Option("附着资源贡献", details,
             "消耗附着等资源产生的收益，由伤害者和资源提供者共同分配。例如，弭弗的猛击消耗陈千语施加的破防时，陈千语会分得部分猛击贡献。",
@@ -226,15 +276,21 @@ internal sealed partial class SettingsPage : DockPanel
             "伤害者与增益提供者都是伤害增益生效的必要条件。开启后，伤害者保留部分增益贡献。",
             HelpSection("示例", "队友使伤害从 100 提高到 120。直伤区分得增益的 50% 时，伤害者获得 110，队友获得 10。"));
         Option("自拐视为拐", null,
-            "将伤害者自身提供的增益计入其拐力区，与队友增益一同分配。若伤害者自拐较高，其总贡献可能显著提升。"
-            + "\n技艺强化以效果施加者为准。无论谁打出伤害，骏卫施加的碎甲中，骏卫的技艺算自拐，明河提供的算外拐。",
-            AlgorithmExample("示例",
-                ("贡献变化", "弭弗 21.6 万 → 24.8 万（+3.2 万）　骏卫 10.8 万 → 7.6 万（−3.2 万）"),
-                ("实际伤害", "弭弗自身增伤 125%，骏卫碎甲使伤害提高 50%。这一击造成 9.6 万 × 2.25 × 1.5 = 32.4 万伤害。"),
-                ("关闭", "弭弗保留 9.6 万 × 2.25 = 21.6 万，骏卫分得 10.8 万。"),
-                ("仅开启此项", "因 2.25 = 1.5²，增益 22.8 万按倍率对数之比 2 ∶ 1 分配。弭弗获得 9.6 万 + 15.2 万 = 24.8 万，骏卫获得 7.6 万。")),
+            "将伤害者自身提供的增益计入拐力区，与队友的增益共同分配。自拐较高的伤害者，总贡献可能显著提升。"
+            + "\n源石技艺对增益的强化也按此规则分配。对骏卫施加的碎甲，骏卫的技艺算自拐，明河提供的技艺算外拐。"
+            + "\n以下示例均关闭其他实验性选项。",
+            AlgorithmExample("示例 1　弥弗自拐与骏卫碎甲",
+                ("实际伤害", "弥弗发动攻击，基础伤害为 10 万，自身增伤 150%，骏卫的碎甲增伤 40%。\n实际伤害为 10 万 × 2.5 × 1.4 = 35 万。"),
+                ("关闭", "弥弗保留 10 万 × 2.5 = 25 万，骏卫分得 10 万。"),
+                ("开启", "弥弗保留基础直伤 10 万。其余 25 万按 ln(2.5) ∶ ln(1.4) 分配，弥弗分得 182,854，骏卫分得 67,146。"),
+                ("贡献变化", "弥弗 250,000 → 282,854　　骏卫 100,000 → 67,146")),
+            AlgorithmExample("示例 2　骏卫碎甲与明河源石技艺拐",
+                ("技艺加成", "骏卫 200 点技艺，明河提供 45 点。技艺对四级碎甲的额外增幅由 19.20% 提高到约 21.58%。"),
+                ("关闭", "明河只分得额外 45 点技艺带来的提升，占技艺贡献的 (21.58 − 19.20) ÷ 21.58 ≈ 11.0%。"),
+                ("开启", "技艺贡献按点数分配，明河分得 45 ÷ (200 + 45) ≈ 18.4%。"),
+                ("贡献变化", "骏卫 89.0% → 81.6%　　明河 11.0% → 18.4%")),
             HelpSection("搭配建议", "同时启用「附着资源贡献」时，建议一并开启「直伤归因贡献」，为资源分配保留更多直伤。"));
-        panel.Children.Add(new PageCard("实验性选项", experiment, compact: true) { Margin = new(0, 0, 0, 14) });
+        Card("实验性选项", experiment, verticalPadding: 4);
         foreach (var key in new[] { "reaction_trigger", "skill_converter", "mifu_kaitian" })
             checks[key].Click += (_, _) => CommitResourceOptions(resourceChanged ?? changed);
 
@@ -271,7 +327,6 @@ internal sealed partial class SettingsPage : DockPanel
         capture.Children.Add(expand);
         capture.Children.Add(advanced);
         Card("抓包与记录", capture);
-        Card("关于与更新", updates);
     }
 
     private void CommitResourceOptions(Action apply)
@@ -298,6 +353,22 @@ internal sealed partial class SettingsPage : DockPanel
         }
         apply();
     }
+    private static TextBlock Paragraph(string text, double? size = null)
+    {
+        var block = Ui.Text(text, size);
+        block.Margin = new();
+        Ui.SpaceLines(block);
+        return block;
+    }
+
+    private static Border Inset(UIElement content) => new()
+    {
+        Child = content, Padding = new(16, 12, 16, 12), Margin = new(0, 0, 0, 14),
+        BorderThickness = new(3, 0, 0, 0), CornerRadius = new(3),
+        BorderBrush = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromRgb(0, 149, 176)),
+        Background = new System.Windows.Media.SolidColorBrush(System.Windows.Media.Color.FromArgb(16, 115, 140, 150))
+    };
+
     private static Border ResourceExamples() => AlgorithmExample("干员示例",
         ("庄方宜", "导电提供者可分得青霆剑的部分伤害。"),
         ("莱万汀", "灼热附着提供者可分得消耗熔火带来的部分追加伤害和燃烧伤害。"),
@@ -320,14 +391,27 @@ internal sealed partial class SettingsPage : DockPanel
         {
             var line = rows.RowDefinitions.Count;
             rows.RowDefinitions.Add(new() { Height = GridLength.Auto });
-            var label = Ui.Text(name);
+            var label = Paragraph(name);
             label.FontWeight = FontWeights.Medium;
-            label.Margin = new(0, 3, 18, 3);
+            label.Margin = new(0, 4, 20, 4);
             Grid.SetRow(label, line);
             rows.Children.Add(label);
-            var note = Ui.Text(description);
+            FrameworkElement note;
+            if (name == "贡献变化")
+            {
+                WrapPanel changes = new();
+                foreach (var entry in description.Split("　　", StringSplitOptions.RemoveEmptyEntries))
+                {
+                    var delta = Paragraph(entry);
+                    delta.FontWeight = FontWeights.SemiBold;
+                    delta.Margin = new(0, 0, 20, 0);
+                    changes.Children.Add(delta);
+                }
+                note = changes;
+            }
+            else note = Paragraph(description);
             note.Opacity = .94;
-            note.Margin = new(0, 3, 0, 3);
+            note.Margin = new(0, 4, 0, 4);
             Grid.SetRow(note, line);
             Grid.SetColumn(note, 1);
             rows.Children.Add(note);
@@ -335,17 +419,17 @@ internal sealed partial class SettingsPage : DockPanel
         return HelpSection(title, rows);
     }
 
-    private static Border HelpSection(string title, string text) => HelpSection(title, Ui.Text(text));
+    private static Border HelpSection(string title, string text) => HelpSection(title, Paragraph(text));
 
     private static Border HelpSection(string title, UIElement body)
     {
         StackPanel content = new();
-        var heading = Ui.Text(title);
-        heading.Margin = new(0, 0, 0, 5);
+        var heading = Paragraph(title);
+        heading.Margin = new(0, 0, 0, 6);
         heading.FontWeight = FontWeights.SemiBold;
         content.Children.Add(heading);
         content.Children.Add(new Border { Padding = new(12, 0, 0, 0), Child = body });
-        Border section = new() { Child = content, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 8, 0, 0), Padding = new(0, 9, 0, 0) };
+        Border section = new() { Child = content, BorderThickness = new(0, 1, 0, 0), Margin = new(0, 14, 0, 0), Padding = new(0, 13, 0, 0) };
         section.SetResourceReference(Border.BorderBrushProperty, "PageCardBorder");
         return section;
     }

@@ -42,6 +42,43 @@ internal static class StatusArtsSpecs
         AlternateContributions Project(DamageShareResult result, AttributionViews view, int percent = 50) =>
             new ResourceEvidence(result, new(result.Hits, false), [guard, consume], [])
                 .Calculate(new(DirectPercent: percent) { Views = view });
+        // Keep both worked examples in the settings page tied to the actual allocator.
+        static bool Shown(double value, int expected) => Math.Round(value) == expected;
+        const double rankFour = .24;
+        ReportHitInput Example(double damage) => hit with
+        {
+            Evidence = Change(hit.Evidence, ("hit_value", new EvidenceReal(damage)))
+        };
+        EvidenceObject FractureAt(double rate, int personal) => Change(fracture,
+            ("source_static_arts_strength", new EvidenceInteger(personal)),
+            ("zone_effects", new EvidenceArray([Change((EvidenceObject)((EvidenceArray)fracture.Get("zone_effects")).Items[0],
+                ("rate", new EvidenceReal(rate)))])));
+        var ownDamage = (EvidenceObject)EvidenceJson.Parse("""
+            {"uid":"9","event_key":"personal","source_character_key":"attacker","target_character_key":"attacker",
+             "target_actor_id":"1","start_ts_ms":800,"end_ts_ms":1100,
+             "zone_effects":[{"zone":"dmg_inc","element":"all","rate":1.5}]}
+            """);
+        var solo = Compute(Example(100_000 * 2.5 * 1.4), FractureAt(.40, 150), ownDamage);
+        var soloSelf = Project(solo, AttributionViews.Self);
+        check(Shown(solo.Totals["attacker"],250000) && Shown(solo.Totals["chr_breaker"],100000) &&
+            Shown(soloSelf.Totals["attacker"],282854) && Shown(soloSelf.Totals["chr_breaker"],67146),
+            "Settings example: 150% personal damage and 40% fracture");
+        var strengthenedRate = rankFour * StatusArts.Factor(200 + 45);
+        check(Near(rankFour * StatusArts.Factor(200), .432) && Shown((strengthenedRate - rankFour) * 10000, 2158),
+            "Rank-four fracture before and after Minghe's 45 points");
+        const double baseHit = 100_000;
+        var strengthened = Compute(Example(baseHit * (1 + strengthenedRate)), FractureAt(strengthenedRate, 200),
+            Change(buff, ("zone_effects", EvidenceJson.Parse("""
+                [{"zone":"arts_strength","element":"all","rate":45,"external_rdps_allowed":true}]
+                """))));
+        var enhancedSelf = Project(strengthened, AttributionViews.Self);
+        var artsPool = baseHit * (strengthenedRate - rankFour);
+        bool ArtsRatio(double breaker, double donor, int expectedPerMille) =>
+            Near(breaker + donor - baseHit * rankFour, artsPool) &&
+            Shown(donor / artsPool * 1000, expectedPerMille);
+        check(ArtsRatio(strengthened.Totals["chr_breaker"], strengthened.Totals["chr_donor"], 110) &&
+            ArtsRatio(enhancedSelf.Totals["chr_breaker"], enhancedSelf.Totals["chr_donor"], 184),
+            "Settings example: only arts enhancement, excluding base fracture and hit damage");
         var selfOnly = Project(ordinary, AttributionViews.SelfResource);
         check(Near(selfOnly.Totals["chr_breaker"],32.0/3) && Near(selfOnly.Totals["chr_donor"],8.0/3)
             && Near(selfOnly.Totals["chr_supplier"],20.0/3),

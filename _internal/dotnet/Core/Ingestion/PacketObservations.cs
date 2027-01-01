@@ -6,7 +6,18 @@ namespace EndfieldLogs.Core.Ingestion;
 
 public sealed class HitPacketEvidence(string? characterKey=null, BigInteger? packetSequence=null, string? packetSession=null)
 {
-    internal long Revision { get; private set; }
+    private HashSet<int>? changed;
+    private int position;
+    internal void Track(HashSet<int> updates, int index)
+    {
+        changed = updates;
+        position = index;
+    }
+    internal long Revision
+    {
+        get;
+        private set { field = value; changed?.Add(position); }
+    }
     public string? CharacterKey { get; } = characterKey;
     public BigInteger? PacketSequence { get; } = packetSequence;
     public string? PacketSession { get; } = packetSession;
@@ -30,6 +41,7 @@ public sealed class PacketObservationState
 {
     public Dictionary<BigInteger, HitPacketEvidence> HitsBySequence { get; } = [];
     public Dictionary<string, IReadOnlyDictionary<BigInteger, double>> BaselinesByCharacter { get; } = new(StringComparer.Ordinal);
+    internal HashSet<string>? ChangedModifierUids { get; set; }
     public Dictionary<string, long> ModifierLastSeenByUid { get; } = new(StringComparer.Ordinal);
     public List<PoiseDamageObservation> PoiseDamage { get; } = [];
 
@@ -117,7 +129,11 @@ public sealed class PacketObservationState
     public void ObserveModifiers(PacketListEvidence modifiers, long timestampMs)
     {
         foreach (var uid in modifiers.Attacker.Concat(modifiers.Defender))
-            if (uid.Length > 0) ModifierLastSeenByUid[uid] = Math.Max(ModifierLastSeenByUid.GetValueOrDefault(uid,timestampMs),timestampMs);
+            if (uid.Length > 0 && (!ModifierLastSeenByUid.TryGetValue(uid, out var previous) || timestampMs > previous))
+            {
+                ModifierLastSeenByUid[uid] = timestampMs;
+                ChangedModifierUids?.Add(uid);
+            }
         if (HitsBySequence.TryGetValue(modifiers.Sequence,out var hit))
             hit.Modifiers = modifiers with { Attacker = modifiers.Attacker.ToArray(), Defender = modifiers.Defender.ToArray() };
     }

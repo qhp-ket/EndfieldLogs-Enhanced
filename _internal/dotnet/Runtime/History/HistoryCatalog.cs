@@ -53,7 +53,7 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
     {
         var first = chain.Volumes[0]; var offset = TimeSpan.FromMinutes(first.Header.TimeZoneOffsetMinutes);
         HistoryTraceContext context = new();
-        return TraceBattleSplitter.FindEventBounds(context.Observe(CaptureReplay.Events(TraceVolumes.ReadEvents(chain, token))), first.Header.TimeZoneOffsetMinutes,
+        return TraceBattleSplitter.FindEventBounds(context.Observe(CaptureReplay.Events(new TraceScan(chain).Events(token))), first.Header.TimeZoneOffsetMinutes,
             cancellationToken: token).Where(segment => !segment.Bounds.EnemyDamageOnly).Select(segment =>
         {
             var bounds = segment.Bounds;
@@ -146,12 +146,39 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
 
     public IReadOnlyList<HistoryRecord> ParseEvents(string path, string text, HistoryFileSignature signature, CancellationToken cancellationToken = default)
     {
-        List<HistoryRecord> records = []; Dictionary<BigInteger, HistoryPlayer> squad = []; Accumulator? current = null;
-        var index = 0; var lines = PythonTextLines.Split(text).ToArray();
-        string? dungeonId = null;
-        (string Game, string Start)? activeOfficial = null;
-        void Finish(int line) { if (current?.Finish(line, signature, Local) is { } record) records.Add(record); }
+        var lines = PythonTextLines.Split(text).ToArray();
+        var parser = new SessionParser(path, Local);
         foreach (var (line, row) in CaptureReplay.SessionRows(lines, cancellationToken))
+            parser.Observe(line, row);
+        parser.Finish(lines.Length);
+        var records = parser.Records.Select(record => record with { SourceSignature = signature }).ToList();
+        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
+        var ends = records.Select((record, at) => (record.SourceEndLine, at)).GroupBy(pair => pair.SourceEndLine).ToDictionary(group => group.Key, group => group.Select(pair => pair.at).ToArray());
+        for (var line = 0; line < lines.Length; line++)
+        {
+            digest.AppendData(Utf8.GetBytes(lines[line].TrimEnd('\r') + "\n"));
+            if (ends.TryGetValue(line + 1, out var positions))
+                foreach (var at in positions) records[at] = records[at] with { SourcePrefixSha256 = Convert.ToHexStringLower(digest.GetCurrentHash()) };
+        }
+        return records;
+    }
+
+    // Shared by ordinary history scans and the append-only recording cursor.
+    internal sealed class SessionParser(string path, Func<long, DateTime> local)
+    {
+        private Dictionary<BigInteger, HistoryPlayer> squad = [];
+        private Accumulator? current;
+        private int index;
+        private string? dungeonId;
+        private (string Game, string Start)? activeOfficial;
+        internal List<HistoryRecord> Records { get; } = [];
+        internal HistoryRecord? Pending(int line) => current?.Finish(line, new(0, 0), local);
+        internal void Finish(int line)
+        {
+            if (Pending(line) is { } record) Records.Add(record);
+            current = null;
+        }
+        internal void Observe(int line, EvidenceObject row)
         {
             var type = TraceData.Present(row.Get("type"), ""); var stamp = (long)(TraceData.Int(TraceData.Truth(row.Get("timestamp_ms")) ? row.Get("timestamp_ms") : new EvidenceInteger(0)) ?? throw new FormatException("事件时间无效"));
             if (type is "DUNGEON_CONTEXT" or "CONTRACT_TAGS")
@@ -168,7 +195,7 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
             {
                 var identity = (TraceData.Text(row.Get("game_id")), TraceData.Present(row.Get("challenge_start_ts"), ""));
                 if (activeOfficial != identity || identity.Item2 is "" or "0")
-                { Finish(line); current = null; activeOfficial = identity; }
+                { Finish(line); activeOfficial = identity; }
             }
             else if (type is "SC_GAME_MECHANICS_SYNC_CHALLENGE_COMPLETE" or "SC_GAME_MECHANICS_SYNC_LEAVE_GAME_INST" or "SC_GAME_MECHANICS_SYNC_RESTART_GAME_INST")
             {
@@ -176,9 +203,17 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
                 if (type == "SC_GAME_MECHANICS_SYNC_LEAVE_GAME_INST" && (game.Length == 0 || game == dungeonId)) dungeonId = null;
                 if (activeOfficial is { } active && (game.Length == 0 || game == active.Game))
                 {
-                    if (type == "SC_GAME_MECHANICS_SYNC_CHALLENGE_COMPLETE") { Finish(line + 1); current = null; }
                     activeOfficial = null;
                 }
+                if (activeOfficial is null) Finish(line + 1);
+            }
+            else if (type == "SC_SYNC_WEEK_RAID_SETTLEMENT" ||
+                type == "BattleOpModifyBattleState" && activeOfficial is null && !TraceData.Truth(row.Get("is_in_battle")))
+            {
+                // Use the same committed end as CaptureArtifacts. A later start or
+                // a lobby packet must not extend the cached prefix of a finished battle.
+                Finish(line + 1);
+                activeOfficial = null;
             }
             EvidenceArray? members = null;
             if (type == "squad_update") members = row.Get("members") as EvidenceArray;
@@ -195,29 +230,24 @@ public sealed partial class HistoryCatalog(TimeZoneInfo? timeZone = null)
                     var position = (int)(TraceData.Int(member.Fields.GetValueOrDefault("squad_index") ?? new EvidenceInteger(type == "SC_SELF_SCENE_INFO" ? slot : 0)) ?? throw new FormatException("队伍位置无效"));
                     next[id] = new(id, display, template, position);
                 }
-                if (!squad.Keys.ToHashSet().SetEquals(next.Keys)) { Finish(line); current = null; }
-                squad = next; continue;
+                if (!squad.Keys.ToHashSet().SetEquals(next.Keys)) Finish(line);
+                squad = next; return;
             }
             if (type == "BattleOpModifyBattleState" && TraceData.Truth(row.Get("is_in_battle")))
-            { if (activeOfficial is null || current is null)
-                { if (squad.Count > 0) { Finish(line); current = new(path, ++index, stamp, line, squad); } }
-                continue; }
+            {
+                if ((activeOfficial is null || current is null) && squad.Count > 0)
+                {
+                    Finish(line);
+                    current = new(path, ++index, stamp, line, squad);
+                }
+                return;
+            }
             EvidenceObject? damage = type == "damage" ? row : NormalizeDamage(row, type);
-            if (damage is null || damage.Get("attacker") is not EvidenceObject attacker || TraceData.Int(attacker.Get("battle_inst_id")) is not { } attackerId || !squad.ContainsKey(attackerId)) continue;
+            if (damage is null || damage.Get("attacker") is not EvidenceObject attacker || TraceData.Int(attacker.Get("battle_inst_id")) is not { } attackerId || !squad.ContainsKey(attackerId)) return;
             current ??= new(path, ++index, stamp, line, squad);
             if (current.First is null) current.DungeonId = dungeonId;
             if (damage.Get("details") is EvidenceArray details) current.Damage(attackerId, details, stamp);
         }
-        Finish(lines.Length);
-        using var digest = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
-        var ends = records.Select((record, at) => (record.SourceEndLine, at)).GroupBy(pair => pair.SourceEndLine).ToDictionary(group => group.Key, group => group.Select(pair => pair.at).ToArray());
-        for (var line = 0; line < lines.Length; line++)
-        {
-            digest.AppendData(Utf8.GetBytes(lines[line].TrimEnd('\r') + "\n"));
-            if (ends.TryGetValue(line + 1, out var positions))
-                foreach (var at in positions) records[at] = records[at] with { SourcePrefixSha256 = Convert.ToHexStringLower(digest.GetCurrentHash()) };
-        }
-        return records;
     }
 
     private static EvidenceObject? NormalizeDamage(EvidenceObject row, string type)

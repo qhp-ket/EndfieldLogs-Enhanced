@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
@@ -39,6 +40,8 @@ public sealed class InkProvenanceStream
         public readonly string Session = session;
         public double Total;
         public Dictionary<string, double> Shares = new(StringComparer.Ordinal);
+        public Dictionary<string, ItemAmounts>? Items;
+        public Dictionary<string, Dictionary<string, double>>? Origins;
         public Pending? Pending;
         public BigInteger LastSequence = -1;
         public readonly Dictionary<BigInteger, IReadOnlyDictionary<string, string>> Seen = [];
@@ -47,13 +50,15 @@ public sealed class InkProvenanceStream
         public List<EvidenceValue> SourceHits = [];
         public void Reset()
         {
-            Total = 0; Shares = new(StringComparer.Ordinal); Pending = null;
+            Total = 0; Shares = new(StringComparer.Ordinal); Items = null; Origins = null; Pending = null;
             Reasons = new(StringComparer.Ordinal); SourceHits = [];
         }
         public Release Freeze(string projectile, BigInteger sequence, string binding) => new()
         {
             Projectile = projectile, Sequence = sequence, Binding = binding, Session = Session,
             Target = Str(Record.Get("target_actor_id")), Source = Str(Record.Get("source_actor_id")), Uid = Str(Record.Get("uid")),
+            Items = Items == null ? null : new(Items),
+            Origins = Origins?.ToDictionary(pair => pair.Key, pair => new Dictionary<string, double>(pair.Value)),
             Total = Total, Shares = new(Shares, StringComparer.Ordinal), Reasons = new(Reasons, StringComparer.Ordinal), SourceHits = [.. SourceHits],
         };
     }
@@ -63,6 +68,8 @@ public sealed class InkProvenanceStream
         public required BigInteger Sequence;
         public required double Total;
         public required Dictionary<string, double> Shares;
+        public Dictionary<string, Dictionary<string, double>>? Origins;
+        public Dictionary<string, ItemAmounts>? Items;
         public required HashSet<string> Reasons;
         public required List<EvidenceValue> SourceHits;
         public string? Cast;
@@ -145,7 +152,8 @@ public sealed class InkProvenanceStream
             && Number(ObjectOrEmpty(actions[15][0].Get("value")).Get("value")) == 0;
     }
 
-    internal static Dictionary<string, double>? RecordWeights(EvidenceObject source, double increment)
+    internal static Dictionary<string, double>? RecordWeights(EvidenceObject source, double increment,
+        Dictionary<string, ItemAmounts>? itemWeights = null)
     {
         var shares = source.Get("rdps_contributions") as EvidenceObject ?? BuffEvidence.Object();
         var basis = EffectIdentity.Float(PythonNumericSum.Sum(shares.Fields.Values));
@@ -161,7 +169,13 @@ public sealed class InkProvenanceStream
             foreach (var (key, value) in shares.Fields)
             {
                 var credit = EffectIdentity.Float(value);
-                if (key != owner && credit > 0) Add(weights, key, externalLog * credit / pool);
+                if (key == owner || credit <= 0) continue;
+                Add(weights, key, externalLog * credit / pool);
+                // Inherit only the external component of the recorded hit. The
+                // recorder's own log weight is independent of the source weapon.
+                if (itemWeights != null && source.Get("_items") is EvidenceObject items &&
+                    items.Get(key) is EvidenceObject row && ItemAttribution.Read(row).Support is { Total: > 0 } support)
+                    itemWeights[key] = support.Within(credit) * (externalLog / pool);
             }
         }
         return weights.Values.All(double.IsFinite) ? weights : null;
@@ -229,7 +243,7 @@ public sealed class InkProvenanceStream
             Consume(input switch
             {
                 InkTraceLine line => InkObservation.FromLegacy(line),
-                TraceEvent item => InkObservation.FromEvent(number, item),
+                BattleEvent item => InkObservation.FromEvent(number, item),
                 InkObservation observation => observation,
                 _ => throw new InvalidDataException("Expected ink observation"),
             });
@@ -262,6 +276,7 @@ public sealed class InkProvenanceStream
     private void AllocateExplosion(EvidenceObject hit)
     {
         Count("explosions");
+        ((Dictionary<string, EvidenceValue>)hit.Fields).Remove("_items");
         releases.TryGetValue(Str(hit.Get("event_owner_id")), out var release);
         var operand = ObjectOrEmpty(ObjectOrEmpty(ObjectOrEmpty(hit.Get("damage_calculation")).Get("atkCalculation")).Get("value"));
         if (!profileVerified || !Is(operand, "blackboardKey", "EntityBB_ink_damage") || operand.Get("useBlackboardKey") is not EvidenceBoolean { Value: true })
@@ -283,6 +298,22 @@ public sealed class InkProvenanceStream
             var amount = EffectIdentity.Float(hit.Fields["hit_value"]);
             var shares = Shares(release.Shares.Where(pair => pair.Value > 0).ToDictionary(pair => pair.Key, pair => pair.Value * amount / total));
             Set(hit, "rdps_contributions", shares); Set(hit, "_ink_allocation", Copy(shares));
+            var fields = (Dictionary<string, EvidenceValue>)hit.Fields;
+            fields.Remove("_skill_gains");
+            if (release.Origins is { } origins)
+                SkillGains.Capture(fields, origins.ToDictionary(pair => pair.Key, pair =>
+                    pair.Value.ToDictionary(term => term.Key, term => term.Value * (amount / total))));
+            if (release.Items is { Count: > 0 } items)
+            {
+                var parts = new Dictionary<string, EvidenceValue>(StringComparer.Ordinal);
+                foreach (var (key, value) in items)
+                {
+                    var scaled = value * (amount / total);
+                    parts[key] = (key == Owner ? new ItemAttribution(scaled, default)
+                        : new ItemAttribution(default, scaled)).Export();
+                }
+                Set(hit, "_items", new EvidenceObject(parts));
+            }
             var reasons = release.Reasons.Order(PythonDisplay.CodePointComparer).Select(value => (EvidenceValue)new EvidenceText(value)).ToArray();
             var status = reasons.Length > 0 ? "partial" : "resolved";
             Set(hit, "ink_provenance", BuffEvidence.Object(("status", new EvidenceText(status)), ("policy", new EvidenceText(Policy)),
@@ -400,13 +431,31 @@ public sealed class InkProvenanceStream
         var delta = Math.Max(0, result - state.Total);
         var pending = state.Pending;
         var source = pending is not null && pending.Tick == tick && sequence - pending.Sequence >= 1 && sequence - pending.Sequence <= 2 ? pending.Source : null;
-        var weights = source is null ? null : RecordWeights(source, added);
+        Dictionary<string, ItemAmounts>? itemWeights = source?.Get("_items") is EvidenceObject ? new() : null;
+        var weights = source is null ? null : RecordWeights(source, added, itemWeights);
         if (weights is null || PythonFloatSum.Sum(weights.Values) <= 0)
         { Add(state.Shares, Owner, delta); state.Reasons.Add(source is null ? "unpaired_ink_source_hit" : "source_hit_attribution_unavailable"); }
         else
         {
             var total = PythonFloatSum.Sum(weights.Values);
             foreach (var (key, value) in weights) Add(state.Shares, key, delta * value / total);
+            // The explosion inherits the original external buffs in the same proportions as
+            // the recorded shares. The recorder's own weight stays in the direct part.
+            if (source!.Get("_skill_gains") is EvidenceObject && source.Get("rdps_contributions") is EvidenceObject shares)
+                foreach (var (owner, weight) in weights)
+                {
+                    if (owner == Owner || shares.Get(owner) is EvidenceNull) continue;
+                    var credit = EffectIdentity.Float(shares.Get(owner));
+                    if (credit <= 0) continue;
+                    foreach (var (id, part) in SkillGains.Support(source, owner))
+                        SkillGains.Credit(state.Origins ??= [], owner, id, delta * (weight / total) * (part / credit));
+                }
+            if (itemWeights is { Count: > 0 })
+            {
+                state.Items ??= new(StringComparer.Ordinal);
+                foreach (var (key, value) in itemWeights)
+                    state.Items[key] = state.Items.GetValueOrDefault(key) + value * (delta / total);
+            }
             state.SourceHits.Add(source!.Fields["seq"]);
             if (Truth(source.Get("rdps_unresolved_effect_conditions"))) state.Reasons.Add("source_hit_attribution_unresolved");
         }

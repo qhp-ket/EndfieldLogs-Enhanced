@@ -15,8 +15,67 @@ internal static partial class ResourceAttributionSpecs
         [new ReportHitInput(hit, new Dictionary<System.Numerics.BigInteger,EvidenceValue>(), new Dictionary<System.Numerics.BigInteger,EvidenceValue>(), new Dictionary<System.Numerics.BigInteger,EvidenceValue>())],
         [], new Dictionary<string, double> { [Text(hit,"character_key")] = 100000, ["chr_support"] = 28000 }, Obj("{}"));
 
+    private static double Units(ContributionSources sources, DamageShareResult result, string owner, string endpoint)
+    {
+        double total = 0;
+        for (int i = 0; i < result.Hits.Count; i++)
+        {
+            var hit = result.Hits[i].Evidence;
+            var credits = ReportTimeline.Credits(hit.Get("rdps_contributions") as EvidenceObject,
+                i, Text(hit, "character_key"), sources, id => id);
+            foreach (var credit in credits.Items.OfType<EvidenceObject>())
+                if (Text(credit, "character_key") == owner)
+                    total += Number(credit.Get("resource_weights") as EvidenceObject, endpoint);
+        }
+        return total;
+    }
+
+    private static void SkillProvenance(Action<bool, string> check)
+    {
+        const string chen = "chr_0005_chen", combo = chen + "_combo_skill", normal = chen + "_normal_skill";
+        EvidenceObject Grant(int line, string trigger) => new(new Dictionary<string, EvidenceValue>(
+            Buff(Guard, chen, line, line == 1 ? "1" : "").Fields) { ["_grant_origin"] = Obj(trigger) });
+        var parent = Obj("""{"uid":"19","source_character_key":"chr_0005_chen","origin_observations":[{"environmentType":"Skill","templateStrId":"chr_0005_chen_combo_skill"}]}""");
+        var records = new[] {
+            Grant(1, """{"environmentType":"Buff","environmentInstId":"19"}"""),
+            Grant(2, """{"environmentType":"Skill","templateStrId":"chr_0005_chen_normal_skill"}"""),
+            Grant(3, """{"environmentType":"Skill","templateStrId":"chr_0004_pelica_combo_skill_projhit"}"""),
+            Buff(Guard, chen, 4), Buff(Crush, "chr_admin", 6, "77", 110, """{"count":4}""")
+        };
+        var resolver = new SkillEffectOrigins([parent, .. records], null);
+        var resolved = resolver.Bind(records, false);
+        var reconnected = new SkillEffectOrigins([parent, .. records], null,
+            [new(0, 1, 0, 0), new(1, 2, 1, 1)]);
+        check(Origin.SkillOf(reconnected.Bind(records, false)[0]) == "",
+            "A grant cannot inherit a parent from a previous session");
+        var converted = Origin.WithIndependentLevel(Origin.From([new(chen, combo), new(chen, normal)]),
+            4, Origin.Single(new(chen, normal)));
+        var shares = converted.SkillShares().ToDictionary();
+        check(shares[new(chen, combo)] == 0.375 && shares[new(chen, normal)] == 0.625 && converted.Units == 4,
+            "Conversion preserves two skills on one actor and reserves the independent level");
+        var ordinary = Ordinary(Hit(Crush));
+        var sources = new ContributionSources(ordinary.Hits, true);
+        var result = ResourceAllocation.Apply(ordinary, resolved, sources: sources);
+        var live = ResourceAllocation.Apply(ordinary, records, totalsOnly: true);
+        var credits = ReportTimeline.Credits(result.Hits[0].Evidence.Get("rdps_contributions") as EvidenceObject,
+            0, "chr_admin", sources, id => id);
+        var credit = credits.Items.OfType<EvidenceObject>().Single(row => Text(row, "character_key") == chen);
+        var terms = credit.Get("resource_terms") as EvidenceObject;
+        var units = credit.Get("resource_weights") as EvidenceObject;
+        foreach (var skill in new[] { combo, normal, "" })
+        {
+            var key = new ResourceTerm(Crush, "", skill).Key;
+            var count = skill == "" ? 2 : 1;
+            check(Number(terms, key) == count * 12500 && Number(units, key) == count,
+                "Each grant carries its own skill, preserving unknown and conflicting origins");
+        }
+        check(result.Totals[chen] == 50000 && result.Totals.OrderBy(x => x.Key).SequenceEqual(live.Totals.OrderBy(x => x.Key)),
+            "Skill detail leaves the per-actor live allocation unchanged");
+    }
+
     internal static void Run(Action<bool,string> check)
     {
+        SkillProvenance(check);
         SelfBuffs(check);
         ConversionChains(check);
         IndependentLevels(check);
@@ -25,6 +84,7 @@ internal static partial class ResourceAttributionSpecs
         DirectStatuses(check);
         SnapshotOwnership(check);
         RepeatedApplications(check);
+        LiveProjections(check);
         BatchOrder(check);
         Kaitian(check);
         PogranichnikSlashes(check);
@@ -35,6 +95,11 @@ internal static partial class ResourceAttributionSpecs
         var ordinary = Ordinary(Hit(Crush));
         var origins = new ContributionSources(ordinary.Hits, true);
         var result = ResourceAllocation.Apply(ordinary, records, sources: origins);
+        check(Units(origins, result, chen, Crush) == 4, "Four guards settle as four weight units");
+        var incomplete = new ContributionSources(ordinary.Hits, true);
+        var partial = ResourceAllocation.Apply(ordinary, records.Skip(1).ToArray(),
+            weights: new(AttackerPercent: 75), sources: incomplete);
+        check(Units(incomplete, partial, chen, Crush) == 3, "Unknown guard and payout percentage cannot inflate known weight");
         check(origins.Total(actor, result.Totals[actor]) == new RDamageSources(50000, 0, 0)
             && origins.Total("chr_support", 28000) == new RDamageSources(0, 28000, 0)
             && origins.Total(chen, 50000) == new RDamageSources(0, 0, 50000),

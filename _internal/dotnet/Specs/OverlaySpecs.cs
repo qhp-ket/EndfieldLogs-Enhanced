@@ -13,6 +13,30 @@ internal static class OverlaySpecs
     private static EvidenceObject Message(string stream, int sequence, int value) => Object("{\"type\":\"analysis_summary\",\"schema_version\":1,\"stream_id\":\"" + stream + "\",\"sequence\":" + sequence + ",\"snapshot\":{\"value\":" + value + "}}");
     public static void Run(Action<bool, string> check)
     {
+        OverlayFeed roster = new();
+        roster.SetMembers([new(2, "b", "B"), new(1, "a", "A")]);
+        EvidenceObject? Current() => roster.Damage?.Get("snapshot") as EvidenceObject;
+        check(Current()?.Get("participants") is EvidenceArray { Items.Count: 2 } team &&
+            team.Items[0] is EvidenceObject first && first.Get("character_key") is EvidenceText { Value: "a" } &&
+            first.Get("total_rd") is EvidenceReal { Value: 0 }, "A detected roster supplies ordered zero rows before the first hit");
+        var waiting = roster.Damage;
+        roster.SetMembers([new(2, "b", "B"), new(1, "a", "A")]);
+        check(ReferenceEquals(waiting, roster.Damage), "Repeated polls do not repaint the waiting roster");
+        roster.ShowHistory(Object("""{"history":true}"""), "past");
+        roster.SetMembers([new(1, "c", "C")]);
+        check(Current()?.Get("history") is EvidenceBoolean { Value: true }, "Roster changes never replace history");
+        roster.ReturnLive();
+        check(Current()?.Get("participants") is EvidenceArray { Items.Count: 1 }, "Return live uses the latest waiting team");
+        roster.Receive(new LiveSnapshotFrame("analysis_summary", "feed", 1, 0, 0,
+            Object("""{"participants":[{"character_key":"a","total_damage":10}]}""")).ToEvidence());
+        var final = roster.Damage;
+        roster.SetMembers([new(1, "d", "D")]);
+        check(ReferenceEquals(final, roster.Damage), "The previous score wins over a changed roster");
+        roster.Receive(new LiveSnapshotFrame("analysis_summary", "feed", 2, 1, 0, null).ToEvidence());
+        check(Current()?.Get("participants") is EvidenceArray { Items: [EvidenceObject member] } &&
+            member.Get("character_key") is EvidenceText { Value: "d" }, "A clear frame still shows the known roster");
+        roster.ClearLive(); roster.ReturnLive();
+        check(Current() == null, "Stopping capture forgets the roster");
         OverlaySnapshotGate gate = new();
         check(gate.Accept(Message("a", 1, 1), "analysis_summary", 1) && !gate.Accept(Message("a", 1, 2), "analysis_summary", 1)
             && !gate.Accept(Message("a", 0, 3), "analysis_summary", 1), "Duplicate and reversed frames cannot replace a newer snapshot");
@@ -94,7 +118,7 @@ internal static class OverlaySpecs
                 }
                 var request = LoopbackWebSocketRequest.Parse(Encoding.ASCII.GetString(header.ToArray()), new string('x', 43), out var status);
                 if (request is null || status != 101) throw new IOException("Native client sent an invalid handshake");
-                if (request.Summary) Interlocked.Increment(ref compactRequests);
+                if (request.Analysis) Interlocked.Increment(ref compactRequests);
                 await network.WriteAsync(Encoding.ASCII.GetBytes("HTTP/1.1 101 Switching Protocols\r\nUpgrade: websocket\r\nConnection: Upgrade\r\nSec-WebSocket-Accept: " + request.Accept + "\r\n\r\n"), token);
                 using var socket = WebSocket.CreateFromStream(network, true, null, Timeout.InfiniteTimeSpan);
                 async Task Send(EvidenceObject message) => await socket.SendAsync(Encoding.UTF8.GetBytes(PythonSortedJson.Serialize(message)), WebSocketMessageType.Text, true, token);

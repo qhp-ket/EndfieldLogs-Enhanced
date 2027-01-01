@@ -19,6 +19,9 @@ internal sealed class ResourceInstances
 
     internal int Original(int line) => original.GetValueOrDefault(line, line);
 
+    internal bool SameBindings(ResourceInstances other) => original.Count == other.original.Count &&
+        original.All(pair => other.Original(pair.Key) == pair.Value);
+
     internal EvidenceObject First(EvidenceObject row, ResourceClock clock)
     {
         var line = (int)Number(row, "line_no");

@@ -24,23 +24,17 @@ public static class HistorySelection
     {
         if (record.SourceStartLine < 0 || record.SourceEndLine <= record.SourceStartLine)
             throw new InvalidDataException("所选战斗没有有效的来源范围，请刷新记录");
+        if (record.StructuredSource is not null)
+        {
+            using StructuredSelection source = new(record, token);
+            var result = source.Next(record);
+            source.Verify();
+            return result;
+        }
         using LiveBattleSession prefix = new(() => throw new InvalidOperationException("Selection never calculates"),
             eventCalculatorFactory: () => throw new InvalidOperationException("Selection never calculates"));
         List<TraceEvent> selected = []; var ordinal = 0;
         void Accept(TraceEvent item) { if (ordinal < record.SourceStartLine) prefix.FeedEvent(item); else selected.Add(item); }
-        if (record.StructuredSource is not null)
-        {
-            var chain = TraceVolumes.Resolve(record.FilePath, token);
-            if (!TraceVolumes.SameSources(record.StructuredSource, chain)) throw new InvalidDataException("trace 分卷已变化，请刷新记录后重新加载");
-            foreach (var item in CaptureReplay.Events(TraceVolumes.ReadEvents(chain, token)))
-            {
-                if (ordinal == record.SourceStartLine) selected.AddRange(prefix.HistoryEventContext());
-                if (ordinal < record.SourceEndLine) Accept(item);
-                ordinal++;
-            }
-            if (ordinal < record.SourceEndLine || !HistoryCatalog.SourcesUnchanged(record)) throw new InvalidDataException("trace 事件范围已变化，请刷新记录");
-            return new(selected, chain.Volumes[0].Header.TimeZoneOffsetMinutes);
-        }
         var session = SessionVolumes.Resolve(record.FilePath, token);
         if (record.SessionSource is { } original && !SessionVolumes.RetainsSources(original, session))
             throw new InvalidDataException("原始 session 分卷已变化或不完整，请刷新记录后重新加载");

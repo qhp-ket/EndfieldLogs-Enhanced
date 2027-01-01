@@ -1,5 +1,7 @@
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
+using EndfieldLogs.Core.Reporting;
+using EndfieldLogs.Core.Catalog;
 
 namespace EndfieldLogs.Core.Effects;
 
@@ -30,6 +32,69 @@ public sealed class EffectRecordCache
     private readonly Dictionary<EffectSignature, List<Entry>> entries = [];
     private readonly FrozenEvidence.Context snapshots = new();
     private object? owner;
+    private object? sourceToken, outputToken, summaryOwner;
+    private EffectRecordAnalysis?[] summary = [];
+    internal long SkippedLookups { get; private set; }
+
+    // Only analysis is stable. The same record can still produce a different
+    // window when time advances, the caster changes loadout or a stack expires.
+    internal (EffectRecordAnalysis?[] Analyses, LiveRows<EvidenceObject> Records) AnalyzeBatch(
+        object analyzer, LiveRows<EvidenceObject> rows, Func<EvidenceObject, EffectRecordAnalysis> calculate)
+    {
+        var incremental = ReferenceEquals(summaryOwner, analyzer) && rows.Follows(sourceToken);
+        var start = incremental ? rows.AppendedAt : 0;
+        if (!incremental) summary = [];
+        Array.Resize(ref summary, rows.Count);
+        foreach (var i in incremental ? rows.Updates() : Enumerable.Range(0, rows.Count))
+            summary[i] = CatalogValues.Truth(rows[i].Get("uid_observation_only")) ? null
+                : AnalyzeFrozen(analyzer, rows[i], calculate);
+
+        var records = new EvidenceObject[rows.Count];
+        for (var i = 0; i < records.Length; i++)
+            records[i] = summary[i]?.Record ?? (EvidenceObject)FrozenEvidence.Capture(rows[i]);
+        var changes = incremental ? rows.Changed.ToArray() : [];
+        SkippedLookups += start - changes.Length;
+        LiveRows<EvidenceObject> output = new(records, incremental ? outputToken : null, start, changes);
+        sourceToken = rows.Token;
+        outputToken = output.Token;
+        summaryOwner = analyzer;
+        return (summary, output);
+    }
+
+    private EvidenceObject[] previousOrder = [];
+    private int[] permutation = [];
+
+    // End observations frequently change the window without changing either
+    // sort key. Reuse the permutation of all complete, unchanged time groups.
+    internal IReadOnlyList<EvidenceObject> OrderSummary(IReadOnlyList<EvidenceObject> windows)
+    {
+        var shared = 0;
+        while (shared < windows.Count && shared < previousOrder.Length)
+        {
+            var old = previousOrder[shared];
+            var next = windows[shared];
+            if (!ReferenceEquals(old, next) && (old.Get("start_ts_ms") != next.Get("start_ts_ms")
+                || old.Get("event_key") != next.Get("event_key"))) break;
+            shared++;
+        }
+        if (shared != windows.Count || shared != previousOrder.Length)
+        {
+            // Either side can split a tie at the boundary, including a truncated input.
+            while (shared > 0 && (Tied(previousOrder, shared) || Tied(windows, shared))) shared--;
+            Array.Resize(ref permutation, windows.Count);
+            var at = shared;
+            foreach (var i in EffectWindowSet.OrderLimitedIndices(windows, shared))
+                permutation[at++] = i;
+        }
+        previousOrder = windows.ToArray();
+        var result = new EvidenceObject[windows.Count];
+        for (var i = 0; i < result.Length; i++) result[i] = windows[permutation[i]];
+        return result;
+
+        static bool Tied(IReadOnlyList<EvidenceObject> rows, int at) => at < rows.Count &&
+            EffectWindowSet.SameStart(rows[at - 1], rows[at]);
+    }
+
     public long AnalyzedRecords { get; private set; }
     public long ReusedRecords { get; private set; }
     public long AssembledWindows { get; private set; }

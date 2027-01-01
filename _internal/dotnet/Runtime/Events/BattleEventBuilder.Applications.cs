@@ -2,9 +2,9 @@ using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
 using static EndfieldLogs.Runtime.Tracing.TraceData;
 
-namespace EndfieldLogs.Runtime.Tracing;
+namespace EndfieldLogs.Runtime.Events;
 
-public sealed partial class TraceBridge
+internal sealed partial class BattleEventBuilder
 {
     // The action environment owns the trigger, not necessarily the applied effect.
     private static EvidenceObject TriggerOrigin(EvidenceObject e)

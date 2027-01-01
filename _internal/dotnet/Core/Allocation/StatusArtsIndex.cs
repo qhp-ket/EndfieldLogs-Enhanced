@@ -9,6 +9,7 @@ namespace EndfieldLogs.Core.Allocation;
 internal sealed record StatusArts(double Total, IReadOnlyDictionary<string, double> Points)
 {
     internal IReadOnlyDictionary<string, ItemAmounts>? Items { get; init; }
+    internal EvidenceObject? Origins { get; init; }
     internal double Multiplier => Factor(Total);
     internal static double Factor(double points) => 1 + 2 * (points / (300 + points));
 }
@@ -62,6 +63,10 @@ internal sealed class StatusArtsIndex(IReadOnlyList<EvidenceObject> windows, boo
         var own = Number(status, "source_static_arts_strength");
         var staticItems = ItemAmounts.Read(status.Get("_static_arts_items")).Within(own);
         if (staticItems.Total > 0) (items ??= [])[provider] = staticItems;
+        Dictionary<string, Dictionary<string, double>>? origins = null;
+        if (itemDetails)
+            foreach (var (term, value) in staticItems.Terms)
+                SkillGains.Credit(origins ??= [], provider, SkillGains.Id("", "", "arts_strength", term), value);
         if (own > 0) points[provider] = own;
         var time = (long)Number(status, "start_ts_ms");
         var actor = Text(status, "source_actor_id");
@@ -88,13 +93,16 @@ internal sealed class StatusArtsIndex(IReadOnlyList<EvidenceObject> windows, boo
                     points[giver] = points.GetValueOrDefault(giver) + rate;
                     var key = Text(candidates[i], "event_key");
                     var kind = GainPlan.ItemFromBuff(key);
+                    var term = itemDetails ? ItemTerm.Trigger(kind, effect, "arts_strength", key) : default;
+                    if (itemDetails)
+                        SkillGains.Credit(origins ??= [], giver,
+                            SkillGains.Id(key, SkillGains.Origin(candidates[i]), "arts_strength", term), rate);
                     if (kind != ItemGain.None)
-                        (items ??= [])[giver] = items.GetValueOrDefault(giver).Add(kind, rate,
-                            itemDetails ? ItemTerm.Trigger(kind, effect, "arts_strength", key) : default);
+                        (items ??= [])[giver] = items.GetValueOrDefault(giver).Add(kind, rate, term);
                 }
             }
         }
         var total = points.Values.Sum();
-        return total > 0 && double.IsFinite(total) ? new(total, points) { Items = items } : null;
+        return total > 0 && double.IsFinite(total) ? new(total, points) { Items = items, Origins = origins == null ? null : SkillGains.ExportOwners(origins) } : null;
     }
 }

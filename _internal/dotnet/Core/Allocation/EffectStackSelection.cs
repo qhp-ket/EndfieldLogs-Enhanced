@@ -37,10 +37,6 @@ public static class EffectStackSelection
         bool ownsWindows = false)
     {
         var windows = ownsWindows && source is EvidenceObject[] owned ? owned : source.ToArray();
-        if (resetIndices is null)
-            for (var index = 0; index < windows.Length; index++) windows[index] = Reset(windows[index]);
-        else
-            foreach (var index in resetIndices) windows[index] = Reset(windows[index]);
         var indices = selected ?? Enumerable.Range(0, windows.Length).ToArray();
         var updatedHit = hit;
         Dictionary<int, IReadOnlyList<EvidenceValue>> effects = [];
@@ -49,6 +45,13 @@ public static class EffectStackSelection
             var evaluated = EffectWindowEvaluation.At(windows[index], position);
             windows[index] = evaluated.Window;
             effects[index] = evaluated.Effects;
+        }
+        // At resets all three per-hit fields, even on early return. Only stale,
+        // unevaluated windows still need a reset before stack selection.
+        if (effects.Count < windows.Length)
+        {
+            foreach (var index in resetIndices ?? Enumerable.Range(0, windows.Length))
+                if (!effects.ContainsKey(index)) windows[index] = Reset(windows[index]);
         }
         Dictionary<EffectStackGroup, List<int>> groups = [], disabledSelf = [];
         HashSet<string> unresolved = new(StringComparer.Ordinal);

@@ -1,7 +1,9 @@
+using EndfieldLogs.Runtime.Events;
 using System.Globalization;
 using System.Text;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Models;
+using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Realtime;
 
 namespace EndfieldLogs.Runtime.Tracing;
@@ -10,11 +12,11 @@ namespace EndfieldLogs.Runtime.Tracing;
 public sealed partial class TraceRecording : IDisposable
 {
     private readonly object gate = new();
-    private readonly TraceBridge bridge;
-    internal Action<System.Numerics.BigInteger, string>? SkillStarted { set => bridge.SkillStarted = value; }
-    internal Action<BuffChange>? BuffChanged { set => bridge.BuffChanged = value; }
-    internal string ResolveBuff(EndfieldLogs.Core.Compatibility.EvidenceValue text,
-        EndfieldLogs.Core.Compatibility.EvidenceValue number) => bridge.ResolveBuff(text, number);
+    private readonly BattleEventBuilder builder;
+    internal Action<System.Numerics.BigInteger, string>? SkillStarted { set => builder.SkillStarted = value; }
+    internal Action<BuffChange>? BuffChanged { set => builder.BuffChanged = value; }
+    internal string ResolveBuff(EvidenceValue text,
+        EvidenceValue number) => builder.ResolveBuff(text, number);
     private readonly Action<string>? liveSink;
     private readonly Action? onChanged;
     private StreamWriter? writer;
@@ -41,7 +43,7 @@ public sealed partial class TraceRecording : IDisposable
             writer = new(reserved.Stream, new UTF8Encoding(false, true)) { AutoFlush = true, NewLine = "\n" };
             filePath = reserved.Path;
         }
-        bridge = new(WriteLine, identities, timeZone);
+        builder = new(null, identities, extendedEvidence: false, legacyLine: WriteLine, timeZone: timeZone);
     }
 
     public bool IsWriting(string path)
@@ -59,18 +61,21 @@ public sealed partial class TraceRecording : IDisposable
                 : new TraceRecording(_ => { }, directory, catalog, zone);
         }
     }
+    internal Action<BattleLogEvent, EvidenceObject>? BusinessObserved { get; set; }
     public void Handle(BattleLogEvent value)
     {
-        Execute(() => bridge.Handle(value));
+        var row = (EvidenceObject)TraceData.Value(value.ToPayload());
+        Execute(() => builder.HandleOwned(row));
+        BusinessObserved?.Invoke(value, row);
     }
     public void BeginSession(long timestampMs) => BeginSession(timestampMs, null);
     internal void BeginSession(long timestampMs, CaptureTransition? transition) =>
-        Execute(() => bridge.BeginCaptureSession(timestampMs, transition));
+        Execute(() => builder.BeginCaptureSession(timestampMs, transition));
     public void EndSession(long? timestampMs = null)
     {
-        Execute(() => bridge.EndCaptureSession(timestampMs));
+        Execute(() => builder.EndCaptureSession(timestampMs));
     }
-    public void FlushPending() { lock (gate) { if (!disposed) Execute(bridge.FlushPending); } }
+    public void FlushPending() { lock (gate) { if (!disposed) Execute(builder.FlushPending); } }
     public void AppendLine(string line) { lock (gate) { writer?.Write(line); writer?.Flush(); } }
     private void WriteLine(string line)
     {
@@ -96,7 +101,7 @@ public sealed partial class TraceRecording : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            try { if (!failed) Execute(() => { if (finishSession) bridge.EndCaptureSession(); else bridge.FlushPending(); }); }
+            try { if (!failed) Execute(() => { if (finishSession) builder.EndCaptureSession(); else builder.FlushPending(); }); }
             finally
             {
                 disposed = true;

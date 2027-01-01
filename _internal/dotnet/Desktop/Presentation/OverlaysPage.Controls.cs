@@ -31,6 +31,19 @@ internal sealed partial class OverlaysPage
             Margin = new(5, 0, 5, 6);
         }
 
+        internal void Section(string title, FrameworkElement content)
+        {
+            var heading = Ui.Text(title);
+            heading.FontWeight = FontWeights.SemiBold;
+            heading.Margin = new(0, 5, 0, 6);
+            content.Margin = new(18, 0, 0, 4);
+            StackPanel section = new() { Children = { heading, content } };
+            SetRow(section, RowDefinitions.Count);
+            SetColumnSpan(section, 2);
+            RowDefinitions.Add(new() { Height = GridLength.Auto });
+            Children.Add(section);
+        }
+
         internal void Row(string label, FrameworkElement control)
         {
             var row = RowDefinitions.Count;
@@ -111,6 +124,23 @@ internal sealed partial class OverlaysPage
         return line;
     }
 
+    private static StackPanel EnemyGroup(CheckBox toggle, DockPanel details, string caption)
+    {
+        toggle.Margin = new(0, 3, 4, 3);
+        var arrow = Ui.Button("\uE70D", () => details.Visibility = details.Visibility == Visibility.Visible
+            ? Visibility.Collapsed : Visibility.Visible);
+        arrow.FontFamily = new("Segoe MDL2 Assets");
+        arrow.FontSize = 11;
+        arrow.MinHeight = 24;
+        arrow.Padding = new(5);
+        arrow.Margin = new(0);
+        arrow.ToolTip = caption + "筛选选项";
+        AutomationProperties.SetName(arrow, caption + "筛选选项");
+        arrow.Click += (_, _) => arrow.Content = details.Visibility == Visibility.Visible ? "\uE70E" : "\uE70D";
+        return new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 2, 9, 2),
+            Children = { toggle, arrow } };
+    }
+
     // The six built-ins use a compact arrangement. Imported declarations keep their original
     // labels, order and allowed choices, including aliases for module settings.
     private void SkinFields(OverlaySettings entry, NativeSkin skin, Form form, Form appearance, WrapPanel chrome)
@@ -119,7 +149,17 @@ internal sealed partial class OverlaysPage
         var builtin = entry.SourceType == "builtin";
         void Save(string key, EvidenceValue value) => Change(entry.Id, current => NativeSkins.WithValue(current, skin, key, value));
         StackPanel? countdown = null;
-        WrapPanel? filters = null;
+        StackPanel? allies = null, enemies = null;
+        StackPanel Side(string title)
+        {
+            var label = Ui.Text(title);
+            label.Margin = new(0, 6, 14, 0);
+            label.VerticalAlignment = VerticalAlignment.Top;
+            var content = new StackPanel();
+            countdown!.Children.Add(new DockPanel { Margin = new(0, 3, 0, 3), Children = { label, content } });
+            return content;
+        }
+        Dictionary<string, DockPanel> enemyDetails = [];
         WrapPanel? slots = null;
         foreach (var declaration in skin.Settings)
         {
@@ -132,15 +172,21 @@ internal sealed partial class OverlaysPage
                 var toggle = Toggle(label, values.Get(key) is EvidenceText { Value: "on" },
                     on => Save(key, new EvidenceText(on ? "on" : "off")));
                 toggle.ToolTip = "置顶显示狼之绯的狼血层数，满层后显示剩余时间。不占倒计时条数。";
-                form.Row("特定 BUFF 监控", toggle);
+                form.Section("特定 BUFF 监控", toggle);
                 form.Divider();
                 continue;
             }
             if (kind == "slider")
             {
                 var target = builtin && key is "portrait_size" or "number_size" ? appearance : form;
-                target.Row(label, Scale(declaration, key, label));
-                if (builtin && key == "max_rows") form.Divider();
+                var slider = Scale(declaration, key, label);
+                if (countdown != null && key == "max_rows")
+                {
+                    slider.MinHeight = 32;
+                    Side("条数").Children.Add(slider);
+                    form.Divider();
+                }
+                else target.Row(label, slider);
                 continue;
             }
             if (kind == "multiselect")
@@ -150,21 +196,44 @@ internal sealed partial class OverlaysPage
                 {
                     var optionValue = option.Get("value");
                     var active = values.Get(key) is EvidenceArray array && array.Items.Any(value => EvidenceJson.PythonEquals(value, optionValue));
-                    options.Children.Add(Toggle(EvidenceView.Text(option.Get("label"), EvidenceView.Text(optionValue)), active,
+                    var caption = EvidenceView.Text(option.Get("label"), EvidenceView.Text(optionValue));
+                    var toggle = Toggle(caption, active,
                         on => Change(entry.Id, current =>
                         {
                             var saved = NativeSkins.Values(current, skin).Get(key) as EvidenceArray;
                             var next = saved?.Items.Where(value => !EvidenceJson.PythonEquals(value, optionValue)).ToList() ?? [];
                             if (on) next.Add(optionValue);
                             return NativeSkins.WithValue(current, skin, key, new EvidenceArray(next));
-                        })));
+                        }));
+                    if (builtin && key == "enemy_groups")
+                    {
+                        var details = new DockPanel { Visibility = Visibility.Collapsed, Margin = new(18, 5, 0, 0) };
+                        var heading = Ui.Text(caption);
+                        heading.VerticalAlignment = VerticalAlignment.Top;
+                        heading.MinWidth = (double)form.GetValue(TextBlock.FontSizeProperty) * 3;
+                        heading.Margin = new(0, 4, 10, 0);
+                        details.Children.Add(heading);
+                        enemyDetails["enemy_" + EvidenceView.Text(optionValue)] = details;
+                        options.Children.Add(EnemyGroup(toggle, details, caption));
+                    }
+                    else options.Children.Add(toggle);
                 }
-                if (key == "slots" && countdown != null)
+                if (key == "enemy_groups" && countdown != null)
+                {
+                    enemies = Side("敌方");
+                    enemies.Children.Add(options);
+                }
+                else if (enemyDetails.TryGetValue(key, out var group) && enemies != null)
+                {
+                    group.Children.Add(options);
+                    enemies.Children.Add(group);
+                }
+                else if (key == "slots" && allies != null)
                 {
                     slots = options;
                     slots.Visibility = values.Get("scope") is EvidenceText { Value: "slot" } ? Visibility.Visible : Visibility.Collapsed;
-                    slots.Margin = new(0, 4, 0, 0);
-                    countdown.Children.Add(slots);
+                    slots.Margin = new(18, 5, 0, 0);
+                    allies.Children.Add(slots);
                 }
                 else form.Row(label, options);
                 continue;
@@ -188,24 +257,12 @@ internal sealed partial class OverlaysPage
                     slots.Visibility = selected is EvidenceText { Value: "slot" } ? Visibility.Visible : Visibility.Collapsed;
                 Save(key, selected);
             };
-            if (builtin && key is "scope" or "show_enemies")
+            if (builtin && key == "scope")
             {
-                if (filters == null)
-                {
-                    filters = new WrapPanel();
-                    countdown = new StackPanel { Children = { filters } };
-                    form.Row("倒计时监控", countdown);
-                }
-                var ally = key == "scope";
-                var side = Ui.Text(ally ? "我方" : "敌方");
-                side.VerticalAlignment = VerticalAlignment.Center;
-                side.Margin = new(0, 0, 8, 0);
-                select.MinWidth = ally ? 132 : 96;
-                if (!ally) select.ToolTip = "显示敌方身上的效果，包括附着和异常。与我方筛选相互独立。";
-                var field = new StackPanel { Orientation = Orientation.Horizontal, Margin = new(0, 2, ally ? 18 : 0, 2),
-                    Children = { side, select } };
-                if (ally) filters.Children.Insert(0, field);
-                else filters.Children.Add(field);
+                countdown = new();
+                form.Section("倒计时监控", countdown);
+                allies = Side("我方");
+                allies.Children.Add(select);
             }
             else if (builtin && key == "theme")
             {

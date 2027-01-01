@@ -38,7 +38,7 @@ internal static class LiveSessionSpecs
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
         var inputs = new List<int>();
-        using (var concurrent = new LiveBattleSession(() => (lines, _, _, _) =>
+        using (var concurrent = new LiveBattleSession(() => (lines, _, _) =>
         {
             inputs.Add(lines.Count);
             if (inputs.Count == 1) { entered.Set(); Wait(release); }
@@ -67,7 +67,7 @@ internal static class LiveSessionSpecs
         using (var reset = new LiveBattleSession(() =>
         {
             var identity = ++factories;
-            return (_, _, _, _) => { if (identity == 1) { entered.Set(); Wait(release); } return Value(identity); };
+            return (_, _, _) => { if (identity == 1) { entered.Set(); Wait(release); } return Value(identity); };
         }))
         {
             reset.FeedLine(First);
@@ -86,7 +86,7 @@ internal static class LiveSessionSpecs
         }
 
         var calls = 0;
-        using (var failing = new LiveBattleSession(() => (_, _, _, _) =>
+        using (var failing = new LiveBattleSession(() => (_, _, _) =>
         {
             calls++;
             if (calls >= 2) throw new InvalidDataException("synthetic invalid evidence");
@@ -106,7 +106,7 @@ internal static class LiveSessionSpecs
         }
 
         entered.Reset(); release.Reset();
-        using (var cancel = new LiveBattleSession(() => (_, _, _, token) =>
+        using (var cancel = new LiveBattleSession(() => (_, _, token) =>
         {
             entered.Set();
             Wait(release);
@@ -127,7 +127,7 @@ internal static class LiveSessionSpecs
         }
 
         entered.Reset(); release.Reset();
-        var closing = new LiveBattleSession(() => (_, _, _, _) => { entered.Set(); Wait(release); return Value(1); });
+        var closing = new LiveBattleSession(() => (_, _, _) => { entered.Set(); Wait(release); return Value(1); });
         closing.FeedLine(First);
         var finishing = closing.SnapshotAsync();
         Wait(entered);

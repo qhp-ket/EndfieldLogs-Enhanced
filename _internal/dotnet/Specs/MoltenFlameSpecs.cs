@@ -34,7 +34,14 @@ internal static partial class ResourceAttributionSpecs
             var cast = Cast(key, 6, 77, 60000);
             var marker = Row(MoltenFlame.Full, owner, 7, 60001, "3");
             var hit = Slash(key, action, 77, 61000);
-            var result = ResourceAllocation.Apply(Ordinary(hit), [.. rows, marker], [cast]);
+            var input = Ordinary(hit);
+            var area = input with { Hits = [input.Hits[0], input.Hits[0]], Totals = new Dictionary<string,double>
+                { [owner] = 200000, ["chr_support"] = 56000 } };
+            var sources = new EndfieldLogs.Core.Allocation.ContributionSources(area.Hits, true);
+            var multi = ResourceAllocation.Apply(area, [.. rows, marker], [cast], sources: sources);
+            check(Units(sources, multi, Provider, key) == 1 && Units(sources, multi, Other, key) == 1 &&
+                Units(sources, multi, owner, key) == 2, "One four-layer spend for multiple empowered hits: " + key);
+            var result = ResourceAllocation.Apply(input, [.. rows, marker], [cast]);
             check(result.Totals[Provider] == 12500 && result.Totals[Other] == 12500 && result.Totals[owner] == 75000
                 && result.Totals["chr_support"] == 28000, "Molten stock survives a minute in combat: " + key);
             check(ResourceAllocation.Apply(Ordinary(hit), rows[..4], [cast]).Totals[Other] == 12500,

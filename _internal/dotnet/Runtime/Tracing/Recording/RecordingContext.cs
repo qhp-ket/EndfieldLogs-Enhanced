@@ -16,7 +16,7 @@ internal sealed partial class RecordingContext(TraceRecording trace)
         var payload = new Dictionary<string, object?>(value.Payload) { [key] = data };
         return value with { Payload = payload };
     }
-    public void Observe(BattleLogEvent value)
+    public void Observe(BattleLogEvent value, EvidenceObject? decoded = null)
     {
         var type = value.EventType;
         if (type is not ("SC_SELF_SCENE_INFO" or "LOADOUT" or "DUNGEON_CONTEXT" or "CONTRACT_TAGS" or "SC_SELF_SCENE_INFO_SKILLS"
@@ -25,7 +25,7 @@ internal sealed partial class RecordingContext(TraceRecording trace)
         if (type == "BattleOpTriggerAction" && value.Payload.GetValueOrDefault("action") is IReadOnlyDictionary<string, object?> actionPayload
             && !actionPayload.ContainsKey("create_buff_action") && !actionPayload.ContainsKey("remove_buff_action")
             && !actionPayload.ContainsKey("finish_buff_action")) return;
-        var row = TraceData.Obj(TraceData.Value(value.Payload));
+        var row = decoded ?? TraceData.Obj(TraceData.Value(value.Payload));
         if (type is "SC_SELF_SCENE_INFO" or "LOADOUT" or "DUNGEON_CONTEXT" or "CONTRACT_TAGS") Put(type, value);
         else if (type == "SC_SELF_SCENE_INFO_SKILLS") Put(type + "/" + Id(row, "owner_inst_id") + "/" + Id(row, "owner_templateid"), value);
         else if (type == "SC_OBJECT_ENTER_VIEW")

@@ -10,9 +10,13 @@ namespace EndfieldLogs.Desktop.Presentation;
 internal sealed class UpdatePanel : StackPanel, IDisposable
 {
     private readonly UpdateCoordinator coordinator;
+    private readonly ComboBox source = new() { MinWidth = 148, Margin = new(5, 0, 0, 0) };
+    private string? announced;
+    internal event Action<string?>? VersionChanged;
     private readonly TextBlock status = Ui.Text("");
     private readonly Button check, install, local, cancel, download, ignore;
     private readonly TextBlock notes = Ui.Text("");
+    private readonly ScrollViewer changelog = new() { MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     private readonly ProgressBar progress = new() { Height = 7, Maximum = 1, Margin = new(4, 6, 4, 6) };
 
     internal string Status => status.Text;
@@ -28,10 +32,50 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
         Func<UpdateJob, Task>? installing = null, Func<bool>? occupied = null)
     {
         coordinator = new(settings, notify, query, installing, occupied);
-        Children.Add(Ui.Text("Endfield Logs - Enhanced · " + Version));
-        Children.Add(status);
+        WrapPanel heading = new() { Margin = new(0, 0, 0, 4) };
+        var product = Ui.Text("Endfield Logs - Enhanced · " + Version);
+        product.Margin = new(0, 0, 24, 8);
+        product.VerticalAlignment = VerticalAlignment.Center;
+        heading.Children.Add(product);
+        var caption = Ui.Text("下载源");
+        caption.VerticalAlignment = VerticalAlignment.Center;
+        StackPanel selector = new() { Orientation = Orientation.Horizontal, Margin = new(0, 0, 0, 8) };
+        selector.Children.Add(caption);
+        selector.Children.Add(source);
+        heading.Children.Add(selector);
+        Children.Add(heading);
+        System.Windows.Automation.AutomationProperties.SetName(source, "更新下载源");
+        source.ToolTip = "自动检测优先从 GitHub 检查版本，下载时比较官方源和镜像的实际速度。手动选择镜像时，失败后重试 GitHub。";
+        const string automatic = "自动检测", official = "GitHub 官方";
+        source.Items.Add(automatic);
+        source.Items.Add(official);
+        foreach (var mirror in UpdateDownload.Mirrors) source.Items.Add(mirror);
+        string Selected() => UpdateDownload.NormalizeMirror(settings.Current.UpdateMirror) switch
+        {
+            UpdateDownload.Automatic => automatic,
+            "" => official,
+            var host => host
+        };
+        source.SelectedItem = Selected();
+        source.SelectionChanged += (_, _) =>
+        {
+            var mirror = Equals(source.SelectedItem, automatic) ? UpdateDownload.Automatic :
+                UpdateDownload.NormalizeMirror(source.SelectedItem as string ?? "");
+            if (mirror == settings.Current.UpdateMirror) return;
+            try { settings.Update(current => current with { UpdateMirror = mirror }); }
+            catch (Exception error)
+            {
+                source.SelectedItem = Selected();
+                notify("保存更新下载源失败：" + error.Message);
+            }
+        };
         WrapPanel actions = new();
         Children.Add(actions);
+        status.Margin = new(0, 4, 0, 0);
+        notes.Margin = new(0, 8, 0, 0);
+        Ui.SpaceLines(notes);
+        Ui.SpaceLines(status);
+        Children.Add(status);
         check = Ui.Button("检查更新", () => _ = CheckAsync(true));
         install = Ui.Button("一键更新", () => _ = coordinator.BeginAsync());
         local = Ui.Button("从本地安装…", SelectLocal);
@@ -50,7 +94,8 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
         foreach (var button in new[] { check, install, local, cancel, download, ignore }) actions.Children.Add(button);
         status.TextWrapping = notes.TextWrapping = TextWrapping.Wrap;
         Children.Add(progress);
-        Children.Add(new ScrollViewer { Content = notes, MaxHeight = 110, VerticalScrollBarVisibility = ScrollBarVisibility.Auto });
+        changelog.Content = notes;
+        Children.Add(changelog);
         coordinator.Changed += Render;
         Render();
     }
@@ -66,6 +111,13 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
         var phase = coordinator.Phase;
         var p = coordinator.Status;
         status.Text = p.Phase;
+        status.Visibility = p.Phase.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
+        if (announced != Release?.Version)
+        {
+            announced = Release?.Version;
+            VersionChanged?.Invoke(announced);
+        }
+        source.IsEnabled = !Busy;
         progress.Visibility = phase == UpdatePhase.Downloading ? Visibility.Visible : Visibility.Collapsed;
         progress.IsIndeterminate = phase == UpdatePhase.Downloading && p.Total == 0;
         if (p.Total > 0)
@@ -76,6 +128,7 @@ internal sealed class UpdatePanel : StackPanel, IDisposable
         }
         progress.Value = 0;
         notes.Text = Release?.Notes ?? "";
+        changelog.Visibility = notes.Text.Length == 0 ? Visibility.Collapsed : Visibility.Visible;
         download.Visibility = ignore.Visibility = Release == null ? Visibility.Collapsed : Visibility.Visible;
         check.IsEnabled = ignore.IsEnabled = !Busy;
         local.IsEnabled = !Busy && coordinator.Available;

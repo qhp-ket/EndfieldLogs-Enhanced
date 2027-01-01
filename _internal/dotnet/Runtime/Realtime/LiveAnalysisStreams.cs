@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Threading.Channels;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Resources;
@@ -5,7 +6,6 @@ using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Realtime;
 using EndfieldLogs.Core.Reporting;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Runtime.Realtime;
 
@@ -16,29 +16,64 @@ public sealed class LiveAnalysisSubscription : IDisposable
     private readonly Channel<bool> changed = Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
         { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly List<LiveSnapshotFrame> pending = [];
+    private Action? postReady;
     private readonly Action<LiveAnalysisSubscription> remove;
     private bool disposed;
     private string? streamId;
     private long sequence = -1;
-    public bool Summary { get; }
     internal AttributionViews Views { get; init; }
 
-    internal LiveAnalysisSubscription(bool summary, Action<LiveAnalysisSubscription> remove)
-    { Summary = summary; this.remove = remove; }
+    internal LiveAnalysisSubscription(Action<LiveAnalysisSubscription> remove)
+    { this.remove = remove; }
 
     internal void Offer(LiveSnapshotFrame frame)
     {
+        Action? notify;
         lock (gate)
         {
             if (disposed) return;
             if (streamId == frame.StreamId && frame.Sequence <= sequence) return;
+            notify = pending.Count == 0 ? postReady : null;
             streamId = frame.StreamId; sequence = frame.Sequence;
             if (frame.Snapshot is null) { pending.Clear(); pending.Add(frame); }
             else if (pending.Count > 0 && pending[^1].Snapshot is not null) pending[^1] = frame;
             else pending.Add(frame);
-            changed.Writer.TryWrite(true);
+            if (postReady is null) changed.Writer.TryWrite(true);
         }
+        notify?.Invoke();
     }
+
+    // The UI is the sole reader in this mode. Queue only on empty -> nonempty so
+    // a busy dispatcher keeps the ordered clear and the latest summary, not a backlog.
+    internal void DispatchTo(SynchronizationContext owner, Action<LiveSnapshotFrame> receive)
+    {
+        void Drain(object? _)
+        {
+            LiveSnapshotFrame first;
+            LiveSnapshotFrame? latest;
+            lock (gate)
+            {
+                if (disposed || pending.Count == 0) return;
+                first = pending[0];
+                latest = pending.Count == 2 ? pending[1] : null;
+                pending.Clear();
+            }
+            receive(Detach(first));
+            if (latest is not null) receive(Detach(latest));
+        }
+        SendOrPostCallback drain = Drain;
+        void Post() => owner.Post(drain, null);
+        lock (gate)
+        {
+            if (disposed) return;
+            postReady = Post;
+            if (pending.Count == 0) return;
+        }
+        Post();
+    }
+
+    private static LiveSnapshotFrame Detach(LiveSnapshotFrame frame) => frame.Snapshot is null ? frame
+        : frame with { Snapshot = (EvidenceObject)EvidenceJson.Clone(frame.Snapshot) };
 
     public bool TryRead(out LiveSnapshotFrame? frame)
     {
@@ -47,7 +82,7 @@ public sealed class LiveAnalysisSubscription : IDisposable
             frame = null;
             if (pending.Count == 0) return false;
             var next = pending[0]; pending.RemoveAt(0);
-            frame = next with { Snapshot = next.Snapshot is null ? null : (EvidenceObject)EvidenceJson.Clone(next.Snapshot) };
+            frame = Detach(next);
             return true;
         }
     }
@@ -68,60 +103,53 @@ public sealed class LiveAnalysisSubscription : IDisposable
         lock (gate)
         {
             if (disposed) return;
-            disposed = true; pending.Clear(); changed.Writer.TryComplete();
+            disposed = true; postReady = null; pending.Clear(); changed.Writer.TryComplete();
         }
         remove(this);
     }
 
     internal void Complete()
     {
-        lock (gate) { disposed = true; changed.Writer.TryComplete(); }
+        lock (gate) { disposed = true; postReady = null; changed.Writer.TryComplete(); }
     }
 }
 
-/// <summary>Two independent calculators share ordered input; subscriptions determine which stream does work.</summary>
+/// <summary>One summary calculator serves every local and remote attribution view.</summary>
 public sealed class LiveAnalysisStreams : IDisposable
 {
-    private sealed record Stream(LiveBattleSession Session, LiveSnapshotPublisher Publisher, Channel<bool> Demand);
     private readonly object gate = new();
-    private readonly Stream summary, full;
+    private readonly LiveBattleSession session;
+    private readonly LiveSnapshotPublisher publisher;
+    private readonly Channel<bool> wakeups = Channel.CreateBounded<bool>(
+        new BoundedChannelOptions(1) { FullMode = BoundedChannelFullMode.DropOldest });
     private readonly HashSet<LiveAnalysisSubscription> subscribers = [];
     private bool running, disposed;
     private ResourceWeights? profile;
     private AttributionViews localDemand;
     private ResourceWeights preferences = new();
 
-    public LiveAnalysisStreams(Func<bool, LiveBattleSession> createSession, TimeSpan? summaryInterval = null,
-        TimeSpan? fullInterval = null)
-        : this((compact, _) => createSession(compact), null, summaryInterval, fullInterval) { }
+    public LiveAnalysisStreams(Func<LiveBattleSession> createSession, TimeSpan? summaryInterval = null)
+        : this(_ => createSession(), null, summaryInterval) { }
 
-    internal LiveAnalysisStreams(Func<bool, Func<ResourceWeights?>, LiveBattleSession> createSession,
-        ResourceWeights? initial, TimeSpan? summaryInterval = null, TimeSpan? fullInterval = null)
+    internal LiveAnalysisStreams(Func<Func<ResourceWeights?>, LiveBattleSession> createSession,
+        ResourceWeights? initial, TimeSpan? summaryInterval = null)
     {
         profile = initial;
         localDemand = initial?.Views ?? AttributionViews.Ordinary;
         if (initial != null) preferences = initial;
-        Stream Create(bool compact, TimeSpan interval)
-        {
-            // The summary engine requests the current preference only when it projects a view.
-            var session = createSession(compact, () => { lock (gate) return profile; });
-            return new(session, new(session, interval), Channel.CreateBounded<bool>(new BoundedChannelOptions(1)
-                { FullMode = BoundedChannelFullMode.DropOldest }));
-        }
-        summary = Create(true, summaryInterval ?? TimeSpan.FromMilliseconds(100));
-        try { full = Create(false, fullInterval ?? TimeSpan.FromSeconds(1)); }
-        catch { summary.Publisher.Dispose(); throw; }
+        session = createSession(() => { lock (gate) return profile; });
+        publisher = new(session, summaryInterval ?? TimeSpan.FromMilliseconds(100));
     }
 
     public static LiveAnalysisStreams Create(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
         ResourceWeights? weights = null)
     {
-        LiveBattleSession Session(bool compact, Func<ResourceWeights?> demand)
+        LiveBattleSession Session(Func<ResourceWeights?> demand)
         {
-            LiveBattleEngine Engine() => new(BattleIngestionResources.Load(files, trackResources: compact),
-                BattleReportAnalysis.Load(files, timeZone, retainResourceEvidence: compact),
-                referenceDate, timeZone, compact ? demand : null);
-            return new(() => Engine().Snapshot, new(Summary: compact), eventCalculatorFactory: () => Engine().SnapshotEvents);
+            LiveBattleEngine Engine() => new(BattleIngestionResources.Load(files, trackResources: true),
+                BattleReportAnalysis.LoadLive(files, timeZone, retainResourceEvidence: true),
+                referenceDate, timeZone, demand);
+            return new(() => Engine().Summary, eventCalculatorFactory: () => Engine().SummaryEvents);
         }
         return new(Session, resourceAttribution ? weights ?? new() : null) { preferences = weights ?? new() };
     }
@@ -143,28 +171,23 @@ public sealed class LiveAnalysisStreams : IDisposable
         foreach (var item in subscribers) views |= item.Views;
         var next = views == AttributionViews.Ordinary ? null : preferences with { Views = views };
         if (profile == next) return;
-        summary.Publisher.Recalculate();
+        publisher.Recalculate();
         profile = next;
     }
 
-    private Stream Select(bool compact) => compact ? summary : full;
-    public LiveSessionState State(bool compact = true) => Select(compact).Session.State;
-    public LiveSnapshotFrame Current(bool compact = true) => Select(compact).Publisher.Current;
+    public LiveSessionState State() => session.State;
+    public LiveSnapshotFrame Current() => publisher.Current;
 
-    public LiveAnalysisSubscription Subscribe(bool compact = true, bool includeResources = false) =>
-        Subscribe(compact, includeResources ? AttributionViews.Resource : AttributionViews.Ordinary);
-
-    public LiveAnalysisSubscription Subscribe(bool compact, AttributionViews views)
+    public LiveAnalysisSubscription Subscribe(AttributionViews views = AttributionViews.Ordinary)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            var stream = Select(compact);
-            LiveAnalysisSubscription subscription = new(compact, Remove) { Views = compact ? views : AttributionViews.Ordinary };
+            LiveAnalysisSubscription subscription = new(Remove) { Views = views };
             subscribers.Add(subscription);
             if (subscription.Views != AttributionViews.Ordinary) RefreshDemand();
-            subscription.Offer(stream.Publisher.Current);
-            stream.Publisher.RequestCurrent(); stream.Demand.Writer.TryWrite(true);
+            subscription.Offer(publisher.Current);
+            publisher.RequestCurrent(); wakeups.Writer.TryWrite(true);
             return subscription;
         }
     }
@@ -175,7 +198,7 @@ public sealed class LiveAnalysisStreams : IDisposable
         {
             subscribers.Remove(subscription);
             if (!disposed && subscription.Views != AttributionViews.Ordinary) RefreshDemand();
-            Select(subscription.Summary).Demand.Writer.TryWrite(true);
+            wakeups.Writer.TryWrite(true);
         }
     }
 
@@ -184,27 +207,25 @@ public sealed class LiveAnalysisStreams : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            summary.Publisher.FeedLine(line); full.Publisher.FeedLine(line);
+            publisher.FeedLine(line);
         }
     }
 
-    public void FeedEvent(TraceEvent item)
+    public void FeedEvent(BattleEvent item)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            item = LiveBattleSession.CaptureEvent(item);
-            summary.Publisher.FeedEvent(item); full.Publisher.FeedEvent(item);
+            publisher.FeedEvent(item);
         }
     }
 
-    public void FeedEvents(IReadOnlyList<TraceEvent> items)
+    public void FeedEvents(IReadOnlyList<BattleEvent> items)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            var captured = items.Select(LiveBattleSession.CaptureEvent).ToArray();
-            summary.Publisher.FeedEvents(captured); full.Publisher.FeedEvents(captured);
+            publisher.FeedEvents(items);
         }
     }
 
@@ -213,19 +234,19 @@ public sealed class LiveAnalysisStreams : IDisposable
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            summary.Publisher.Reset(newStream); full.Publisher.Reset(newStream);
+            publisher.Reset(newStream);
         }
     }
 
-    private bool Required(bool compact) { lock (gate) return subscribers.Any(subscriber => subscriber.Summary == compact); }
+    private bool Required() { lock (gate) return subscribers.Count != 0; }
 
-    private void Distribute(Stream stream, LiveSnapshotFrame? frame, bool compact)
+    private void Distribute(LiveSnapshotFrame? frame)
     {
         if (frame is null) return;
         lock (gate)
         {
-            if (!stream.Publisher.IsCurrent(frame)) return;
-            foreach (var subscription in subscribers.Where(subscriber => subscriber.Summary == compact)) subscription.Offer(frame);
+            if (!publisher.IsCurrent(frame)) return;
+            foreach (var subscription in subscribers) subscription.Offer(frame);
         }
     }
 
@@ -237,40 +258,30 @@ public sealed class LiveAnalysisStreams : IDisposable
             if (running) throw new InvalidOperationException("Analysis streams can only run once");
             running = true;
         }
-        using var lifetime = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        async Task Pump(Stream stream, bool compact)
+        while (true)
         {
-            try
+            while (!Required())
             {
-                while (true)
-                {
-                    while (!Required(compact))
-                    {
-                        await stream.Session.ReleaseCalculatorAsync(lifetime.Token).ConfigureAwait(false);
-                        await stream.Demand.Reader.ReadAsync(lifetime.Token).ConfigureAwait(false);
-                    }
-                    // Demand changes must wake this wait too, to release an idle calculator after the last observer leaves.
-                    using var wake = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-                    var pending = stream.Publisher.WaitForPendingAsync(wake.Token);
-                    var demand = stream.Demand.Reader.ReadAsync(wake.Token).AsTask();
-                    await Task.WhenAny(pending, demand).ConfigureAwait(false);
-                    wake.Cancel();
-                    try { await Task.WhenAll(pending, demand).ConfigureAwait(false); }
-                    catch (OperationCanceledException) when (!lifetime.IsCancellationRequested) { }
-                    lifetime.Token.ThrowIfCancellationRequested();
-                    if (Required(compact))
-                        Distribute(stream, await stream.Publisher.PublishPendingAsync(lifetime.Token).ConfigureAwait(false), compact);
-                }
+                await session.ReleaseCalculatorAsync(cancellationToken).ConfigureAwait(false);
+                await wakeups.Reader.ReadAsync(cancellationToken).ConfigureAwait(false);
             }
-            catch { lifetime.Cancel(); throw; }
+            // Demand changes must wake this wait too, to release an idle calculator after the last observer leaves.
+            using var wake = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            var pending = publisher.WaitForPendingAsync(wake.Token);
+            var demand = wakeups.Reader.ReadAsync(wake.Token).AsTask();
+            await Task.WhenAny(pending, demand).ConfigureAwait(false);
+            wake.Cancel();
+            try { await Task.WhenAll(pending, demand).ConfigureAwait(false); }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested) { }
+            cancellationToken.ThrowIfCancellationRequested();
+            if (Required())
+                Distribute(await publisher.PublishPendingAsync(cancellationToken).ConfigureAwait(false));
         }
-        await Task.WhenAll(Pump(summary, true), Pump(full, false)).ConfigureAwait(false);
     }
 
     public async Task FlushPendingAsync(CancellationToken cancellationToken = default)
     {
-        foreach (var (stream, compact) in new[] { (summary, true), (full, false) })
-            if (Required(compact)) Distribute(stream, await stream.Publisher.PublishPendingAsync(cancellationToken).ConfigureAwait(false), compact);
+        if (Required()) Distribute(await publisher.PublishPendingAsync(cancellationToken).ConfigureAwait(false));
     }
 
     public void Dispose()
@@ -281,8 +292,8 @@ public sealed class LiveAnalysisStreams : IDisposable
             disposed = true;
             foreach (var subscription in subscribers) subscription.Complete();
             subscribers.Clear();
-            summary.Publisher.Dispose(); full.Publisher.Dispose();
-            summary.Demand.Writer.TryComplete(); full.Demand.Writer.TryComplete();
+            publisher.Dispose();
+            wakeups.Writer.TryComplete();
         }
     }
 }

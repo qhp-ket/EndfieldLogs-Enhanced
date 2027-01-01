@@ -97,22 +97,29 @@ public sealed class ReportExport(BattleLoadoutResolver loadouts, Func<string, st
     }
 
     public EvidenceObject? BuildSummary(BattleReportAnalysisResult analysis, IReadOnlyDictionary<string, double> maxima)
+        => BuildSummary(analysis, maxima, null);
+
+    internal EvidenceObject? BuildSummary(BattleReportAnalysisResult analysis, IReadOnlyDictionary<string, double> maxima,
+        Realtime.LiveHitAccountingCache? accounting)
     {
         if (analysis.Calculation is not { } calculated)
         {
             var empty = Build(analysis, "", "live-overlay.log", allowEmpty: true);
             return empty is null ? null : Realtime.LiveReportProjection.Summary(empty, maxima);
         }
-        var enemies = analysis.Lifecycle.RebuildTotals ? CountEnemies(calculated.Hits) : analysis.Lifecycle.Timing.EnemyCounts;
-        var boss = enemies.OrderByDescending(pair => pair.Value).FirstOrDefault().Key ?? "unknown_boss";
-        var total = PythonNumericSum.Sum(calculated.Hits.Select(hit => hit.Evidence.Get("hit_value")));
-        var report = BuffEvidence.Object(("battle", new EvidenceObject(CalculatedBattle(analysis, boss, total, "live-overlay.log"))),
+        var boss = analysis.Lifecycle.RebuildTotals && accounting != null ? accounting.Enemies.Boss() :
+            (analysis.Lifecycle.RebuildTotals ? CountEnemies(calculated.Hits) : analysis.Lifecycle.Timing.EnemyCounts)
+                .OrderByDescending(pair => pair.Value).FirstOrDefault().Key ?? "unknown_boss";
+        var total = accounting?.Total ?? PythonNumericSum.Sum(calculated.Hits.Select(hit => hit.Evidence.Get("hit_value")));
+        var battle = CalculatedBattle(analysis, boss, total, "live-overlay.log", accounting?.Enemies.Defeated(boss));
+        var report = BuffEvidence.Object(("battle", new EvidenceObject(battle)),
             ("participants", Array(analysis.Participants.Participants)), ("loadout", Array(SortedLoadout(calculated.Baseline.Loadouts))),
             ("rdps_preflight", calculated.Preflight), ("rdps_damage_basis", calculated.DamageBasis));
         return Realtime.LiveReportProjection.Summary(report, maxima);
     }
 
-    private Dictionary<string, EvidenceValue> CalculatedBattle(BattleReportAnalysisResult analysis, string boss, EvidenceValue total, string? fileName)
+    private Dictionary<string, EvidenceValue> CalculatedBattle(BattleReportAnalysisResult analysis, string boss, EvidenceValue total, string? fileName,
+        bool? defeated = null)
     {
         var lifecycle = analysis.Lifecycle;
         var timer = lifecycle.Timing;
@@ -122,8 +129,8 @@ public sealed class ReportExport(BattleLoadoutResolver loadouts, Func<string, st
         var official = lifecycle.OfficialEvidence?.ToEvidence() ?? (EvidenceValue)EvidenceNull.Value;
         var reasons = timer.OfficialPassConfirmed ? TimerEvidenceValidator.Validate(official, new EvidenceInteger(lifecycle.DurationMs), timer.DungeonId) : [];
         var clear = lifecycle.OfficialEvidence is not null || timer.Dungeon?.Key.StartsWith("indie_battletower", StringComparison.Ordinal) == true
-            ? timer.OfficialPassConfirmed : timer.ChallengePassConfirmed || hits.Any(hit => String(hit.Evidence.Get("target_enemy_key")) == boss
-                && (hit.Evidence.Fields.TryGetValue("enemy_hp_after", out var hp) ? EffectIdentity.Float(hp) : 1) <= 0);
+            ? timer.OfficialPassConfirmed : timer.ChallengePassConfirmed || (defeated ?? hits.Any(hit => EnemyKey(hit.Evidence) == boss
+                && (hit.Evidence.Fields.TryGetValue("enemy_hp_after", out var hp) ? EffectIdentity.Float(hp) : 1) <= 0));
         if (!timer.WindowValid) clear = false;
         var battle = CommonBattle(metadata, timer, lifecycle.ObservedOfficialElapsedMs, window.StartMs, window.EndMs, fileName);
         battle["boss_key"] = Text(boss);
@@ -146,12 +153,15 @@ public sealed class ReportExport(BattleLoadoutResolver loadouts, Func<string, st
         return battle;
     }
 
+    internal static string EnemyKey(EvidenceObject hit) =>
+        hit.Get("target_enemy_key") is EvidenceText name ? name.Value : String(hit.Get("target_enemy_key"));
+
     private static IReadOnlyList<KeyValuePair<string, BigInteger>> CountEnemies(IReadOnlyList<ReportHitInput> hits)
     {
         Dictionary<string, BigInteger> counts = new(StringComparer.Ordinal);
         foreach (var hit in hits)
         {
-            var key = String(hit.Evidence.Get("target_enemy_key"));
+            var key = EnemyKey(hit.Evidence);
             if (key.Length > 0) counts[key] = counts.GetValueOrDefault(key) + 1;
         }
         return counts.ToArray();

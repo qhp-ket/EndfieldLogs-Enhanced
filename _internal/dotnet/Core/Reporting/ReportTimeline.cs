@@ -136,7 +136,12 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
             var credit = BuffEvidence.Object(("character_key", new EvidenceText(pair.Key)),
                 ("character_name", new EvidenceText(name(pair.Key))),
                 ("value", new EvidenceReal(PythonDecimalRounding.Round(amount, 4))));
-            if (sources != null) Fields(credit)["rdmg_sources"] = sources.Hit(hitIndex, actor, pair.Key, amount).Export();
+            if (sources != null)
+            {
+                var parts = sources.Hit(hitIndex, actor, pair.Key, amount);
+                Fields(credit)["rdmg_sources"] = parts.Export();
+                sources.AttachTerms(Fields(credit), hitIndex, pair.Key, parts);
+            }
             return (EvidenceValue)credit;
         }).ToArray() ?? []);
 
@@ -187,6 +192,7 @@ public sealed class ReportTimeline(SkillIdentityCatalog identities, Func<string,
                 ("duration_ms", EvidenceNull.Value), ("actual_start_ms_from_start", Offset(start)), ("actual_end_ms_from_start", Offset(end)),
                 ("actual_duration_ms", start is { } s && end is { } e ? new EvidenceInteger(BigInteger.Max(e - s, 1)) : EvidenceNull.Value), ("important", new EvidenceBoolean(true))));
             if (indexEvidence) Fields(events[^1])["_credit_index"] = new EvidenceInteger(hitIndex);
+            if (hit.Get("_origin_skill") is EvidenceText original) Fields(events[^1])["source_skill_key"] = original;
             if (hit.Get("status_arts") is EvidenceArray arts) Fields(events[^1])["status_arts"] = Copy(arts);
         }
         var participantKeys = participants.Select(row => Text(row.Get("character_key"))).ToHashSet(StringComparer.Ordinal);

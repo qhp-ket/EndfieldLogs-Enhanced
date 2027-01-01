@@ -48,6 +48,12 @@ internal static class HudOverlayChecks
         var skin = NativeSkins.Builtin("damage");
         var ordinary = new OverlayCanvas(avatars).Apply(new(), skin);
         var experimental = new OverlayCanvas(avatars).Apply(new() { ResourceAttribution = true }, skin);
+        OverlayFeed feed = new();
+        feed.SetMembers([new(1, "a", "甲"), new(2, "b", "乙"), new(3, "c", "丙"), new(4, "d", "丁")]);
+        var waiting = new OverlayCanvas(avatars).Apply(new() { ResourceAttribution = true, SelfAttribution = true, SupportAttribution = true }, skin);
+        waiting.Receive(feed.Damage!);
+        check("detected_squad_without_summary", Tips(waiting).Count(t => t.Contains("CRIT")) == 4 &&
+            Tips(waiting).Any(t => t.Contains("等待战斗数据")));
         var ready = Ready("甲", "乙", "丙", "丁");
         ordinary.Receive(ready); experimental.Receive(ready);
         var initial = Tips(experimental);
@@ -288,6 +294,9 @@ internal static class HudOverlayChecks
                     HideTitleBar = false, Theme = theme, FontScale = theme == "light" ? 1.5 : 1,
                     TemplateSettings = TraceData.Make(("display_style", style), ("theme", theme), ("max_rows", 5)),
                 };
+                if (module == "buff_duration")
+                    entry = NativeSkins.WithValue(entry, buffSkin, "enemy_groups",
+                        TraceData.Value(new[] { "attachments", "abnormalities", "modifiers" }));
                 var canvas = new OverlayCanvas(avatars).Apply(entry, NativeSkins.Builtin(module));
                 canvas.SetDpi(dpi);
                 var full = module == "damage" ? HudSamples.Damage() : HudSamples.Example(module);

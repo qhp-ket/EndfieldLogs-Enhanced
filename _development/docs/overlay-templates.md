@@ -11,7 +11,16 @@
 | `uid_mask` | 不透明黑色矩形，尺寸由窗口缩放控制 | 无订阅 |
 | `ultimate` | `bar_height`、`bar_width`、`slot_gap`、`portrait_size`、`number_size` | 终结技充能和头像下的充能效率 |
 | `special_resource` | `segment_width` | 干员资源及特殊持续状态 |
-| `buff_duration` | `wolf_blood`、`show_enemies` 分别为 `on` 或 `off`，默认开启。`scope` 选择 `team`、`active`（默认）、`slot`、`all`、`none`，`slots` 多选字符串 `"1"` 至 `"4"` | `max_rows` 限制倒计时为 1–12 项，不含置顶的「狼之绯-狼血」 |
+| `buff_duration` | 「狼之绯-狼血」由 `wolf_blood` 控制，默认 `on`。`scope` 选择 `team`、`active`（默认）、`slot`、`all`、`none`，`slots` 多选字符串 `"1"` 至 `"4"` | `max_rows` 限制倒计时为 1–12 项，不含置顶的「狼之绯-狼血」 |
+
+敌方倒计时由以下多选设置控制。关闭分组保留子项，`enemy_groups` 为空数组时不显示敌方效果。旧皮肤仍可用 `show_enemies`。已有内置窗口若曾关闭敌方显示，升级后保持全关。
+
+| 设置 | 可选值 | 默认勾选 |
+| --- | --- | --- |
+| `enemy_groups` | `attachments` 附着、`abnormalities` 异常、`modifiers` 增减益 | 异常、增减益 |
+| `enemy_attachments` | `fire` 灼热、`cryst` 寒冷、`pulse` 电磁、`natural` 自然、`physical` 破防 | 全部 |
+| `enemy_abnormalities` | `fracture` 碎甲、`conduct` 导电、`corrosion` 腐蚀、`burning` 燃烧、`frozen` 冻结 | 碎甲、导电、腐蚀 |
+| `enemy_modifiers` | `party` 来自我方、`other` 其他来源（含来源不明） | 来自我方 |
 
 伤害、连携和遮挡支持单模块、横排和竖排布局。充能、特殊资源和 BUFF 监控分别使用独立的单模块窗口。连携统一使用切角卡片，读取旧皮肤时忽略 `art_style` 及其专用绑定，保留布局、背景和头像设置。
 

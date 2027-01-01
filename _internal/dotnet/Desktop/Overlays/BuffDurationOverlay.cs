@@ -3,6 +3,7 @@ using System.Windows;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Desktop.Presentation;
 using EndfieldLogs.Runtime.Vision;
+using EndfieldLogs.Runtime.Overlays;
 using static EndfieldLogs.Desktop.Overlays.OverlayDrawing;
 
 namespace EndfieldLogs.Desktop.Overlays;
@@ -29,7 +30,13 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
         $"{(int)seconds / 60}:{(int)seconds % 60:00}";
 
     private string Scope => EvidenceView.Text(Settings.Get("scope"));
-    private bool ShowEnemies => Settings.Get("show_enemies") is not EvidenceText { Value: "off" };
+    private EnemyBuffFilter enemies = EnemyBuffFilter.All;
+
+    public override void Configure(EvidenceObject settings, EvidenceObject theme)
+    {
+        base.Configure(settings, theme);
+        enemies = EnemyBuffFilter.From(settings);
+    }
     private static string Hint(BuffRow row)
     {
         var time = $"剩余约 {Seconds(row.Remaining)} / {Seconds(row.Duration)}";
@@ -43,7 +50,7 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
     {
         var palette = new OverlayPalette(Settings, Theme);
         var rows = Connected ? BuffRows.Select(Snapshot, Scope, (int)Parameter("max_rows", 5),
-            ShowEnemies, Settings.Get("slots") as EvidenceArray, Settings.Get("wolf_blood") is not EvidenceText { Value: "off" }) : [];
+            enemies, Settings.Get("slots") as EvidenceArray, Settings.Get("wolf_blood") is not EvidenceText { Value: "off" }) : [];
         if (Connected && Snapshot.Get("rows") is EvidenceArray)
         {
             if (visible is { } previous && SystemParameters.ClientAreaAnimation)
@@ -60,7 +67,7 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
             {
                 "active" => Snapshot.Get("controlled") is EvidenceText ? "主控暂无计时效果" : "等待主控观测",
                 "team" => Number(Snapshot.Get("party_size")) >= 2 ? "暂无全队计时效果" : "等待队伍信息",
-                "none" when !ShowEnemies => "",
+                "none" when !enemies.Any => "",
                 _ => "暂无计时效果",
             };
         // Keep valid resize geometry even when a titleless, pinned-only surface is fully transparent.
@@ -84,7 +91,7 @@ internal sealed class BuffDurationOverlay() : HudOverlay("buff_duration", HudStr
         var data = (Data)layout.Data!; var palette = data.Palette; palette.PixelScale = pixelScale;
         Header(context, area, palette, dpi, data.Top, "BUFF 监控",
             Scope switch { "team" => "全队生效", "active" => "主控生效", "slot" => "选定位置",
-                "none" => ShowEnemies ? "敌方效果" : "特定监控", _ => "即将结束优先" });
+                "none" => enemies.Any ? "敌方效果" : "特定监控", _ => "即将结束优先" });
         if (data.Rows.Length == 0 && data.Status.Length > 0)
             Write(context, data.Status, new(12, data.Top, area.Width - 24, area.Height - data.Top), palette, dpi, 13, palette["muted"]);
         var track = palette.Mode == "transparent" ? Brush("#88526074") : Alpha(palette["muted"], .18);

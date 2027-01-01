@@ -1,14 +1,13 @@
+using EndfieldLogs.Core.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 using static EndfieldLogs.Runtime.Tracing.TraceData;
 
-namespace EndfieldLogs.Runtime.Tracing;
+namespace EndfieldLogs.Runtime.Events;
 
-public sealed partial class TraceBridge
+internal sealed partial class BattleEventBuilder
 {
-    private long structuredEventSequence;
-    private TraceEvent StructuredDamage(EvidenceObject e, EvidenceObject damage, EvidenceObject detail, int detailIndex, EvidenceObject presence,
+    private BattleEvent StructuredDamage(EvidenceObject e, EvidenceObject damage, EvidenceObject detail, int detailIndex, EvidenceObject presence,
         long ts, string attacker, BigInteger? attackerId, string target, BigInteger? targetId, string skill, BigInteger originalTemplate, BigInteger inst)
     {
         Dictionary<string, EvidenceValue> action = new() { ["skill"] = new EvidenceText(skill), ["original_template_int_id"] = new EvidenceInteger(originalTemplate) };
@@ -19,8 +18,7 @@ public sealed partial class TraceBridge
             if (value is not EvidenceNull) action[output] = output == "template_type" ? value : Int(value) is { } number ? new EvidenceInteger(number) : EvidenceNull.Value;
         foreach (var (output, value) in new[] { ("event_inst_id", e.Get("inst_id")), ("event_owner_id", e.Get("owner_id")), ("part_inst_id", detail.Get("part_inst_id")) })
             if (value is not EvidenceNull) action[output] = value;
-        var source = OperationSource(e, detailIndex);
-        if (structuredV3)
+        if (extendedEvidence)
         {
             var original = Obj(damage.Get("original_source_template_id"));
             if (original.Get("type") is EvidenceText originalType) action["original_template_type"] = originalType;
@@ -38,7 +36,7 @@ public sealed partial class TraceBridge
         evidence["presence"] = presence;
         Dictionary<string, EvidenceValue> actors = new() { ["attacker"] = new EvidenceText(attacker), ["target"] = new EvidenceText(target) };
         if (attackerId is not null) actors["attacker_id"] = new EvidenceInteger(attackerId.Value);
-        if (structuredV3 && Id(damage.Get("attacker_id")) == null)
+        if (extendedEvidence && Id(damage.Get("attacker_id")) == null)
             actors["attacker_from_owner"] = new EvidenceBoolean(true);
         if (targetId is not null) actors["target_id"] = new EvidenceInteger(targetId.Value);
         var blackboards = Make(
@@ -52,8 +50,6 @@ public sealed partial class TraceBridge
             ["action"] = new EvidenceObject(action), ["amounts"] = new EvidenceObject(amounts),
             ["blackboards"] = blackboards, ["evidence"] = new EvidenceObject(evidence),
         });
-        var payload = TraceModel.Compact(data, source, null);
-        return new(++structuredEventSequence, ts, "damage", payload, source,
-            e.Get("client_tick_tms") is EvidenceInteger tick && tick.Value >= long.MinValue && tick.Value <= long.MaxValue ? (long)tick.Value : null);
+        return Build(ts, "damage", data, e, detailIndex);
     }
 }

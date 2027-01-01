@@ -24,6 +24,10 @@ public sealed record HistoryRecord(string FilePath, int RecordIndex, long Starte
     long SourceByteEnd = 0, string LastHitHint = "", string ReferenceDate = "", TraceVolumeChain? StructuredSource = null,
     SessionVolumeChain? SessionSource = null, string SourcePrefixSha256 = "")
 {
+    // A session digest covers all business events through this battle, including
+    // its context. Bind the file header separately; later appends cannot change either.
+    internal bool HasSessionPrefix => !IsTrace && StructuredSource is null && SourceEndLine > 0 &&
+        SourcePrefixSha256.Length == 64 && SessionSource is { IsComplete: true, Volumes: [{ Header: not null }] };
     public string? DungeonId { get; init; }
     public string? DungeonName { get; init; }
     public IReadOnlyList<string> SquadTemplates { get; init; } = [];

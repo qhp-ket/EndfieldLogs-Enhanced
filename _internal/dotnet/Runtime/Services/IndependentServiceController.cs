@@ -55,7 +55,7 @@ public sealed class IndependentServiceController(IInputRecordingService input, V
     {
         AssertOwner(); if (closed) return;
         subscriptions = new(streams, StringComparer.Ordinal);
-        setCaptureStreams(subscriptions.Where(value => value is "analysis_snapshot" or "analysis_summary").ToHashSet(StringComparer.Ordinal));
+        setCaptureStreams(subscriptions.Where(value => value == "analysis_summary").ToHashSet(StringComparer.Ordinal));
         UpdateVision();
     }
     public void SetPreview(bool active)

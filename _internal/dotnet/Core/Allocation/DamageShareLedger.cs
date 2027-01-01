@@ -37,7 +37,14 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
         Dictionary<string, IReadOnlyList<EvidenceObject>>? byUid = null, byActor = null;
         void PrepareAllocation()
         {
-            conditions ??= new AllocationConditionIndex(records);
+            if (conditions != null) return;
+            conditions = new AllocationConditionIndex(records);
+            if (retainImmutable && records != null && records.All(FrozenEvidence.IsFrozenRoot))
+            {
+                cache!.Conditions.Update(records);
+                byUid = cache.Conditions.ByUid;
+                byActor = cache.Conditions.ByActor;
+            }
             windowIndex ??= new AllocationWindowIndex(windows);
             statusArts ??= new(windows, itemDetails);
             byUid ??= (records ?? []).GroupBy(record => Text(record.Get("uid")), StringComparer.Ordinal)
@@ -49,9 +56,11 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
         IReadOnlyList<EvidenceObject> currentWindows = windows.Select(value => (EvidenceObject)(ownsHits
             ? FrozenEvidence.CopyOwned(value) : BuffEvidence.Clone(value))).ToArray();
         IReadOnlyList<int>? resetWindows = null;
-        List<ReportHitInput> hits = [];
-        foreach (var input in source)
+        List<ReportHitInput> hits = new(source.Count);
+        var unchanged = retainImmutable ? cache!.CopyStableReports(hits) : 0;
+        for (var i = unchanged; i < source.Count; i++)
         {
+            var input = source[i];
             if (retainImmutable)
             {
                 if (cache!.ReuseReportOwned(input) is { } reusedReport)
@@ -88,13 +97,17 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
                 shares = (EvidenceObject)BuffEvidence.Clone(CatalogValues.Or(allocation.Allocation.Get("contributions_map"), BuffEvidence.Object()));
             }
             ((Dictionary<string, EvidenceValue>)hit.Fields)["rdps_contributions"] = shares;
-            if (retainImmutable) hit = cache!.RememberOwned(input, hit);
-            else cache?.Remember(input, hit);
-            hits.Add(input with { Evidence = hit });
+            if (retainImmutable) hits.Add(cache!.RememberOwned(input, hit));
+            else
+            {
+                cache?.Remember(input, hit);
+                hits.Add(input with { Evidence = hit });
+            }
         }
         var inkSummary = BuffEvidence.Object();
-        if (inkInput is not null || traceText is not null)
+        if ((inkInput is not null || traceText is not null) && (!retainImmutable || cache!.NeedsInk(hits, records, unchanged)))
         {
+            unchanged = 0;
             var ink = inkInput is not null
                 ? cache is null ? InkProvenanceStream.Apply(inkInput, hits.Select(hit => hit.Evidence).ToArray(), records ?? [], roots)
                     : ownsHits ? cache.ApplyInkOwned(inkInput, hits, records ?? [], roots) : cache.ApplyInk(inkInput, hits, records ?? [], roots)
@@ -110,10 +123,10 @@ public sealed class DamageShareLedger(HitAllocator allocator, IReadOnlyDictionar
             if (retainImmutable)
             {
                 // Ink can revise explosion roots; only the finalized output enters shared accounting.
-                for (var index = 0; index < hits.Count; index++)
+                for (var index = unchanged; index < hits.Count; index++)
                     if (!FrozenEvidence.IsFrozenRoot(hits[index].Evidence))
                         hits[index] = hits[index] with { Evidence = (EvidenceObject)FrozenEvidence.Capture(hits[index].Evidence) };
-                cache.FinishOwned(hits);
+                cache.FinishOwned(hits, unchanged);
                 return new(hits, currentWindows, cache.ContributionTotalsOwned(hits), inkSummary);
             }
             cache.Finish(hits);

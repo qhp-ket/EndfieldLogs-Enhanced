@@ -5,6 +5,8 @@ internal static class Program
     [STAThread]
     private static int Main(string[] args)
     {
+        if (args is ["--check-window-close", var order, var closeOutput] && order is "main" or "timeline")
+            return ProductStartupCheck.Run(closeOutput, order == "main");
         if (args is ["--check-product-startup", var startupOutput]) return ProductStartupCheck.Run(startupOutput);
         if (args is ["--check-navigation", var navigationOutput]) return ProductProbe.RunNavigationChecks(navigationOutput);
         if (args is ["--check-hud-render", var hudOutput]) return HudOverlayChecks.Run(hudOutput);

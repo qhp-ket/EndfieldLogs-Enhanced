@@ -68,20 +68,35 @@ public static class HistoryFiles
         catch (FormatException) { }
         return key;
     }
-    public static HistoryRecord Relocate(HistoryRecord record, string oldPath, string newPath)
+    public static HistoryRecord Relocate(HistoryRecord record, string oldPath, string newPath) =>
+        Relocator(oldPath, newPath)(record);
+
+    // One map per rename across the list, trace cache and current selection.
+    // Batch analysis and the scan cache both use chain identity.
+    internal static Func<HistoryRecord, HistoryRecord> Relocator(string oldPath, string newPath)
     {
-        var moved = string.Equals(record.FilePath, oldPath, StringComparison.OrdinalIgnoreCase)
-            ? record with { FilePath = newPath, Label = record.Label.Replace(Path.GetFileName(oldPath), Path.GetFileName(newPath), StringComparison.Ordinal) } : record;
-        if (moved.SessionSource is { } session) moved = moved with { SessionSource = session with
+        Dictionary<TraceVolumeChain, TraceVolumeChain> chains = new(ReferenceEqualityComparer.Instance);
+        bool Matches(string path) => string.Equals(path, oldPath, StringComparison.OrdinalIgnoreCase);
+        return record =>
         {
-            Volumes = session.Volumes.Select(volume => string.Equals(volume.FilePath, oldPath, StringComparison.OrdinalIgnoreCase)
-                ? volume with { FilePath = newPath } : volume).ToArray(),
-        } };
-        return moved.StructuredSource is not { } chain ? moved : moved with { StructuredSource = chain with
-        {
-            Volumes = chain.Volumes.Select(volume => string.Equals(volume.FilePath, oldPath, StringComparison.OrdinalIgnoreCase)
-                ? volume with { FilePath = newPath } : volume).ToArray(),
-        } };
+            var moved = Matches(record.FilePath)
+                ? record with { FilePath = newPath, Label = record.Label.Replace(Path.GetFileName(oldPath), Path.GetFileName(newPath), StringComparison.Ordinal) } : record;
+            if (moved.SessionSource is { } session && session.Volumes.Any(volume => Matches(volume.FilePath)))
+                moved = moved with { SessionSource = session with
+                {
+                    Volumes = session.Volumes.Select(volume => Matches(volume.FilePath) ? volume with { FilePath = newPath } : volume).ToArray()
+                } };
+            if (moved.StructuredSource is not { } chain) return moved;
+            if (!chains.TryGetValue(chain, out var result))
+            {
+                result = chain.Volumes.Any(volume => Matches(volume.FilePath)) ? chain with
+                {
+                    Volumes = chain.Volumes.Select(volume => Matches(volume.FilePath) ? volume with { FilePath = newPath } : volume).ToArray()
+                } : chain;
+                chains.Add(chain, result);
+            }
+            return ReferenceEquals(chain, result) ? moved : moved with { StructuredSource = result };
+        };
     }
     public static ApplicationSettings Relocate(ApplicationSettings settings, string oldPath, string newPath)
     {

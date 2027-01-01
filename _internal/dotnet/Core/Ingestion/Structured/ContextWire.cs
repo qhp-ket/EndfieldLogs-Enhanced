@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -43,9 +43,9 @@ public static class ContextWire
         return new(data);
     }
 
-    public static EvidenceObject Observation(TraceEvent item)
+    public static EvidenceObject Observation(BattleEvent item)
     {
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (item.Type is "game_instance" or "game_mechanics")
         {
             if (data.Get("source") is not EvidenceText source || !Mechanics.TryGetValue(source.Value, out var declaration)
@@ -60,7 +60,7 @@ public static class ContextWire
         return data;
     }
 
-    public static (string Marker, IReadOnlyDictionary<string, string> Fields)? TimerObservation(TraceEvent item)
+    public static (string Marker, IReadOnlyDictionary<string, string> Fields)? TimerObservation(BattleEvent item)
     {
         var data = Observation(item);
         if (item.Type is not ("game_instance" or "game_mechanics")) return null;

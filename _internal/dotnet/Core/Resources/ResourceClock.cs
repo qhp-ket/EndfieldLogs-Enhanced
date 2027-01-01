@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
@@ -10,20 +10,19 @@ internal readonly record struct ResourceStamp(int Line, int Session, long Operat
 
 internal sealed class ResourceClockCapture
 {
-    private readonly List<ResourceStamp> stamps = [];
+    private readonly AppendBuffer<ResourceStamp> stamps = new();
     private string session = "";
     private int segment = 1;
     private long lastOperation = -1, lastTick = -1, lastCapture, frame = -1;
 
-    internal ResourceStamp[] Snapshot() => stamps.ToArray();
+    internal IReadOnlyList<ResourceStamp> Snapshot() => stamps.Snapshot();
     internal void ObserveText(ResourceStamp stamp) => stamps.Add(stamp);
 
     private static long Read(EvidenceValue value) =>
         value is EvidenceInteger i && i.Value >= 0 && i.Value < long.MaxValue ? (long)i.Value : -1;
 
-    internal bool Begin(TraceEvent item)
+    internal bool Begin(string id)
     {
-        var id = Text(item.Source, "session_id");
         if (id.Length == 0 || id == session) return false;
         if (session.Length != 0) segment++;
         session = id;
@@ -31,7 +30,7 @@ internal sealed class ResourceClockCapture
         return true;
     }
 
-    internal void Observe(int line, TraceEvent item, bool signal, string? canonical)
+    internal void Observe(int line, BattleEvent item, EventSource source, bool signal, string? canonical)
     {
         var anchor = item.Type == "clock_tick" && Text(item.Data, "source") is "CS_BATTLE_OP" or "GAME_TIMER_TICK";
         if (!signal && !anchor && item.Type != "damage")
@@ -41,8 +40,7 @@ internal sealed class ResourceClockCapture
             if (key is not ("" or "unknown_buff") && !char.IsAsciiDigit(key[0]) && !Tracked(key)) return;
         }
 
-        var operation = Read(item.Source.Get("operation_seq"));
-        if (operation < 0) operation = Read(item.Data.Get("operation_seq"));
+        var operation = source.Sequence ?? Read(item.Data.Get("operation_seq"));
         var tick = item.ClientTickMs is >= 0 ? item.ClientTickMs.Value : Read(item.Data.Get(anchor ? "tick_ms" : "client_tick_ms"));
         if (anchor) frame = tick;
         if (tick >= 0)
@@ -74,6 +72,7 @@ internal sealed class ResourceClockCapture
 internal readonly struct ResourceClock
 {
     private readonly Dictionary<int, (int Order, int Session, long Tick)>? byLine;
+    private readonly bool disorderedTail;
 
     internal ResourceClock(IReadOnlyList<ResourceStamp>? stamps)
     {
@@ -93,6 +92,7 @@ internal readonly struct ResourceClock
                     stamps[end].Tick >= 0 && stamps[end].Tick < stamps[end - 1].Tick) sorted = false;
                 end++;
             }
+            disorderedTail = !sorted;
             var ordered = sorted ? null : Enumerable.Range(start, end - start).Select(i => stamps[i])
                 .OrderBy(s => byOperation ? s.Operation : s.Tick).ToArray();
             for (var i = start; i < end; i++)
@@ -102,6 +102,35 @@ internal readonly struct ResourceClock
             }
             start = end;
         }
+    }
+
+    // The cursor and its checkpoints share this lookup. Extend only when no
+    // existing slot or row reference can acquire a different time or ordering.
+    internal bool TryAppend(IReadOnlyList<ResourceStamp> before, IReadOnlyList<ResourceStamp> after, int lastReference)
+    {
+        if (before.Count > after.Count) return false;
+        if (!AppendBuffer<ResourceStamp>.Continues(before, after))
+            for (int i = 0; i < before.Count; i++)
+                if (before[i] != after[i]) return false;
+        if (before.Count == after.Count) return true;
+        if (byLine == null) return false;
+        for (var i = before.Count; i < after.Count; i++)
+        {
+            var next = after[i];
+            if (next.Line <= lastReference || i > 0 && next.Line <= after[i - 1].Line) return false;
+            if (i == 0) continue;
+            var prior = after[i - 1];
+            if (next.Session != prior.Session || (next.Operation >= 0) != (prior.Operation >= 0)) continue;
+            if (i == before.Count && disorderedTail) return false;
+            if (next.Operation >= 0 ? next.Operation < prior.Operation : next.Tick >= 0 && next.Tick < prior.Tick)
+                return false;
+        }
+        for (var i = before.Count; i < after.Count; i++)
+        {
+            var next = after[i];
+            byLine[next.Line] = (next.Line, next.Session, next.Tick);
+        }
+        return true;
     }
 
     internal int Order(double line) => byLine?.TryGetValue((int)line, out var stamp) == true ? stamp.Order : (int)line;

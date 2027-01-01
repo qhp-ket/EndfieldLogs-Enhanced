@@ -11,9 +11,33 @@ internal static class LiveHitAccountingSpecs
     private static ReportHitInput Change(ReportHitInput row, string key, EvidenceValue value)
         => row with { Evidence = (EvidenceObject)FrozenEvidence.Capture(new EvidenceObject(new Dictionary<string, EvidenceValue>(row.Evidence.Fields) { [key] = value })) };
 
+    private static void EnemiesAndTotals(Action<bool, string> check)
+    {
+        LiveHitAccountingCache cache = new();
+        ReportHitInput Target(string key, int health) => Input($$"""{"hit_value":11,"ts_ms":1,"target_enemy_key":"{{key}}","enemy_hp_after":{{health}}}""");
+        var a = Target("a", 2);
+        var b = Target("b", 1);
+        var defeated = Target("a", 0);
+        cache.Update([a, b, defeated]);
+        cache.BuildBasis(new Dictionary<string, double>());
+        check(cache.Enemies.Boss() == "a" && cache.Enemies.Defeated("a") == true && cache.Total is EvidenceInteger total && total.Value == 33,
+            "Summary export shares cumulative damage, target counts and kill evidence");
+        cache.Update([a, b], 2);
+        check(cache.Enemies.Boss() == "a" && cache.Enemies.Defeated("a") == false &&
+            cache.Total is EvidenceInteger trimmed && trimmed.Value == 22,
+            "Retracting a last hit restores boss ties in first-seen order and removes its kill");
+        cache.Update([b, a]);
+        check(cache.Enemies.Boss() == "b", "A replaced prefix uses the new target order for ties");
+        cache.Update([Change(a, "enemy_hp_after", new EvidenceText("0")), b]);
+        check(cache.Enemies.Defeated("a") == null, "Non-numeric HP retains lazy full-report interpretation");
+        cache.Clear();
+        check(cache.Enemies.Boss() == "unknown_boss" && cache.Total == null, "Empty sessions discard summary totals");
+    }
+
     public static void Run(Action<bool, string> check)
     {
         BasisCheckpoints(check);
+        EnemiesAndTotals(check);
         var one = Input("""{"ts_ms":1000,"line_no":10,"seq":1,"hit_value":100,"rdps_contributions":{"a":80,"b":20},"packet_hit_value":100,"damage_element":"fire","damage_element_source":"official_action_unit","damage_school":"spell","target_enemy_key":"eny_test"}""");
         var two = Change(Change(one, "ts_ms", new EvidenceInteger(2000)), "line_no", new EvidenceInteger(20));
         var three = Change(Change(one, "ts_ms", new EvidenceInteger(3000)), "line_no", new EvidenceInteger(30));

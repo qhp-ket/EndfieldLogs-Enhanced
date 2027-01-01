@@ -19,7 +19,15 @@ internal static class BattlePresentationCases
             }
             else result = new EvidenceArray(SkillComposition.Build((EvidenceObject)config.Get("snapshot"), ((EvidenceText)config.Get("character")).Value).Cast<EvidenceValue>().ToArray());
             var actual = FieldCases.Canonical(result);
-            outcomes.Add(new JsonObject { ["name"] = test["name"]!.GetValue<string>(), ["passed"] = JsonNode.DeepEquals(actual, test["expected"]) && before == PythonSortedJson.Serialize(config), ["actual"] = actual });
+            var expected = test["expected"];
+            // The frozen reference uses the old Chinese category label.
+            if (expected is JsonArray composition)
+            {
+                expected = composition.DeepClone();
+                foreach (var row in expected.AsArray())
+                    if (row?["category"]?.GetValue<string>() == "大招") row["category"] = "终结";
+            }
+            outcomes.Add(new JsonObject { ["name"] = test["name"]!.GetValue<string>(), ["passed"] = JsonNode.DeepEquals(actual, expected) && before == PythonSortedJson.Serialize(config), ["actual"] = actual });
         }
         Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(output))!); File.WriteAllText(output, outcomes.ToJsonString());
         var failed = outcomes.Count(row => !row!["passed"]!.GetValue<bool>());

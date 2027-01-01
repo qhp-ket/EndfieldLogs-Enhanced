@@ -41,6 +41,24 @@ internal static class EffectConditionSpecs
         check(stopped.Window.Get("_effect_state_unresolved_at_hit") is EvidenceBoolean { Value: false }
             && stopped.Window.Get("rdps_unresolved_enable_evidence") is EvidenceBoolean { Value: true },
             "Per-hit flags reset while persistent quality evidence remains available");
+        var toggles = Obj("""
+            {"requires_enable_observation":true,"enable_observations":[
+                {"ts_ms":1100,"line_no":4,"operationSeq":12,"enabled":false},
+                {"ts_ms":1100,"line_no":3,"operationSeq":11,"enabled":true},
+                {"ts_ms":1000,"line_no":2,"operationSeq":10,"enabled":false}]}
+            """);
+        check(EffectWindowEvaluation.At(toggles, new(1100, 3)).Window.Get("_buff_enabled_at_hit") is EvidenceBoolean { Value: true }
+            && EffectWindowEvaluation.At(toggles, new(1100)).Window.Get("_buff_enabled_at_hit") is EvidenceBoolean { Value: false }
+            && EffectWindowEvaluation.At(toggles, new(1200, 5, 11)).Window.Get("_buff_enabled_at_hit") is EvidenceBoolean { Value: true }
+            && EffectWindowEvaluation.At(toggles, new(1200, 5, 9)).Window.Get("_enable_state_unobserved_at_hit") is EvidenceBoolean { Value: true },
+            "Unsorted observations use the last eligible stamp and line, with packet order taking precedence");
+        var conflict = Obj("""
+            {"enable_observations":[
+                {"ts_ms":1100,"line_no":3,"operationSeq":11,"enabled":true},
+                {"ts_ms":1100,"line_no":4,"operationSeq":11,"enabled":false}]}
+            """);
+        check(EffectWindowEvaluation.At(conflict, new(1100, 3)).Window.Get("_effect_state_unresolved_at_hit") is EvidenceBoolean { Value: true },
+            "Conflicting evidence for the chosen operation remains unresolved even across the hit line");
         var points = Obj("""{"dynamic_effects":[{"zone":"amp","base_rate":0.1,"condition":{"type":"always"}}]}""");
         var evaluated = EffectWindowEvaluation.At(points, new(1500));
         var sourceCondition = ((EvidenceObject)((EvidenceArray)points.Get("dynamic_effects")).Items[0]).Get("condition");

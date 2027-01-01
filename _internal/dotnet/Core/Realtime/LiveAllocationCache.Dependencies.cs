@@ -54,20 +54,30 @@ public sealed partial class LiveAllocationCache
         DependencyIndexRebuilds++;
     }
 
-    private DependencyChange CompareDependencies(DependencySnapshot old, EvidenceObject[] rows)
+    private DependencyChange CompareDependencies(DependencySnapshot old, EvidenceObject[] rows, bool windows, IReadOnlyList<int>? changed)
     {
+        EvidenceValue Change(EvidenceObject? before, EvidenceObject? after)
+        {
+            var at = ChangeAt(before ?? (EvidenceValue)EvidenceNull.Value, after ?? (EvidenceValue)EvidenceNull.Value, Stamp((after ?? before)!));
+            if (ReferenceEquals(at, PositiveInfinity)) return at;
+            if (before != null) impact.Include(before, at, windows);
+            if (after != null) impact.Include(after, at, windows);
+            return at;
+        }
+
         // Index only when the previous report has hits, matching the original deferred identity validation.
         IndexDependencies(old);
         var shared = Math.Min(old.Rows.Length, rows.Length);
         var unchanged = old.Rows.Length == rows.Length;
         var stable = old.Unique;
         var cutoff = PositiveInfinity;
-        for (var index = 0; index < shared; index++)
+        for (var cursor = 0; cursor < (changed?.Count ?? shared); cursor++)
         {
+            var index = changed?[cursor] ?? cursor;
             if (ReferenceEquals(old.Rows[index], rows[index])) continue;
             unchanged = false;
             if (!old.Keys![index].Equals(DependencyIdentity(rows[index]))) { stable = false; break; }
-            cutoff = Min(cutoff, ChangeAt(old.Rows[index], rows[index], Stamp(rows[index])));
+            cutoff = Min(cutoff, Change(old.Rows[index], rows[index]));
         }
         if (unchanged) return new(old, rows, PositiveInfinity);
         if (stable)
@@ -79,11 +89,11 @@ public sealed partial class LiveAllocationCache
                 var key = DependencyIdentity(rows[index]);
                 if (old.Positions!.ContainsKey(key) || !addedKeys.Add(key)) { stable = false; break; }
                 added.Add(key);
-                cutoff = Min(cutoff, Stamp(rows[index]));
+                cutoff = Min(cutoff, Change(null, rows[index]));
             }
             if (stable)
             {
-                for (var index = shared; index < old.Rows.Length; index++) cutoff = Min(cutoff, Stamp(old.Rows[index]));
+                for (var index = shared; index < old.Rows.Length; index++) cutoff = Min(cutoff, Change(old.Rows[index], null));
                 return new(old, rows, cutoff, added);
             }
         }
@@ -106,9 +116,9 @@ public sealed partial class LiveAllocationCache
             {
                 var a = before.TryGetValue(key, out var first) ? old.Rows[first] : null;
                 var b = after.TryGetValue(key, out var last) ? rows[last] : null;
-                cutoff = Min(cutoff, ChangeAt(a ?? (EvidenceValue)EvidenceNull.Value, b ?? (EvidenceValue)EvidenceNull.Value,
-                    Stamp(b ?? a!)));
+                cutoff = Min(cutoff, Change(a, b));
             }
+        if (ReferenceEquals(cutoff, NegativeInfinity)) impact.All();
         return new(old, rows, cutoff, Replacement: next);
     }
 }

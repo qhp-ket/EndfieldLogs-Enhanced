@@ -65,12 +65,12 @@ internal static class LiveHitPreparationSpecs
         LiveHitPreparationCache preparation = new();
         preparation.Begin(new object(), new Dictionary<string, EvidenceObject>());
         var writable = Obj("""{"details":{"sources":[{"value":1}]},"label":"old"}""");
-        var published = preparation.Prepare(one, () => one with { Evidence = writable });
+        var published = preparation.Prepare(one, hit => hit with { Evidence = writable });
         ((Dictionary<string, EvidenceValue>)writable.Fields)["label"] = new EvidenceText("changed");
         ((Dictionary<string, EvidenceValue>)((EvidenceObject)((EvidenceArray)((EvidenceObject)writable.Get("details"))
             .Get("sources")).Items[0]).Fields)["value"] = new EvidenceInteger(99);
         preparation.Begin(new object(), new Dictionary<string, EvidenceObject>());
-        var replacement = preparation.Prepare(one, () => one with
+        var replacement = preparation.Prepare(one, hit => hit with
         {
             Evidence = Obj("""{"label":"new","details":{"sources":[{"value":2}]}}"""),
         });

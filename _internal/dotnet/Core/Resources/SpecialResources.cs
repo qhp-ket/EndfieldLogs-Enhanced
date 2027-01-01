@@ -6,16 +6,16 @@ namespace EndfieldLogs.Core.Resources;
 // Conversions that cross actor IDs (enemy -> operator, operator -> summon).
 internal sealed class SpecialResources(ResourceWeights? weights = null, ResourceClock clock = default)
 {
-    private readonly MifuKaitian? kaitian = (weights ?? ResourceWeights.Default).IncludeMifuKaitian ? new(clock) : null;
-    private readonly Qingting swords = new(clock);
-    private readonly ConductionSignals conversion = new(clock);
-    private readonly Typhoeus arrows = new(clock);
-    private readonly MoltenFlame flame = new(clock);
-    private readonly SiCombo si = new(clock);
-    private readonly DaPanTalent daPan = new(clock);
-    private readonly PogranichnikCombo pogranichnik = new(clock);
-    private readonly PulsePotential potential = new(clock);
-    private readonly ThunderBursts bursts = new();
+    private MifuKaitian? kaitian = (weights ?? ResourceWeights.Default).IncludeMifuKaitian ? new(clock) : null;
+    private Qingting swords = new(clock);
+    private ConductionSignals conversion = new(clock);
+    private Typhoeus arrows = new(clock);
+    private MoltenFlame flame = new(clock);
+    private SiCombo si = new(clock);
+    private DaPanTalent daPan = new(clock);
+    private PogranichnikCombo pogranichnik = new(clock);
+    private PulsePotential potential = new(clock);
+    private ThunderBursts bursts = new();
 
     internal static bool Tracked(string key) => key is Qingting.Trigger or Qingting.Target or Qingting.Strike
         or Qingting.UltStrike or ConductionSignals.PulseBurst or Qingting.Free or Qingting.Extra or SiCombo.Marker or PulsePotential.Key or MifuKaitian.Unlock
@@ -33,6 +33,9 @@ internal sealed class SpecialResources(ResourceWeights? weights = null, Resource
         potential.Observe(row);
         return conversion.Observe(row);
     }
+
+    internal void SettleFlame(double time, Dictionary<string, ResourceProvenance> targets) =>
+        flame.Settle(time, targets, si);
 
     internal void Reduce(EvidenceObject row, ResourceProvenance book)
     {
@@ -116,4 +119,20 @@ internal sealed class SpecialResources(ResourceWeights? weights = null, Resource
             SiCombo.Actor => si.Bonus(hit),
             _ => null
         };
+
+    internal SpecialResources Fork(IReadOnlyDictionary<string, ResourceProvenance> targets)
+    {
+        var copy = (SpecialResources)MemberwiseClone();
+        copy.kaitian = kaitian?.Fork();
+        copy.swords = swords.Fork(targets);
+        copy.conversion = conversion.Fork();
+        copy.arrows = arrows.Fork();
+        copy.flame = flame.Fork();
+        copy.si = si.Fork();
+        copy.daPan = daPan.Fork();
+        copy.pogranichnik = pogranichnik.Fork();
+        copy.potential = potential.Fork();
+        copy.bursts = bursts.Fork();
+        return copy;
+    }
 }

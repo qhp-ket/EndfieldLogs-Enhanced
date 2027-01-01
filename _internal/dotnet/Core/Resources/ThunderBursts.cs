@@ -22,7 +22,7 @@ internal sealed class ThunderStock
         }
     }
 
-    private readonly List<Origin> layers = [];
+    private List<Origin> layers = [];
     private double expires, end;
     private string uid = "";
     private Batch? pending;
@@ -84,12 +84,19 @@ internal sealed class ThunderStock
         pending = null;
         return spent != null && time - spent.Time is >= 0 and <= 1000 ? spent.Match(hit) : null;
     }
+
+    internal ThunderStock Fork()
+    {
+        var copy = (ThunderStock)MemberwiseClone();
+        copy.layers = new(layers);
+        return copy;
+    }
 }
 
 internal sealed class ThunderBursts
 {
     internal const string Spawn = "minghe_thunder_spawn";
-    private readonly Dictionary<string, (string Cast, ThunderStock.Batch? Batch)> active = [];
+    private Dictionary<string, (string Cast, ThunderStock.Batch? Batch)> active = [];
 
     internal void Observe(EvidenceObject row, ResourceProvenance victim, double time)
     {
@@ -119,5 +126,12 @@ internal sealed class ThunderBursts
         if (Number(hit,"action_id") != 14 || Number(hit,"damage_unit_index") != 0 ||
             binding.Cast.Length > 0 && binding.Cast != Text(hit, "event_inst_id")) return null;
         return binding.Batch?.Match(hit, bound: binding.Cast.Length > 0);
+    }
+
+    internal ThunderBursts Fork()
+    {
+        var copy = (ThunderBursts)MemberwiseClone();
+        copy.active = new(active);
+        return copy;
     }
 }

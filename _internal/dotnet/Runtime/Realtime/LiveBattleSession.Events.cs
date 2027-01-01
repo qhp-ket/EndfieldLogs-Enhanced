@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Realtime;
 using EndfieldLogs.Core.Reporting;
@@ -6,20 +7,20 @@ using EndfieldLogs.Core.Tracing;
 namespace EndfieldLogs.Runtime.Realtime;
 
 public delegate EvidenceObject? LiveEventCalculation(LiveEventBatch batch, LiveObserverClock? observer,
-    bool summary, CancellationToken cancellationToken);
+    CancellationToken cancellationToken);
 
 public sealed partial class LiveBattleSession
 {
     private readonly Func<LiveEventCalculation>? eventCalculatorFactory;
     private readonly Func<long> eventWallClockMs;
-    private readonly List<TraceEvent> events = [];
+    private readonly List<BattleEvent> events = [];
     private LiveEventCalculation? eventCalculator;
     private bool structuredInput;
     // Owned by calculatorGate, including capture of the next suffix while gate is held.
     private int consumedEvents;
     private sealed record EventRequest(LiveEventBatch Batch, LiveObserverClock? Observer);
 
-    public void FeedEvent(TraceEvent item)
+    public void FeedEvent(BattleEvent item)
     {
         lock (gate)
         {
@@ -33,7 +34,7 @@ public sealed partial class LiveBattleSession
             // Detach only newly appended evidence. No serialization or copy of the retained prefix is involved.
             item = CaptureEvent(item);
             structuredInput = true;
-            Feed(new(item.CapturedAtMs, item.Type == "damage", EventContext(item),
+            Feed(new(item.CapturedAtMs, item.IsDamage, EventContext(item),
                 item.Type == "official_timer" && Phase(item) == "start", item.Type == "official_timer" && Phase(item) == "end",
                 item.Type == "battle_timer" && Phase(item) == "start", item.Type == "battle_timer" && Phase(item) == "end",
                 item.Type == "skill_cast" && Phase(item) == "start", item.Type == "clock_tick",
@@ -41,7 +42,7 @@ public sealed partial class LiveBattleSession
         }
     }
 
-    public void FeedEvents(IEnumerable<TraceEvent> source)
+    public void FeedEvents(IEnumerable<BattleEvent> source)
     {
         lock (gate)
         {
@@ -50,17 +51,17 @@ public sealed partial class LiveBattleSession
         }
     }
 
-    private static string? Phase(TraceEvent item) => (item.Data.Get("phase") as EvidenceText)?.Value;
-    private static bool EventContext(TraceEvent item) => item.Type is "dungeon" or "battle_result" or "squad" or "entity_stats"
+    private static string? Phase(BattleEvent item) => item.Phase;
+    private static bool EventContext(BattleEvent item) => item.Type is "dungeon" or "battle_result" or "squad" or "entity_stats"
         or "loadout_group" or "loadout_slot" or "loadout_stats" or "buff_start" or "buff_blackboard" or "buff_apply"
         or "buff_creation" or "buff_origin" or "buff_enable" or "buff_keyword" or "buff_reduce" or "buff_end"
         or "legacy_attribute_modifier" or "legacy_damage_modifier";
-    private static bool EventBoundary(TraceEvent item) => item.Type == "battle_timer" && Phase(item) is "start" or "end" or "reset"
+    private static bool EventBoundary(BattleEvent item) => item.Type == "battle_timer" && Phase(item) is "start" or "end" or "reset"
         || item.Type == "official_timer" && Phase(item) == "end";
 
     // A scene can publish the team's balance and controlled actor immediately before
     // the packet timer. The later challenge timer must retain that opening observation.
-    private TraceEvent[] OpeningContext()
+    private BattleEvent[] OpeningContext()
     {
         var boundary = events.FindLastIndex(EventBoundary);
         var packet = boundary >= 0 && events[boundary].Type == "battle_timer" && Phase(events[boundary]) == "start";
@@ -79,7 +80,7 @@ public sealed partial class LiveBattleSession
                 sync = i;
             break;
         }
-        List<TraceEvent> kept = [];
+        List<BattleEvent> kept = [];
         var talents = packet ? OpeningTalents(boundary) : null;
         var from = talents is { Count: > 0 } ? talents.Values.Min() : boundary;
         if (sync >= 0) from = Math.Min(from, sync);
@@ -115,7 +116,7 @@ public sealed partial class LiveBattleSession
         return kept.ToArray();
     }
 
-    private static string? BuffId(TraceEvent item) =>
+    private static string? BuffId(BattleEvent item) =>
         ((item.Data.Get("observation") as EvidenceObject ?? item.Data).Get("buff_inst_id") as EvidenceText)?.Value;
 
     // The packet timer and the challenge timer can both trim the opening.
@@ -151,7 +152,7 @@ public sealed partial class LiveBattleSession
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (lines.Count > 0) throw new InvalidOperationException("Legacy live input has line history context");
-            return officialActive ? events.Where(item => item.Type != "damage").ToArray() : OpeningContext();
+            return (officialActive ? events.Where(item => !item.IsDamage) : OpeningContext()).Select(TraceModel.Encode).ToArray();
         }
     }
 
@@ -168,7 +169,7 @@ public sealed partial class LiveBattleSession
     private EventRequest CaptureEvents(LiveObserverClock? observer)
     {
         var after = eventCalculator is not null && calculatorGeneration == generation ? consumedEvents : 0;
-        var suffix = new TraceEvent[evidenceCount - after];
+        var suffix = new BattleEvent[evidenceCount - after];
         events.CopyTo(after, suffix, 0, suffix.Length);
         return new(new(generation, evidenceRevision, after, suffix), observer);
     }
@@ -183,7 +184,7 @@ public sealed partial class LiveBattleSession
         }
         try
         {
-            var result = eventCalculator(batch, request.Observer, options.Summary, token);
+            var result = eventCalculator(batch, request.Observer, token);
             consumedEvents = batch.AfterEvidenceIndex + batch.Events.Count;
             return result;
         }
@@ -195,15 +196,15 @@ public sealed partial class LiveBattleSession
         {
             eventCalculator = null; consumedEvents = 0;
             // Replay is reserved for calculation failure. Capture exactly this request's prefix, not later arrivals.
-            TraceEvent[] replay;
+            BattleEvent[] replay;
             lock (gate)
             {
                 if (generation != batch.Generation || disposed) throw;
-                replay = new TraceEvent[batch.AfterEvidenceIndex + batch.Events.Count];
+                replay = new BattleEvent[batch.AfterEvidenceIndex + batch.Events.Count];
                 events.CopyTo(0, replay, 0, replay.Length);
             }
             var fallback = eventCalculatorFactory!();
-            var result = fallback(batch with { AfterEvidenceIndex = 0, Events = replay }, request.Observer, options.Summary, token);
+            var result = fallback(batch with { AfterEvidenceIndex = 0, Events = replay }, request.Observer, token);
             eventCalculator = fallback; calculatorGeneration = batch.Generation; consumedEvents = replay.Length;
             return result;
         }
@@ -211,5 +212,5 @@ public sealed partial class LiveBattleSession
 
     // The streams detach one business event before offering it to their independent sessions.
     // Core recognizes parser-owned containers too; arbitrary read-only wrappers still require a copy.
-    internal static TraceEvent CaptureEvent(TraceEvent item) => TraceEventSnapshot.Capture(item);
+    internal static BattleEvent CaptureEvent(BattleEvent item) => item.Capture();
 }

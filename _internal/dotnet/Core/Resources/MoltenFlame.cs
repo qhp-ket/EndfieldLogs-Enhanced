@@ -9,13 +9,14 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
     internal const string Absorb = "buff_" + Actor + "_absorb_fire_inflict", Energy = "buff_" + Actor + "_energy",
         Passive = "buff_" + Actor + "_passive_teammate_cd",
         Full = "buff_" + Actor + "_has_max_energy", Spend = "buff_" + Actor + "_remove_energy",
-        Reset = Spend + "_out_of_fight", Burn = "buff_common_fire_fire_burning_triggered";
-    private readonly List<Origin> energy = [];
+        Reset = Spend + "_out_of_fight", Burn = "buff_common_fire_fire_burning_triggered",
+        Burning = "buff_common_burning_status";
+    private List<Origin> energy = [];
     // Several observations can refer to the same unspent stock.
-    private readonly HashSet<double> energyLines = [];
-    private readonly Queue<Origin> absorbed = [];
-    private readonly Queue<int> pendingLayers = [];
-    private readonly Dictionary<string, (double End, Origin Source)> burns = [];
+    private HashSet<double> energyLines = [];
+    private Queue<Origin> absorbed = [];
+    private Queue<int> pendingLayers = [];
+    private Dictionary<string, (double End, Origin Source, string Target, bool Child)> burns = [];
     private double absorptionTime, passive = -1, marked = -1;
     private Origin? defeat;
     private string cast = "", instance = "";
@@ -30,12 +31,36 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
     internal bool Released(double time, Origin layers)
     {
         if (time != passive) return false;
-        foreach (var owner in layers.Owners)
+        for (int i = 0; i < layers.Owners.Length; i++)
         {
-            if (pendingLayers.TryDequeue(out var slot)) energy[slot] = new([owner]);
-            else absorbed.Enqueue(new([owner]));
+            var layer = Origin.Single(layers.Layer(i));
+            if (pendingLayers.TryDequeue(out var slot)) energy[slot] = layer;
+            else absorbed.Enqueue(layer);
         }
         return true;
+    }
+
+    // FinishBuffAdvanced may omit the target when it leaves fire layers in place.
+    // First allow all explicit reductions from this tick to claim their grants.
+    internal void Settle(double now, Dictionary<string, ResourceProvenance> targets, SiCombo si)
+    {
+        if (pendingLayers.Count == 0 || now == passive) return;
+        ResourceProvenance? source = null;
+        string id = "";
+        foreach (var pair in targets)
+        {
+            if (!pair.Value.HasActiveFire(passive)) continue;
+            if (source != null) { source = null; break; }
+            (id, source) = pair;
+        }
+        if (source?.TakePartialFire(passive, pendingLayers.Count) is { } removed)
+        {
+            Released(passive, removed);
+            si.Spent(id, passive, removed);
+            if (source.SpellSnapshot is { End: > 0 } rest)
+                si.Track(id, rest.End, rest.EndLine, rest.Layers);
+        }
+        pendingLayers.Clear();
     }
 
     private void ClearAbsorption()
@@ -49,6 +74,14 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
     {
         var time = clock.Time(row);
         var key = Text(row,"event_key");
+        if (key == Burning)
+        {
+            // The periodic hit carries the child's instance, not the forced burn's.
+            if (burns.TryGetValue(Text(row, "parent_uid"), out var parent) && !parent.Child &&
+                parent.Target == Text(row, "target_actor_id") && (parent.End == 0 || time <= parent.End))
+                burns[Text(row, "uid")] = parent with { Child = true };
+            return;
+        }
         if (key is Skill or UltSkill)
         {
             Begin(key, Text(row, "skill_inst_id"));
@@ -105,7 +138,7 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
                     {
                         var total = Layers(Number(row.Get("bb_values") as EvidenceObject, "count"));
                         var count = Math.Clamp(total - energy.Count, 1, 4 - energy.Count);
-                        LayerHistory.Fill(energy, 4, new Origin([Actor]), count);
+                        LayerHistory.Fill(energy, 4, Origin.Single(new(Actor, Origin.SkillOf(row))), count);
                     }
                 }
                 defeat = null;
@@ -126,8 +159,9 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
                     (source is not (Skill or UltSkill) || cast.Length != 0 && source != cast)) break;
                 if (Consume() is { } origin)
                 {
-                    burns[uid] = (clock.End(row), origin);
-                    book.Status.Burning = burns[uid];
+                    var end = clock.End(row);
+                    burns[uid] = (end, origin, Text(row, "target_actor_id"), false);
+                    book.Status.Burning = (end, origin);
                 }
                 break;
         }
@@ -188,7 +222,8 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
         var time = clock.Time(hit);
         var key = Text(hit,"skill_key");
         var id = Text(hit, "event_inst_id");
-        if (key == Burn && burns.TryGetValue(id, out var burn) && (burn.End == 0 || time <= burn.End))
+        if (key is Burn or Burning && burns.TryGetValue(id, out var burn) && burn.Child == (key == Burning) &&
+            burn.Target == Text(hit, "target_actor_id") && (burn.End == 0 || time <= burn.End))
             return burn.Source;
         if ((key, Number(hit, "action_id")) is not ((Skill, 36) or (UltSkill, 72))) return null;
         if (cast.Length != 0 && cast != key) return null;
@@ -202,5 +237,16 @@ internal sealed class MoltenFlame(ResourceClock clock = default)
         cast = key;
         if (id is not ("" or "0" or "unknown")) instance = id;
         return Consume();
+    }
+
+    internal MoltenFlame Fork()
+    {
+        var copy = (MoltenFlame)MemberwiseClone();
+        copy.energy = new(energy);
+        copy.energyLines = new(energyLines);
+        copy.absorbed = new(absorbed);
+        copy.pendingLayers = new(pendingLayers);
+        copy.burns = new(burns);
+        return copy;
     }
 }

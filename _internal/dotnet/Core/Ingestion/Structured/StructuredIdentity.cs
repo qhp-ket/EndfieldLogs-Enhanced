@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -11,7 +11,7 @@ public static class StructuredIdentity
             throw new InvalidDataException("Instance identities must be decimal strings");
     }
 
-    public static void Accept(TraceEvent item, ISet<string> partyIds, IDictionary<string, string> squad)
+    public static void Accept(BattleEvent item, ISet<string> partyIds, IDictionary<string, string> squad)
     {
         if (item.Type == "squad")
         {
@@ -31,7 +31,7 @@ public static class StructuredIdentity
             Identity(item.Data.Get("entity_id"));
         }
         else throw new InvalidDataException("Expected identity event");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (item.Type == "squad")
         {
             var bindings = ActorIdentity.SquadBindings(((EvidenceArray)data.Get("members")).Items.Cast<EvidenceObject>()

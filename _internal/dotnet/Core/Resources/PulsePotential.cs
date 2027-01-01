@@ -10,8 +10,8 @@ internal sealed class PulsePotential(ResourceClock clock = default)
     {
         internal Origin? Layer;
     }
-    private readonly List<BonusStack> stacks = [];
-    private readonly Queue<Origin> pending = [];
+    private List<BonusStack> stacks = [];
+    private Queue<Origin> pending = [];
     private double stamp = -1;
 
     private void Advance(double time)
@@ -26,7 +26,7 @@ internal sealed class PulsePotential(ResourceClock clock = default)
         Advance(time);
         // Action 39 grants the entire batch at once. Each surviving buff instance
         // carries the same mix, even when only part of the batch remains active.
-        for (var i = 0; i < layers.Owners.Length; i++) pending.Enqueue(layers);
+        for (var i = 0; i < layers.Owners.Length; i++) pending.Enqueue(layers with { Units = 1 });
         foreach (var stack in stacks)
             if (stack.Time == time && stack.Layer == null && pending.TryDequeue(out var layer)) stack.Layer = layer;
     }
@@ -65,6 +65,15 @@ internal sealed class PulsePotential(ResourceClock clock = default)
         var active = stacks.Where(s => s.Time <= time && s.End > time && s.Rate > 0).ToArray();
         var rate = active.Sum(x => x.Rate);
         if (rate <= 0 || factor + 1e-6 < 1 + rate) return null;
-        return (rate / factor, Origin.Mix(active.Select(s => (s.Layer, s.Rate / rate)).ToArray()), active[0].Line);
+        var origin = Origin.Mix(active.Select(s => (s.Layer, s.Rate / rate)).ToArray());
+        return (rate / factor, origin with { Spends = active.Select(s => s.Layer).ToArray() }, active[0].Line);
+    }
+
+    internal PulsePotential Fork()
+    {
+        var copy = (PulsePotential)MemberwiseClone();
+        copy.pending = new(pending);
+        copy.stacks = stacks.Select(entry => entry with { }).ToList();
+        return copy;
     }
 }

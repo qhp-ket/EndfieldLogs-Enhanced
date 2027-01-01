@@ -1,11 +1,12 @@
+using EndfieldLogs.Runtime.Tracing;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using static EndfieldLogs.Runtime.Tracing.TraceData;
 
-namespace EndfieldLogs.Runtime.Tracing;
+namespace EndfieldLogs.Runtime.Events;
 
-public sealed partial class TraceBridge
+internal sealed partial class BattleEventBuilder
 {
     private string SourceSkill(EvidenceObject e, string prefix = "") => StructuredSource(e, prefix) ?? "unknown";
 
@@ -45,12 +46,6 @@ public sealed partial class TraceBridge
         if (eventOutput is not null) { EmitStructured(ts, "entity_value", StructuredEntity.ValueData(e), e); return; }
         static string Number(EvidenceValue value) => Float(value) is { } number ? PythonDisplay.Float(number) : "unknown";
         Line(ts, $"ENTITY_VALUE seq={S(e.Get("seq_id"))} id={I(Int(e.Get("entity_inst_id")))} scene={Present(e.Get("scene_num_id"))} hp={Number(e.Get("hp"))} ult={Number(e.Get("ultimatesp"))} delta={Number(e.Get("delta_value"))} srcType={Text(e.Get("template_type"), "unknown")} srcInt={I(Int(e.Get("template_int_id")))} origSrcType={Text(e.Get("orig_template_type"), "unknown")} origSrcInt={I(Int(e.Get("orig_template_int_id")))}");
-    }
-    private static bool DecimalRange(EvidenceValue value, BigInteger min, BigInteger limit, bool signed = false)
-    {
-        if (value is not (EvidenceInteger or EvidenceText)) return false;
-        var text = S(value); var digits = signed && text.StartsWith('-') ? text[1..] : text;
-        return digits.Length > 0 && digits.All(unit => unit is >= '0' and <= '9') && BigInteger.TryParse(text, out var number) && number >= min && number < limit;
     }
     private void Damage(EvidenceObject e, EvidenceValue payload, long ts)
     {

@@ -6,7 +6,7 @@ using System.Text;
 namespace EndfieldLogs.Runtime.Realtime;
 
 /// <summary>The restricted HTTP upgrade used by the loopback-only service; no HTTP content is served.</summary>
-public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Analysis = true, bool Combo = false,
+public sealed record LoopbackWebSocketRequest(string Key, bool Analysis = true, bool Combo = false,
     bool ReceiveCombo = true, HudModules Extra = HudModules.None, AttributionViews Views = AttributionViews.Ordinary)
 {
     public bool ResourceAttribution => (Views & AttributionViews.Resource) != 0;
@@ -57,13 +57,13 @@ public sealed record LoopbackWebSocketRequest(string Key, bool Summary, bool Ana
                 || !CryptographicOperations.FixedTimeEquals(Encoding.UTF8.GetBytes(tokens[0]), Encoding.UTF8.GetBytes(browserToken))) return null;
         }
         status = 101;
-        var mode = parameters.TryGetValue("analysis", out var analysis) && analysis.Count == 1 ? analysis[0] : "full";
+        var mode = parameters.TryGetValue("analysis", out var analysis) && analysis.Count == 1 ? analysis[0] : "summary";
         var combo = parameters.TryGetValue("combo", out var visual) && visual.Count == 1 && visual[0] == "1";
         var receiveCombo = !parameters.TryGetValue("combo", out var receive) || receive.Count != 1 || receive[0] != "0";
         HudModules extra = HudModules.None;
         foreach (var (name, values) in parameters)
             if (values is ["1"]) extra |= HudStreams.Module(name) & ~HudModules.Combo;
-        return new(key, mode == "summary", mode != "none", combo, receiveCombo, extra,
+        return new(key, mode != "none", combo, receiveCombo, extra,
             mode == "summary" ? HudStreams.Demand(name => parameters.TryGetValue(name, out var values) && values is ["1"])
                 : AttributionViews.Ordinary);
     }

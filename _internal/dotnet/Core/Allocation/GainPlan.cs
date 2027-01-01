@@ -48,12 +48,12 @@ internal static class GainPlan
             "equip_suit" => ItemGain.Suit,
             _ => ItemGain.None
         };
-        if (item != ItemGain.None && Common(zone)) Add(state, zone, rate, item,
+        if (item != ItemGain.None && Common(zone)) Add(state, zone, rate, item, Text(entry, "source_id"),
             term: state.Input.ItemDetails ? ItemTerm.Static(item, entry, zone) : default);
     }
 
     internal static void Add(HitAllocation state, string zone, double rate, ItemGain item, string? key = null,
-        ItemAmounts abilityFraction = default, ItemTerm term = default)
+        ItemAmounts abilityFraction = default, ItemTerm term = default, string skill = "")
     {
         if (!state.Input.TrackResources || !(rate > 0) || !double.IsFinite(rate)) return;
         if (zone == "res") item = ItemGain.None;
@@ -62,6 +62,12 @@ internal static class GainPlan
         var previous = gains.GetValueOrDefault(zone);
         // In an independent product the additive measure is log(1 + rate).
         var weight = zone.StartsWith("prod_", StringComparison.Ordinal) ? Math.Log(1 + rate) : rate;
+        if (state.Input.ItemDetails)
+        {
+            var origins = state.PersonalSources ??= [];
+            if (!origins.TryGetValue(zone, out var terms)) origins[zone] = terms = [];
+            SkillGains.Add(terms, SkillGains.Id(key ?? "", skill, zone, term), weight);
+        }
         // Personal talents that spend a resource must move with their funding pool.
         var talent = (state.Attacker, key, zone) switch
         {
@@ -129,16 +135,19 @@ internal static class GainPlan
         var ordinaryLog = Math.Log(shares.ProductExternal);
         foreach (var (zone, multiplier) in state.Multipliers)
         {
-            if (!ItemZone(zone) || ordinaryLog <= 0) continue;
+            if (ordinaryLog <= 0 || !ItemZone(zone)) continue;
             var unit = shares.ExternalPool * Math.Log(multiplier) / ordinaryLog / state.ExternalSums[zone];
             foreach (var row in state.ExternalByZone[zone])
+            {
+                var credit = unit * row.Rate;
                 if (row.Item != ItemGain.None || row.ItemFraction.Total > 0)
                 {
-                    var credit = unit * row.Rate;
                     support[row.Provider] = support.GetValueOrDefault(row.Provider).Add(row.Item, credit)
                         + row.ItemFraction * credit;
                 }
+            }
         }
+        if (shares.Origins is { } origins) SkillGains.Capture(fields, origins);
 
         var own = Math.Max(0, shares.Contributions.GetValueOrDefault(state.Attacker) - Number(state.Hit, "_arts_support"));
         ItemAmounts personal = default;
@@ -194,6 +203,15 @@ internal static class GainPlan
         var row = BuffEvidence.Object(("zone", new EvidenceText(zone)), ("log", new EvidenceReal(selfLog + Math.Log(external))),
             ("self", new EvidenceReal(gain.Rate)), ("items", gain.Items.Total > 0 ? gain.Items.Export() : EvidenceNull.Value),
             ("donors", new EvidenceArray(donors)));
+        if (state.Input.ItemDetails)
+        {
+            var fields = (Dictionary<string, EvidenceValue>)row.Fields;
+            if (gain.Rate > 0 && state.PersonalSources?.TryGetValue(zone, out var own) == true)
+                fields["own_origins"] = SkillGains.Export(own);
+            if (external > 1)
+                fields["donor_origins"] = new EvidenceArray(state.ExternalByZone[zone].Select(d =>
+                    (EvidenceValue)new EvidenceText(d.SkillSource ?? SkillGains.Id("", "", zone))).ToArray());
+        }
         if (gain.Talent > 0) ((Dictionary<string, EvidenceValue>)row.Fields)["talent"] = new EvidenceReal(gain.Talent);
         return row;
     }
@@ -204,6 +222,7 @@ internal static class GainPlan
         ("full", new EvidenceReal(status.FullRate)), ("fixed", new EvidenceReal(status.FixedRate)),
         ("resources", new EvidenceBoolean(status.TrackResources)),
         ("fraction", new EvidenceReal(StatusSettlement.SelfFraction(state, status))),
+        ("arts_origins", (EvidenceValue?)status.Arts?.Origins ?? EvidenceNull.Value),
         ("arts_items", status.Arts?.Items is { } items ? StatusItems.Export(items) : EvidenceNull.Value),
         ("arts", status.Arts is { } arts ? new EvidenceObject(arts.Points.ToDictionary(pair => pair.Key,
             pair => (EvidenceValue)new EvidenceReal(pair.Value))) : EvidenceNull.Value));

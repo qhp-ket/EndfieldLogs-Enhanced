@@ -14,6 +14,7 @@ internal sealed record ItemContributionLabels(string Template, string Weapon, st
         var owner = Rows(snapshot, "loadout").FirstOrDefault(row => Text(row, "character_key") == key);
         var template = Text(owner, "weapon_template");
         var weapon = Text(owner, "weapon_name");
+        if (template == "wpn_pistol_0013" && (weapon.Length == 0 || weapon == template)) weapon = "明日之星";
         var affixes = Rows(owner, "weapon_catalog_skilllist").Select(row => Text(row, "skillName")).ToArray();
         if (affixes.Length == 0) affixes = SupplementalNames(template);
         var sets = Rows(owner, "suit_effects").Where(row => row.Get("active") is EvidenceBoolean { Value: true })
@@ -49,6 +50,10 @@ internal sealed record ItemContributionLabels(string Template, string Weapon, st
                 return $"{name} · {third ?? "第三词条"} · {ItemEffectLabels.Describe(term, template)}";
             }
         }
+        // A trigger can outlive the loadout snapshot (e.g. inherited ink damage).
+        if (term is { Component: ItemComponent.WeaponTrigger, TriggerId: "buff_wpn_pistol_0013_up" } &&
+            Template != "wpn_pistol_0013")
+            return $"明日之星 · {SupplementalNames("wpn_pistol_0013")[2]} · {ItemEffectLabels.Describe(term, "wpn_pistol_0013")}";
         string Affix(int i, string fallback) => Affixes.Length > i && Affixes[i].Length > 0 ? Affixes[i] : fallback;
         var effect = ItemEffectLabels.Describe(term, Template);
         return term.Component switch
@@ -71,6 +76,7 @@ internal sealed record ItemContributionLabels(string Template, string Weapon, st
         "wpn_funnel_0018" => ["智识提升·大", "终结技充能效率提升·大", "效益·回环"],
         "wpn_funnel_0019" => ["敏捷提升·大", "攻击提升·大", "迸发·猎人本能"],
         "wpn_funnel_0020" => ["敏捷提升·大", "自然伤害提升·大", "迸发·长夜拂晓"],
+        "wpn_pistol_0013" => ["力量提升·中", "终结技充能效率提升·中", "强攻·全般支援"],
         "wpn_lance_0014" => ["意志提升·大", "治疗效率提升·大", "医疗·闪耀帷幕"],
         "wpn_lance_0016" => ["意志提升·大", "治疗效率提升·大", "追袭·大英雄"],
         "wpn_lance_0017" => ["力量提升·大", "自然伤害提升·大", "流转·甘甜动能"],

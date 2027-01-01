@@ -64,7 +64,7 @@ internal static partial class ResourceAttributionSpecs
         check(chain.Direct(Victim("6",150)) == null, "Kaitian ends with its cast");
         var counts = new ResourceSignals();
         counts.Observe(7,new(7,70,"blackboard_dynamic",Obj("""{"skill":"buff_physical_crushed","owner_id":"8","value":4}"""),Obj("{}")));
-        check(counts.Snapshot().Length == 0, "Missing action is not a confirmed crush count");
+        check(counts.Snapshot().Count == 0, "Missing action is not a confirmed crush count");
         counts.Observe(7,new(7,70,"blackboard_dynamic",Obj("""{"skill":"buff_physical_crushed","owner_id":"8","action_id":0,"value":4}"""),Obj("{}")));
         foreach (var (end, time, target, confirmed) in new[]{(70,70,"8",true), (71,70,"8",false), (70,71,"8",false), (70,70,"9",false)})
         {

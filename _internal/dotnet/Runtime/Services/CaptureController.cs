@@ -11,7 +11,8 @@ using EndfieldLogs.Runtime.Vision;
 namespace EndfieldLogs.Runtime.Services;
 
 public sealed record CaptureApplicationState(bool Running, bool Stopping, CaptureRuntimeSnapshot? Status, string? Error,
-    string? TracePath, IReadOnlyList<VisionMember> Members, IReadOnlyList<LiveSnapshotFrame> Frames, IReadOnlyList<string> Diagnostics, bool ComboRequested = false, bool Recording = false);
+    string? TracePath, IReadOnlyList<VisionMember> Members, IReadOnlyList<LiveSnapshotFrame> Frames, IReadOnlyList<string> Diagnostics, bool ComboRequested = false, bool Recording = false,
+    string? RecordingError = null);
 
 /// <summary>Restartable application capture owner. Observers are demand-driven and workers never call a view.</summary>
 public sealed class CaptureController(ResourceFiles resources, SettingsStore settings,
@@ -20,8 +21,9 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
     private readonly int owner = Environment.CurrentManagedThreadId;
     private readonly object gate = new();
     private readonly Queue<string> diagnostics = new();
-    private readonly Dictionary<string, LiveAnalysisSubscription> subscriptions = new(StringComparer.Ordinal);
-    private HashSet<string> required = new(StringComparer.Ordinal);
+    private LiveAnalysisSubscription? summary;
+    private Action<LiveAnalysisSubscription>? bindSummary;
+    private bool summaryRequired;
     private GameCaptureService? service;
     private Task run = Task.CompletedTask;
     private Task? shutdown;
@@ -55,11 +57,23 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
     public bool Running => !run.IsCompleted;
     private void Owner()
     { if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("采集服务只能由所属线程协调"); }
+    public void DispatchSummaries(SynchronizationContext ownerContext, Action<LiveSnapshotFrame> receive)
+    {
+        Owner();
+        if (bindSummary is not null) throw new InvalidOperationException("已设置实时简报接收方");
+        bindSummary = subscription => subscription.DispatchTo(ownerContext, frame =>
+        {
+            Owner();
+            if (!closed && Running && summary == subscription)
+                receive(frame);
+        });
+        if (summary is { } existing) bindSummary(existing);
+    }
     public void SetStreams(IReadOnlySet<string> streams)
     {
         Owner(); if (closed) return;
-        required = streams.Where(value => value is "analysis_summary" or "analysis_snapshot").ToHashSet(StringComparer.Ordinal);
-        foreach (var key in subscriptions.Keys.Except(required).ToArray()) { subscriptions[key].Dispose(); subscriptions.Remove(key); }
+        summaryRequired = streams.Contains("analysis_summary");
+        if (!summaryRequired) DropSubscriptions();
     }
     private AttributionViews resourceDemand;
     public void ApplyResourceAttribution(AttributionViews required)
@@ -110,21 +124,28 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
     public CaptureApplicationState Poll()
     {
         Owner(); var current = service; List<LiveSnapshotFrame> frames = [];
-        if (!closed && Running && current is not null)
-            foreach (var type in required)
-                if (!subscriptions.ContainsKey(type) && current.TrySubscribe(type == "analysis_summary") is { } next) subscriptions[type] = next;
-        foreach (var subscription in subscriptions.Values)
-            while (subscription.TryRead(out var value)) frames.Add(value!);
+        if (!closed && Running && cancellation?.IsCancellationRequested != true && summaryRequired &&
+            summary == null && current?.TrySubscribe() is { } next)
+        {
+            summary = next;
+            bindSummary?.Invoke(next);
+        }
+        if (bindSummary == null && summary != null)
+            while (summary.TryRead(out var value)) frames.Add(value!);
         var status = current?.Status; var path = current?.ActiveTracePath;
+        var combo = current?.HasComboSubscribers == true;
+        var recording = Running && current?.Recording == true;
+        var recordingError = current?.RecordingError;
         lock (gate)
         {
             var messages = diagnostics.ToArray(); diagnostics.Clear();
             var squad = status?.Flow.SessionId == memberSession ? members.ToArray() : [];
             Calibration = Running && current != null ? current.Hud.Read(squad) : HudCalibration.Empty;
             return new(Running, Running && cancellation?.IsCancellationRequested == true, status, error ?? status?.Error,
-                path, squad, frames, messages, current?.HasComboSubscribers == true, Running && current?.Recording == true);
+                path, squad, frames, messages, combo, recording, recordingError);
         }
     }
+    public RecordedBattle? CompletedBattle => service?.CompletedBattle;
     public bool IsWriting(string path) => service?.IsWriting(path) == true;
     public Task<CaptureRecordingPaths> RotateRecordingAsync()
     {
@@ -143,7 +164,7 @@ public sealed class CaptureController(ResourceFiles resources, SettingsStore set
     public Task StopAsync()
     { Owner(); cancellation?.Cancel(); DropSubscriptions(); return run; }
     private void DropSubscriptions()
-    { foreach (var value in subscriptions.Values) value.Dispose(); subscriptions.Clear(); }
+    { summary?.Dispose(); summary = null; }
     public ValueTask DisposeAsync()
     {
         Owner(); if (shutdown is not null) return new(shutdown);

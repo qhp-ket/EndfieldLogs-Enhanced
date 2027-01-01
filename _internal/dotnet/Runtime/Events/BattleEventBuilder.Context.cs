@@ -3,9 +3,9 @@ using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using static EndfieldLogs.Runtime.Tracing.TraceData;
 
-namespace EndfieldLogs.Runtime.Tracing;
+namespace EndfieldLogs.Runtime.Events;
 
-public sealed partial class TraceBridge
+internal sealed partial class BattleEventBuilder
 {
     private static readonly HashSet<string> ClockTypes = ["GAME_CLOCK_TICK", "CS_PING", "SC_PING",
         "CS_GAME_TIME_FREEZE_START_REQ", "CS_GAME_TIME_FREEZE_END_REQ", "SC_GAME_TIME_FREEZE_START_RSP", "SC_GAME_TIME_FREEZE_END_RSP"];
@@ -95,7 +95,7 @@ public sealed partial class TraceBridge
         if (eventOutput is not null)
         {
             var data = Make(("phase", "reset"), ("source", source)).Fields.ToDictionary();
-            if (structuredV3 && transition is { } change)
+            if (extendedEvidence && transition is { } change)
                 data["capture_transition"] = Make(("reason", change.Reason), ("same_endpoints", change.SameEndpoints),
                     ("buffered_packets", change.Buffered), ("previously_submitted_packets", change.PreviouslySubmitted));
             if (scene is { } number) data["scene_num_id"] = new EvidenceInteger(number);

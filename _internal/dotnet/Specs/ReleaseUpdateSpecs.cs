@@ -36,6 +36,78 @@ internal static class ReleaseUpdateSpecs
         check(UpdateDownload.Allowed(new("https://release-assets.githubusercontent.com/test")) &&
             !UpdateDownload.Allowed(new("https://github.com.evil.example/")) && !UpdateDownload.Allowed(new("http://github.com/")) &&
             !UpdateDownload.Allowed(new("https://github.com:8443/test")), "Restrict redirects to official HTTPS endpoints");
+        var canonical = Select(Asset(full, 3), Meta(full)).Single().Package with { Digest = UpdateFiles.Hash(new byte[] { 1, 2, 3 }) };
+        foreach (var host in UpdateDownload.Mirrors)
+        {
+            List<Uri> requests = [];
+            var damaged = false;
+            using HttpClient client = new(new Handler((request, _) =>
+            {
+                requests.Add(request.RequestUri!);
+                byte[] bytes = damaged && request.RequestUri!.Host == host ? [9, 9, 9] : [1, 2, 3];
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) });
+            }));
+            using MemoryStream result = new();
+            UpdateDownload.FetchAsync(canonical, result, _ => { }, default, client, host).GetAwaiter().GetResult();
+            check(requests.Count == 1 && requests[0].AbsoluteUri == $"https://{host}/{canonical.Url.AbsoluteUri}",
+                "Use only the selected mirror for a signed release asset");
+            requests.Clear();
+            damaged = true;
+            result.SetLength(0);
+            UpdateDownload.FetchAsync(canonical, result, _ => { }, default, client, host).GetAwaiter().GetResult();
+            check(requests.Count == 2 && requests[1] == canonical.Url && result.Length == 3 &&
+                UpdateFiles.Hash(result.ToArray()) == canonical.Digest, "Discard corrupted mirror bytes before official retry");
+        }
+        check(UpdateDownload.NormalizeMirror("unlisted.example") == "", "Unknown mirror settings default to GitHub");
+        var latest = $$"""
+            {"tag_name":"v0.3.2","published_at":"2026-10-28T10:20:30Z","assets":[{{Asset(full, 10000)}},{{Meta(full)}}]}
+            """;
+        foreach (var host in UpdateDownload.Mirrors)
+        {
+            List<Uri> requests = [];
+            using HttpClient client = new(new Handler((request, _) =>
+            {
+                requests.Add(request.RequestUri!);
+                return Task.FromResult(new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(latest) });
+            }));
+            var mirrored = ReleaseUpdates.CheckAsync("0.3.1", client: client, mirror: host).GetAwaiter().GetResult();
+            check(requests.Single().AbsoluteUri == $"https://{host}/{ReleaseUpdates.Endpoint.AbsoluteUri}" &&
+                mirrored?.Options.Single().Package.Url.Host == "github.com", "Mirror checks retain canonical package URLs");
+            requests.Clear();
+            check(ReleaseUpdates.CheckAsync("0.3.2", client: client, mirror: host).GetAwaiter().GetResult() is null &&
+                requests.Single().Host == host, "Valid current mirror version needs no official request");
+        }
+        foreach (var (code, body) in new[] { (403, "{}"), (404, "{}"), (200, "<html>"), (200, "{}") })
+        {
+            List<Uri> requests = [];
+            using HttpClient client = new(new Handler((request, _) =>
+            {
+                requests.Add(request.RequestUri!);
+                return Task.FromResult(request.RequestUri == ReleaseUpdates.Endpoint
+                    ? new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(latest) }
+                    : new HttpResponseMessage((HttpStatusCode)code) { Content = new StringContent(body) });
+            }));
+            var host = UpdateDownload.Mirrors[0];
+            var retried = ReleaseUpdates.CheckAsync("0.3.1", client: client, mirror: host).GetAwaiter().GetResult();
+            check(retried?.Version == "0.3.2" && requests.Count == 2 && requests[0].Host == host &&
+                requests[1] == ReleaseUpdates.Endpoint, "Failed mirror lookup retries GitHub exactly once");
+        }
+        using (CancellationTokenSource cancel = new())
+        {
+            int attempts = 0;
+            using HttpClient client = new(new Handler((_, token) =>
+            {
+                attempts++;
+                cancel.Cancel();
+                return Task.FromCanceled<HttpResponseMessage>(token);
+            }));
+            var stopped = false;
+            try { ReleaseUpdates.CheckAsync("0.3.1", token: cancel.Token, client: client,
+                mirror: UpdateDownload.Mirrors[0]).GetAwaiter().GetResult(); }
+            catch (OperationCanceledException) { stopped = true; }
+            check(stopped && attempts == 1, "Cancelled mirror check does not retry");
+        }
+        CheckAutomaticSelection(check, canonical, latest);
         foreach (string unsafeName in new[] { "../escape", "abc/..", "C:/windows", "/root", @"a\b", "foo:stream", "a/LPT1.dat", "NUL", "X./a", ".DEV-GUI/test" })
         {
             var rejected = false;
@@ -118,6 +190,69 @@ internal static class ReleaseUpdateSpecs
             var pending = ReleaseUpdates.CheckAsync("0.0.0", token: cancel.Token, client: stalled); cancel.Cancel();
             var stopped = false; try { pending.GetAwaiter().GetResult(); } catch (OperationCanceledException) { stopped = true; }
             check(stopped, "Closing cancels an in-flight HTTP request");
+        }
+    }
+
+    private static void CheckAutomaticSelection(Action<bool,string> check, ReleaseAsset small, string latest)
+    {
+        const string auto = UpdateDownload.Automatic;
+        List<string> attempts = [];
+        using (HttpClient api = new(new Handler((request, _) =>
+        {
+            attempts.Add(request.RequestUri!.Host);
+            return Task.FromResult(attempts.Count == 1 ? new HttpResponseMessage(HttpStatusCode.Forbidden) :
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StringContent(latest) });
+        })))
+        {
+            var result = ReleaseUpdates.CheckAsync("0.3.1", client: api, mirror: auto).GetAwaiter().GetResult();
+            check(result?.Version == "0.3.2" && attempts.SequenceEqual(["api.github.com", UpdateDownload.Mirrors[0]]),
+                "Automatic version lookup prefers the official API then retries a mirror");
+        }
+
+        static HttpResponseMessage Ok(byte[] bytes) => new(HttpStatusCode.OK) { Content = new ByteArrayContent(bytes) };
+        using MemoryStream data = new();
+        string? winner = null;
+        var slowCancelled = false;
+        using (HttpClient client = new(new Handler(async (request, token) =>
+        {
+            if (request.RequestUri!.Host == "github.com")
+            {
+                try { await Task.Delay(Timeout.Infinite, token); }
+                finally { slowCancelled = token.IsCancellationRequested; }
+            }
+            return Ok(request.RequestUri!.Host == UpdateDownload.Mirrors[0] ? [9, 9, 9] : [1, 2, 3]);
+        })))
+        {
+            using CancellationTokenSource limit = new(TimeSpan.FromSeconds(3));
+            UpdateDownload.FetchAsync(small, data, _ => { }, limit.Token, client, auto,
+                selected: host => winner = host).GetAwaiter().GetResult();
+            check(slowCancelled && winner == UpdateDownload.Mirrors[1] && UpdateFiles.Hash(data.ToArray()) == small.Digest,
+                "Automatic downloads skip damaged small files and cancel slower connections");
+        }
+
+        byte[] bytes = new byte[180_000];
+        "PK\u0003\u0004"u8.CopyTo(bytes);
+        var package = small with { Size = bytes.Length, Digest = UpdateFiles.Hash(bytes) };
+        var corrupt = bytes.ToArray();
+        corrupt[^1] = 42;
+        List<string> winners = [];
+        using (HttpClient client = new(new Handler((request, _) =>
+            Task.FromResult(Ok(request.RequestUri!.Host == "github.com" ? corrupt : bytes)))))
+        {
+            data.SetLength(0);
+            UpdateDownload.FetchAsync(package, data, _ => { }, default, client, auto,
+                selected: winners.Add).GetAwaiter().GetResult();
+            check(winners.SequenceEqual(["GitHub 官方", UpdateDownload.Mirrors[0]]) && data.ToArray().SequenceEqual(bytes),
+                "Invalid digest after the initial prefix discards all bytes and retries another source");
+        }
+
+        using (HttpClient client = new(new Handler((_, _) => Task.FromResult(Ok(new byte[bytes.Length])))))
+        {
+            data.SetLength(0);
+            bool rejected = false;
+            try { UpdateDownload.FetchAsync(package, data, _ => { }, default, client, auto).GetAwaiter().GetResult(); }
+            catch (IOException) { rejected = true; }
+            check(rejected && data.Length == 0, "Invalid ZIP prefixes never claim the destination");
         }
     }
 }

@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Events;
 using EndfieldLogs.Core.Models;
 using EndfieldLogs.Runtime.Sessions;
 using EndfieldLogs.Runtime.Tracing;

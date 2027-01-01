@@ -14,13 +14,13 @@ internal sealed class Qingting(ResourceClock clock = default)
     internal const string Strike = "buff_" + Actor + "_sword_triggerd", UltStrike = Strike + "_ult";
     internal const string Free = "buff_" + Actor + "_ult_skill_free", Extra = "buff_" + Actor + "_potential1_more_sword";
     private sealed record Sword(string Id, Origin? Conduction, double ExtraFraction);
-    private readonly List<Sword> swords = [];
-    private readonly Dictionary<string, (double Created, Origin? Source)> ranges = [];
+    private List<Sword> swords = [];
+    private Dictionary<string, (double Created, Origin? Source)> ranges = [];
     private bool ultimate;
-    private readonly Dictionary<string, string> bindings = [];
+    private Dictionary<string, string> bindings = [];
     // Keep a reference to the victim's stock. An earlier consumer in the same
     // packet must leave no second copy for a sword or another skill.
-    private readonly Dictionary<string, StatusConsumption> conducts = [];
+    private Dictionary<string, StatusConsumption> conducts = [];
     private (string Target, double Time)? target;
     private double cast = -1, increment, basis;
     private int rank, generated, native, expected;
@@ -120,7 +120,10 @@ internal sealed class Qingting(ResourceClock clock = default)
         if (swords.Count == 0) return Split(null, fraction);
         var shares = swords.Select(sword => Split(sword, fraction)).ToArray();
         if (shares.All(source => source == null)) return null;
-        return Origin.Mix(shares.Select(source => (source, 1d / shares.Length)).ToArray());
+        return Origin.Mix(shares.Select(source => (source, 1d / shares.Length)).ToArray()) with
+        {
+            Spends = shares.SelectMany(source => source?.Spends ?? []).ToArray()
+        };
     }
 
     private double Fraction(double baseRate, double extraRate) =>
@@ -132,9 +135,10 @@ internal sealed class Qingting(ResourceClock clock = default)
         if (sword is { ExtraFraction: > 0 } && sword.Conduction != null)
         {
             var cross = sword.ExtraFraction * fraction;
-            return Origin.Mix((sword.Conduction, sword.ExtraFraction - cross / 2), (consumed, fraction - cross / 2));
+            return Origin.Mix((sword.Conduction, sword.ExtraFraction - cross / 2), (consumed, fraction - cross / 2)) with
+                { Spends = [sword.Conduction, fraction > 0 ? consumed : null] };
         }
-        return fraction > 0 ? Origin.Mix((consumed, fraction)) : null;
+        return fraction > 0 ? Origin.Mix((consumed, fraction)) with { Spends = [consumed] } : null;
     }
 
     internal Origin? Direct(EvidenceObject hit)
@@ -151,5 +155,16 @@ internal sealed class Qingting(ResourceClock clock = default)
         var sword = swords.Find(s => s.Id == id);
         if (cast < 0 || time - cast is < 0 or > 5000) return null;
         return Split(sword, Fraction(basis, increment));
+    }
+
+    internal Qingting Fork(IReadOnlyDictionary<string, ResourceProvenance> targets)
+    {
+        var copy = (Qingting)MemberwiseClone();
+        copy.swords = new(swords);
+        copy.ranges = new(ranges);
+        copy.bindings = new(bindings);
+        // Rebind to the checkpoint's stock, not the active target's next generation.
+        copy.conducts = conducts.Keys.ToDictionary(key => key, key => targets[key].Status);
+        return copy;
     }
 }

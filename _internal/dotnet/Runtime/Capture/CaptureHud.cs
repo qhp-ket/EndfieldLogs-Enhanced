@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Events;
 using System.Diagnostics;
 using System.Numerics;
 using EndfieldLogs.Core.Catalog;

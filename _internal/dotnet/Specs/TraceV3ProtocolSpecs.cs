@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Events;
 using EndfieldLogs.Capture.Framing;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Models;

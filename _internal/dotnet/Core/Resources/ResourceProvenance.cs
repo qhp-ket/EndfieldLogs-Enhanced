@@ -1,40 +1,8 @@
+using System.Collections.Immutable;
 using EndfieldLogs.Core.Compatibility;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
-
-// Empty slots are observations with no reliable owner. Never renormalize them away.
-internal sealed record Origin(string[] Owners, double Fraction = 1, double Until = double.PositiveInfinity,
-    double Cap = double.PositiveInfinity, double BaseUntil = 0, double BaseFraction = 0)
-{
-    // Weights represent generated resources only. Conversion never includes the eventual payout.
-    internal IReadOnlyDictionary<string, double>? Weights { get; init; }
-    internal IEnumerable<KeyValuePair<string,double>> Shares()
-    {
-        if (Weights != null) return Weights;
-        return Owners.GroupBy(x => x).Select(g => new KeyValuePair<string,double>(g.Key, (double)g.Count() / Owners.Length));
-    }
-
-    internal static Origin Mix(params (Origin? Source, double Weight)[] parts)
-    {
-        Dictionary<string,double> weights = [];
-        foreach (var (source, weight) in parts)
-        {
-            if (source == null || weight <= 0) continue;
-            foreach (var (key, share) in source.Shares())
-                weights[key] = weights.GetValueOrDefault(key) + share * weight;
-        }
-        return new([]) { Weights = weights };
-    }
-
-    internal static Origin Pool(IEnumerable<Origin> items, int count) =>
-        Mix(items.Take(count).Select(item => ((Origin?)item, 1d / count)).ToArray());
-
-    // Reserve one whole rank of the observed output. All inputs still vote
-    // inside the conversion, even when the rank cap limits its actual gain.
-    internal static Origin WithIndependentLevel(Origin? converted, int rank, Origin? independent) =>
-        Mix((converted, (rank - 1d) / rank), (independent, 1d / rank));
-}
 
 internal sealed class ResourceProvenance(ResourceWeights? options = null, ResourceClock clock = default)
 {
@@ -42,30 +10,39 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
     private sealed class Stack(string element, EvidenceObject first, double end)
     {
         internal readonly string Element = element;
-        internal readonly List<string> Owners = []; // one identity per generation, including unknown slots
+        internal List<ResourceLayer> Owners = []; // one identity per generation, including unknown slots
         internal readonly string Uid = Text(first, "uid");
         internal double End = end;
         internal double EndLine = Number(first, "end_line_no");
         internal double Expires;
         // A same-element burst may have no separate attachment row. It is only
         // usable when the combo's exact counter confirms a missing layer.
-        internal (double Time, string Actor)? UnpairedPulse;
+        internal (double Time, ResourceLayer Source)? UnpairedPulse;
+        internal Stack Fork()
+        {
+            var copy = (Stack)MemberwiseClone();
+            copy.Owners = new(Owners);
+            return copy;
+        }
         internal bool Available(double time) => time <= (End > 0 ? End : Expires);
         internal Origin? Consume(int count)
         {
             if (count is < 1 or > 4 || Owners.Count > count) return null;
-            return new([.. Owners, .. Enumerable.Repeat("", count - Owners.Count)]);
+            return Origin.From(Owners, count);
         }
     }
 
     private Stack? physical, releasedGuard, spell, released;
-    private readonly Queue<string> reducedNatural = [];
+    private Queue<ResourceLayer> reducedNatural = [];
     private double reductionTime = double.NaN;
-    private readonly Dictionary<string, (string Key, string Actor, Origin Origin, double End)> instances = [];
-    private readonly Dictionary<int, Origin> effects = [];
+    // A checkpoint shares unchanged mappings. Later updates copy only the paths
+    // to affected instances and effects, including any re-used instance IDs.
+    private ImmutableDictionary<string, (string Key, string Actor, Origin Origin, double End)>.Builder instances =
+        ImmutableDictionary.CreateBuilder<string, (string, string, Origin, double)>(StringComparer.Ordinal);
+    private ImmutableDictionary<int, Origin>.Builder effects = ImmutableDictionary.CreateBuilder<int, Origin>();
     internal ThunderStock? ThunderSource { get; private set; }
     internal (double Time, Origin Layers)? PulseConsumption { get; private set; }
-    internal StatusConsumption Status { get; } = new();
+    internal StatusConsumption Status { get; private set; } = new();
     internal (double End, int Rank, Origin Source)? Conduction => Status.Conduction;
     // A buff_end can precede a new generation and the consuming action
     // in one packet. Never charge the replacement to the previous consumer.
@@ -81,7 +58,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
         if (spell is not { } current || current.EndLine != line) return null;
         released = current;
         spell = null;
-        return new([.. current.Owners]);
+        return Origin.From(current.Owners);
     }
 
     private Stack? AtConsumption(double time) => released?.End == time ? released : spell;
@@ -93,10 +70,10 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
     }
 
     internal (double End, double EndLine, Origin Layers)? SpellSnapshot => spell is { Owners.Count: > 0 } current
-        ? (current.End, current.EndLine, new([.. current.Owners])) : null;
+        ? (current.End, current.EndLine, Origin.From(current.Owners)) : null;
 
     internal Origin? Attached(string element, double time) =>
-        AtConsumption(time) is { } active && active.Element == element && active.Available(time) ? new([.. active.Owners]) : null;
+        AtConsumption(time) is { } active && active.Element == element && active.Available(time) ? Origin.From(active.Owners) : null;
 
     internal void ClearEndedSpell(double time)
     {
@@ -127,17 +104,28 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
         stack.Owners.RemoveRange(0, count);
         if (element == "natural")
             foreach (var owner in removed) reducedNatural.Enqueue(owner);
-        return new(removed);
+        return Origin.From(removed);
+    }
+
+    internal bool HasActiveFire(double time) =>
+        spell is { Element: "fire", Owners.Count: > 0 } active && active.End != time && active.Available(time);
+
+    internal Origin? TakePartialFire(double time, int count)
+    {
+        if (count < 1 || !HasActiveFire(time) || spell!.Owners.Count <= count) return null;
+        var owners = spell.Owners.GetRange(0, count);
+        spell.Owners.RemoveRange(0, count);
+        return Origin.From(owners);
     }
 
     internal Origin? TakeNatural(double time)
     {
-        if (reductionTime == time && reducedNatural.TryDequeue(out var consumed)) return new([consumed]);
+        if (reductionTime == time && reducedNatural.TryDequeue(out var consumed)) return Origin.Single(consumed);
         if (AtConsumption(time) is not { Element: "natural" } active || !active.Available(time) || active.Owners.Count == 0) return null;
         var owner = active.Owners[0];
         active.Owners.RemoveAt(0);
         if (active.Owners.Count == 0) ClearSpell(time);
-        return new([owner]);
+        return Origin.Single(owner);
     }
     private (double Time, string Actor, string School, string Element, string Key, Origin Origin)? reaction;
     private CorrosionConversion? corrosion;
@@ -157,6 +145,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
         PulseConsumption = null;
         var time = clock.Time(row);
         var actor = Text(row, "source_character_key");
+        var skill = Origin.SkillOf(row);
         var uid = Text(row, "uid");
         var bb = row.Get("bb_values") as EvidenceObject;
         var end = clock.End(row);
@@ -196,12 +185,12 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
             if (element != "physical") reaction = null;
             if (stack is null || element != stack.Element || uid != "" || !stack.Available(time))
                 stack = new(element, row, end);
-            if (stack.UnpairedPulse == (time, actor)) stack.UnpairedPulse = null;
+            if (stack.UnpairedPulse is { } unpaired && unpaired.Time == time && unpaired.Source.Actor == actor) stack.UnpairedPulse = null;
             // EnhanceAndRefresh renews the entire stack even at the cap.
             var durationMs = Number(row, "raw_duration_ms");
             if (durationMs <= 0) durationMs = Number(bb, "duration") * 1000;
             stack.Expires = time + (durationMs > 0 ? durationMs : 20_000);
-            LayerHistory.Refresh(stack.Owners, 4, actor);
+            LayerHistory.Refresh(stack.Owners, 4, new ResourceLayer(actor, skill));
             return;
         }
         if (key is "buff_common_try_natural_fire_triggered" or "buff_common_try_natural_cryst_triggered"
@@ -215,7 +204,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
 
         if (key == ConductionSignals.PulseBurst && AtConsumption(time) is { Element: "pulse" } pulse && pulse.Available(time))
         {
-            pulse.UnpairedPulse = pulse.UnpairedPulse == null ? (time, actor) : (-1, "");
+            pulse.UnpairedPulse = pulse.UnpairedPulse == null ? (time, new(actor, skill)) : (-1, default);
             return;
         }
         var count = Layers(Number(bb, "count"));
@@ -261,7 +250,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
                 {
                     consumed = observed.Layers;
                     if (consumed == active.Owners.Count + 1 && active.UnpairedPulse is { Time: >= 0 } burst)
-                        active.Owners.Add(burst.Actor);
+                        active.Owners.Add(burst.Source);
                 }
                 origin = active.Consume(forced || consumed > 0 ? consumed : active.Owners.Count);
                 spentAttachment = origin != null;
@@ -286,18 +275,18 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
             }
             if (key is "buff_common_natural_cryst_triggered" or "buff_common_natural_fire_triggered" or
                 "buff_common_natural_pulse_triggered" or ForcedCorrosion)
-                (corrosion ??= new(clock)).Register(end, actor, origin, weights, direct);
+                (corrosion ??= new(clock)).Register(end, actor, origin, weights, direct, skill);
             if (key is "buff_common_fire_cryst_triggered" or "buff_common_fire_natural_triggered" or "buff_common_fire_pulse_triggered" ||
                 key == MoltenFlame.Burn && direct != null)
             {
-                var burning = direct ?? weights.Convert(origin, actor, false);
+                var burning = direct ?? weights.Convert(origin, actor, false, skill);
                 Status.Burning = burning != null && end > time ? (end, burning) : null;
             }
             if (school == "cryst")
             {
                 var converted = key == ForcedFreeze || yvonne && (reactionElement == "cryst" ||
                     Text(row, "source_skill_key") == "chr_0017_yvonne_normal_skill_projhit");
-                var source = direct ?? weights.Convert(origin, actor, converted);
+                var source = direct ?? weights.Convert(origin, actor, converted, skill);
                 freezeResource = source != null ? (time, source) : null;
                 Status.Freeze(end, source, "");
             }
@@ -315,9 +304,9 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
                 var forced = key == Conduct && actor == Minghe && reactionElement is null or "pulse";
                 // Minghe supplies a native level independently of the optional conversion
                 // credit. Neither changes the observed rank, status payout or potential stacks.
-                var converted = weights.Convert(origin, actor, SkillConduction(row, reactionElement));
+                var converted = weights.Convert(origin, actor, SkillConduction(row, reactionElement), skill);
                 var resource = direct ?? (forced
-                    ? Origin.WithIndependentLevel(converted, count, new([actor]))
+                    ? Origin.WithIndependentLevel(converted, count, Origin.Single(new(actor, skill)))
                     : converted ?? new Origin([""]));
                 if (conversion is { Upgraded: true })
                 {
@@ -325,7 +314,7 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
                     resource = Origin.WithIndependentLevel(converted, count, previous);
                     origin = Origin.WithIndependentLevel(origin, count, previous);
                 }
-                Status.Conduction = (end, count, resource);
+                Status.Conduction = (end, count, resource with { Units = count });
                 if (actor == Minghe && row.Get("snapshot_update") is not EvidenceBoolean { Value: true })
                     (ThunderSource ??= new()).Grant(time, count, resource, spentAttachment);
                 if (forced && origin != null)
@@ -374,5 +363,25 @@ internal sealed class ResourceProvenance(ResourceWeights? options = null, Resour
         if (actor == LastRiteTalent.Actor) (lastRite ??= new()).Spent(time, owners);
 
         return owners with { Fraction = fraction };
+    }
+
+    internal ResourceProvenance Fork()
+    {
+        var copy = (ResourceProvenance)MemberwiseClone();
+        copy.reducedNatural = new(reducedNatural);
+        copy.instances = instances.ToImmutable().ToBuilder();
+        copy.effects = effects.ToImmutable().ToBuilder();
+        copy.physical = physical?.Fork();
+        copy.releasedGuard = releasedGuard?.Fork();
+        copy.spell = spell?.Fork();
+        copy.released = released?.Fork();
+        if (frozen is { } marker)
+            copy.frozen = (marker.Time, marker.Actor, ReferenceEquals(marker.Stack, spell) ? copy.spell! :
+                ReferenceEquals(marker.Stack, released) ? copy.released! : marker.Stack.Fork());
+        copy.Status = Status.Fork();
+        copy.ThunderSource = ThunderSource?.Fork();
+        copy.corrosion = corrosion?.Fork();
+        copy.lastRite = lastRite?.Fork();
+        return copy;
     }
 }

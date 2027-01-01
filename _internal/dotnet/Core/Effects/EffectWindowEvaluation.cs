@@ -37,6 +37,27 @@ public static class EffectWindowEvaluation
         return value is EvidenceText text && TraceFields.TryFloat(text.Value, out var number) ? number : throw new FormatException("Invalid dynamic rate");
     }
 
+    private static EvidenceObject? LatestEnable(IReadOnlyList<EvidenceValue> observations, EffectHitPosition hit, bool lineKnown)
+    {
+        EvidenceObject? latest = null;
+        var key = hit.PacketSequence is null ? "ts_ms" : "operationSeq";
+        var limit = hit.PacketSequence ?? hit.TimestampMs;
+        (BigInteger Stamp, BigInteger Line) best = default;
+        for (var i = 0; i < observations.Count; i++)
+        {
+            var row = Obj(observations[i]);
+            var stamp = Integer(row.Get(key));
+            if (stamp > limit) continue;
+            var line = Integer(row.Get("line_no"));
+            if (hit.PacketSequence is null && stamp == hit.TimestampMs && lineKnown && line > hit.LineNumber) continue;
+            // Match stable ordering by stamp and line: the last row wins an exact tie.
+            if (latest is not null && (stamp, line).CompareTo(best) < 0) continue;
+            best = (stamp, line);
+            latest = row;
+        }
+        return latest;
+    }
+
     public static EffectWindowResult At(EvidenceObject window, EffectHitPosition hit)
     {
         Dictionary<string, EvidenceValue> updated = new(window.Fields, StringComparer.Ordinal)
@@ -65,26 +86,24 @@ public static class EffectWindowEvaluation
             Flag("rdps_snapshot_order_unresolved");
             return Unresolved();
         }
-        var observations = Items(window.Get("enable_observations")).Select(Obj).ToArray();
-        if (Truth(window.Get("rdps_conflicting_enable_state")) && observations.Length == 0) return Unresolved();
-        var priorEnable = observations.Where(row => hit.PacketSequence is BigInteger seq
-            ? Integer(row.Get("operationSeq")) <= seq
-            : Integer(row.Get("ts_ms")) < hit.TimestampMs || Integer(row.Get("ts_ms")) == hit.TimestampMs
-                && (!lineKnown || Integer(row.Get("line_no")) <= hit.LineNumber))
-            .OrderBy(row => Integer(row.Get(hit.PacketSequence is null ? "ts_ms" : "operationSeq")))
-            .ThenBy(row => Integer(row.Get("line_no"))).ToArray();
-        if (priorEnable.Length > 0)
+        var observations = Items(window.Get("enable_observations"));
+        if (observations.Count == 0 && Truth(window.Get("rdps_conflicting_enable_state"))) return Unresolved();
+        var latest = LatestEnable(observations, hit, lineKnown);
+        if (latest is not null)
         {
-            var latest = priorEnable[^1];
-            var matching = observations.Where(row => EvidenceJson.PythonEquals(row.Get("operationSeq"), latest.Get("operationSeq"))).ToArray();
-            if (matching.Any(row => !EvidenceJson.PythonEquals(row.Get("enabled"), matching[0].Get("enabled")))) return Unresolved();
+            for (var i = 0; i < observations.Count; i++)
+            {
+                var row = Obj(observations[i]);
+                if (EvidenceJson.PythonEquals(row.Get("operationSeq"), latest.Get("operationSeq"))
+                    && !EvidenceJson.PythonEquals(row.Get("enabled"), latest.Get("enabled"))) return Unresolved();
+            }
             if (latest.Get("enabled") is EvidenceBoolean { Value: false })
             {
                 updated["_buff_enabled_at_hit"] = new EvidenceBoolean(false);
                 return Finish();
             }
         }
-        if (Truth(window.Get("requires_enable_observation")) && priorEnable.Length == 0)
+        if (latest is null && Truth(window.Get("requires_enable_observation")))
         {
             Flag("_enable_state_unobserved_at_hit");
             Flag("rdps_unresolved_enable_evidence");

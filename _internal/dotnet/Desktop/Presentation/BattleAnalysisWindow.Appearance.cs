@@ -19,6 +19,7 @@ internal sealed partial class BattleAnalysisWindow
         CompositionPage.ApplyAppearance(dark, current.AnalysisFontPercent);
         ApplyAllocationAppearance(dark, current.AnalysisFontPercent);
         SkillsPage.ApplyPresentation(avatars, current.ShowCharacterAvatars, current.CharacterAvatarPercent, current.AnalysisFontPercent, dark);
+        SkillContributionsPage.ApplyPresentation(avatars, current.ShowCharacterAvatars, current.CharacterAvatarPercent, current.AnalysisFontPercent, dark);
     }
     private void DisplayOptions()
     {

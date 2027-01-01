@@ -74,8 +74,14 @@ public sealed class ReportLifecycle(Func<string, DungeonContext?> resolveDungeon
             hits = hits.Where(hit => Integer(hit.Evidence.Get("line_no")) > scope.Line
                 && Integer(hit.Evidence.Get("line_no")) < endLine).ToArray();
         }
-        ReportCalculationInput Selected(IReadOnlyList<ReportHitInput> selected, IReadOnlyList<EvidenceObject> records) =>
-            input with { Baseline = input.Baseline with { Hits = selected }, Records = records };
+        ReportCalculationInput Selected(IReadOnlyList<ReportHitInput> selected, IReadOnlyList<EvidenceObject> records)
+        {
+            // Every selection here is an order-preserving filter. If no hit was
+            // excluded, keep the ingestion change token for baseline preparation.
+            if (input.Baseline.Hits is LiveRows<ReportHitInput> batch && batch.Count == selected.Count)
+                selected = batch;
+            return input with { Baseline = input.Baseline with { Hits = selected }, Records = records };
+        }
         if (hits.Count == 0) return new(Selected(hits, input.Records), timer, null, evidence, observedElapsed, false);
 
         // The reference chooses the initial boss from pre-crop counters, preserving insertion order on ties.
@@ -149,13 +155,19 @@ public sealed class ReportLifecycle(Func<string, DungeonContext?> resolveDungeon
         return new(Selected(hits, records), timer, new(first, last, source, zero, hasTimer), evidence, observedElapsed, rebuild);
     }
 
-    private static IReadOnlyList<EvidenceObject> FilterRecords(IReadOnlyList<EvidenceObject> records, BigInteger start) => records.Where(row =>
+    private static IReadOnlyList<EvidenceObject> FilterRecords(IReadOnlyList<EvidenceObject> records, BigInteger start)
     {
-        var time = Integer(row.Get("ts_ms"));
-        if (!CatalogValues.Truth(row.Get("target_enemy_key")) || time >= start) return true;
-        if (row.Get("end_ts_ms") is not EvidenceNull) return Integer(row.Get("end_ts_ms")) >= start;
-        if (row.Get("raw_duration_ms") is not EvidenceNull && Integer(row.Get("raw_duration_ms")) > 0)
-            return time + Integer(row.Get("raw_duration_ms")) >= start;
-        return row.Get("packet_modifier_last_seen_ts_ms") is not EvidenceNull && Integer(row.Get("packet_modifier_last_seen_ts_ms")) >= start;
-    }).ToArray();
+        var selected = records.Where(Keep).ToArray();
+        return selected.Length == records.Count ? records : selected;
+
+        bool Keep(EvidenceObject row)
+        {
+            var time = Integer(row.Get("ts_ms"));
+            if (!CatalogValues.Truth(row.Get("target_enemy_key")) || time >= start) return true;
+            if (row.Get("end_ts_ms") is not EvidenceNull) return Integer(row.Get("end_ts_ms")) >= start;
+            if (row.Get("raw_duration_ms") is not EvidenceNull && Integer(row.Get("raw_duration_ms")) > 0)
+                return time + Integer(row.Get("raw_duration_ms")) >= start;
+            return row.Get("packet_modifier_last_seen_ts_ms") is not EvidenceNull && Integer(row.Get("packet_modifier_last_seen_ts_ms")) >= start;
+        }
+    }
 }

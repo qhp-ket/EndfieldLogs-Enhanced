@@ -1,7 +1,7 @@
+using EndfieldLogs.Core.Events;
 using System.Globalization;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -33,7 +33,7 @@ public static class BlackboardWire
     { ["observation"] = new EvidenceObject(observation.Fields.ToDictionary(pair => pair.Key == "buff_uid" ? "buff_inst_id" : pair.Key, pair => pair.Value)) });
     public static EvidenceObject ReleaseObservation(EvidenceObject data) => new(((EvidenceObject)data.Get("observation")).Fields
         .ToDictionary(pair => pair.Key == "buff_inst_id" ? "buff_uid" : pair.Key, pair => pair.Value));
-    public static EvidenceObject Observation(TraceEvent item)
+    public static EvidenceObject Observation(BattleEvent item)
     {
         if (item.Type is not ("blackboard_calculation" or "blackboard_modify" or "blackboard_preset" or "ink_release"))
             throw new InvalidDataException("Expected blackboard or ink event");
@@ -46,6 +46,6 @@ public static class BlackboardWire
             throw new InvalidDataException("Expected calculation key and result");
         if (item.Type == "blackboard_preset" && item.Data.Get("modified_value") is not EvidenceText)
             throw new InvalidDataException("Expected preset value");
-        return TraceModel.Data(item);
+        return item.ReadFields();
     }
 }

@@ -40,10 +40,13 @@ internal sealed partial class LiveHitPreparationCache
     };
     private static string HpText(EvidenceValue value) => CatalogValues.Text(CatalogValues.Or(value, new EvidenceText("")));
 
-    internal IReadOnlyList<ReportHitInput> Annotate(IReadOnlyList<ReportHitInput> hits)
+    internal IReadOnlyList<ReportHitInput> Annotate(IReadOnlyList<ReportHitInput> hits) => AnnotateSuffix(hits, 0);
+
+    private IReadOnlyList<ReportHitInput> AnnotateSuffix(IReadOnlyList<ReportHitInput> suffix, int startIndex)
     {
-        var shared = 0;
-        while (shared < Math.Min(hp.Count, hits.Count) && ReferenceEquals(hp[shared].Input, hits[shared])) shared++;
+        var shared = startIndex;
+        var count = startIndex + suffix.Count;
+        while (shared < Math.Min(hp.Count, count) && ReferenceEquals(hp[shared].Input, suffix[shared - startIndex])) shared++;
         HashSet<string> changed = new(StringComparer.Ordinal);
         // Undo only the invalidated suffix. Each target keeps the predecessor state needed for exact retraction.
         for (var index = hp.Count - 1; index >= shared; index--)
@@ -56,9 +59,9 @@ internal sealed partial class LiveHitPreparationCache
             RetractedHpHits++;
         }
         hp.RemoveRange(shared, hp.Count - shared);
-        for (var index = shared; index < hits.Count; index++)
+        for (var index = shared; index < count; index++)
         {
-            var input = hits[index];
+            var input = suffix[index - startIndex];
             if (!FrozenEvidence.IsFrozenRoot(input.Evidence)) throw new InvalidOperationException("Expected a prepared immutable live hit");
             var row = input.Evidence;
             var key = EnemyHpEvidence.StateKey(row.Get("target_enemy_key"), row.Get("target_actor_id"));

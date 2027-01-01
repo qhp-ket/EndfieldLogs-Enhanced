@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Tracing;
 
@@ -6,7 +7,7 @@ namespace EndfieldLogs.Core.Ingestion;
 public sealed partial class BattleIngestionStream
 {
     /// <summary>Structured families are connected incrementally; unknown families never silently disappear.</summary>
-    public void Accept(int evidenceIndex, TraceEvent item)
+    public void Accept(int evidenceIndex, BattleEvent item)
     {
         if (item.Type == "damage") StructuredDamage.Accept(item, evidenceIndex, lifecycle, Packets);
         else if (item.Type is "damage_raw" or "damage_baseline" or "legacy_attribute_modifier" or "legacy_damage_modifier")

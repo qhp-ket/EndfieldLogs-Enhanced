@@ -1,9 +1,11 @@
 using EndfieldLogs.Core.Compatibility;
+using System.Runtime.CompilerServices;
 
 namespace EndfieldLogs.Core.Catalog;
 
 public sealed class BuffRootCatalog
 {
+    private static readonly ConditionalWeakTable<EvidenceObject, BuffRoots> Verified = new();
     private readonly ResourceFiles resources;
     private readonly Lazy<IReadOnlyDictionary<string, EvidenceObject>> roots;
     private readonly Lazy<IReadOnlyDictionary<string, IReadOnlySet<string>>> actionTypes;
@@ -20,7 +22,6 @@ public sealed class BuffRootCatalog
 
     private IReadOnlyDictionary<string, EvidenceObject> Load()
     {
-        Dictionary<string, EvidenceObject> verified = new(StringComparer.Ordinal);
         if (resources.ReadGzipRelative("data/local_static/buff/typed_roots.json.gz") is not EvidenceObject document
             || resources.ReadOnlyRelative("data/local_static/skill/damage_element_catalog.json") is not EvidenceObject damage
             || !EvidenceJson.PythonEquals(document.Get("schemaVersion"), new EvidenceInteger(1))
@@ -33,20 +34,22 @@ public sealed class BuffRootCatalog
             || document.Get("summary") is not EvidenceObject summary
             || document.Get("entries") is not EvidenceObject entries
             || !EvidenceJson.PythonEquals(summary.Get("completeRootCount"), new EvidenceInteger(entries.Fields.Count))
-            || !EvidenceJson.PythonEquals(summary.Get("inputResourceCount"), new EvidenceInteger(entries.Fields.Count))) return verified;
-        foreach (var (key, value) in entries.Fields)
-        {
-            if (value is not EvidenceObject entry || entry.Get("root") is not EvidenceObject root
-                || root.Get("id") is not EvidenceText id || id.Value != key
-                || root.Get("$type") is not EvidenceText { Value: "Beyond.Gameplay.Core.BuffData" }
-                || !EvidenceJson.PythonEquals(root.Get("$offset"), new EvidenceInteger(0))
-                || entry.Get("proof") is not EvidenceObject proof
-                || proof.Get("sourceBytes") is not EvidenceInteger size || size.Value <= 0
-                || !EvidenceJson.PythonEquals(proof.Get("consumedBytes"), size)
-                || !EvidenceJson.PythonEquals(root.Get("$end"), size)) continue;
-            verified[key] = root;
-        }
-        return verified;
+            || !EvidenceJson.PythonEquals(summary.Get("inputResourceCount"), new EvidenceInteger(entries.Fields.Count)))
+            return new Dictionary<string, EvidenceObject>(StringComparer.Ordinal);
+        return Verified.GetValue(entries, static map => new BuffRoots(map.Fields, Validate));
+    }
+
+    private static EvidenceObject? Validate(string key, EvidenceValue value)
+    {
+        if (value is not EvidenceObject entry || entry.Get("root") is not EvidenceObject root
+            || root.Get("id") is not EvidenceText id || id.Value != key
+            || root.Get("$type") is not EvidenceText { Value: "Beyond.Gameplay.Core.BuffData" }
+            || !EvidenceJson.PythonEquals(root.Get("$offset"), new EvidenceInteger(0))
+            || entry.Get("proof") is not EvidenceObject proof
+            || proof.Get("sourceBytes") is not EvidenceInteger size || size.Value <= 0
+            || !EvidenceJson.PythonEquals(proof.Get("consumedBytes"), size)
+            || !EvidenceJson.PythonEquals(root.Get("$end"), size)) return null;
+        return root;
     }
 
     private static IReadOnlySet<string> Types(EvidenceValue root)

@@ -1,6 +1,6 @@
+using EndfieldLogs.Runtime.Events;
 using System.Numerics;
 using EndfieldLogs.Runtime.Overlays;
-using EndfieldLogs.Runtime.Tracing;
 
 namespace EndfieldLogs.Runtime.Capture;
 
@@ -79,7 +79,7 @@ internal sealed class LiveBuffInstances
             var same = known && prior.Start.TargetId == target && prior.Start.Template == change.Template;
             change = change with { Applications = same ? prior.Start.Applications : 1 };
         }
-        // TraceBridge may amend the blackboard after this notification.
+        // BattleEventBuilder may amend the blackboard after this notification.
         if (change.Values is { Count: > 0 } values)
             change = change with { Values = new Dictionary<string, double>(values, StringComparer.Ordinal) };
         current[id] = new(change, change.Timestamp, true);

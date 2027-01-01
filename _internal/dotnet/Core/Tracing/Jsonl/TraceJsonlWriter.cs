@@ -5,6 +5,7 @@ namespace EndfieldLogs.Core.Tracing;
 public sealed class TraceJsonlWriter : IDisposable
 {
     private readonly StreamWriter writer;
+    private readonly PythonSortedJson.Buffer buffer = new();
     private readonly TraceVolumeCodec codec;
     private readonly Action<EvidenceObject> emit;
 
@@ -19,7 +20,7 @@ public sealed class TraceJsonlWriter : IDisposable
     }
 
     public void Write(TraceEvent item) => codec.Write(item, emit);
-    private void WriteObject(EvidenceObject value) => writer.Write(PythonSortedJson.Serialize(value, compact: true) + "\n");
+    private void WriteObject(EvidenceObject value) => writer.WriteLine(buffer.Format(value, compact: true));
     public void Flush() => writer.Flush();
     public void Dispose() => writer.Dispose();
 }

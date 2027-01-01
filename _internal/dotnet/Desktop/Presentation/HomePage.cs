@@ -38,7 +38,7 @@ internal sealed class HomePage : ScrollViewer
         hideButton.ToolTip = "一起隐藏 GUI 窗口；抓包、输入记录和悬浮窗继续运行。设置中可修改恢复快捷键。";
         StackPanel damageBody = new(); damageBody.Children.Add(actions);
         captureActions.Children.Add(RecordingStatus); RecordingStatus.VerticalAlignment = VerticalAlignment.Center; RecordingStatus.Margin = new(10, 0, 8, 0);
-        var captureNote = Ui.Text("默认不记录。停止记录不影响实时分析；停止抓包后再接续游戏则需重开游戏。"); captureNote.Margin = new(0, 12, 0, 0); damageBody.Children.Add(captureNote);
+        var captureNote = Ui.Text("需在游戏启动前开始抓包。\n停止记录不影响实时浮窗。战斗时间轴需要记录。"); captureNote.Margin = new(0, 12, 0, 0); damageBody.Children.Add(captureNote);
         AddCard(body, "伤害日志", damageBody);
         StackPanel status = new(); Grid fields = new(); fields.ColumnDefinitions.Add(new() { Width = GridLength.Auto }); fields.ColumnDefinitions.Add(new());
         var values = new[] { ("解析服务", program), ("游戏客户端", game), ("服务器", server), ("当前会话", session) };

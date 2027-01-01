@@ -104,6 +104,7 @@ public sealed record ApplicationSettings
     public IReadOnlyList<string> OverlayRestoreIds { get; init; } = [];
     public bool StartCaptureOnLaunch { get; init; }
     public bool CheckUpdatesOnStart { get; init; } = true;
+    public string UpdateMirror { get; init; } = "";
     public string IgnoredUpdateVersion { get; init; } = "";
     public bool ShowCharacterAvatars { get; init; } = true;
     public int CharacterAvatarPercent { get; init; } = 100;

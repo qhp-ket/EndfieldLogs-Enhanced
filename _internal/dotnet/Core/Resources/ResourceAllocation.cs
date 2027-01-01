@@ -1,6 +1,7 @@
 using EndfieldLogs.Core.Allocation;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
+using EndfieldLogs.Core.Reporting;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
@@ -37,81 +38,68 @@ internal static class ResourceAllocation
         var providerShare = (weights ?? ResourceWeights.Default).ProviderShare;
         if (providerShare == 0) return ordinary;
         var clock = new ResourceClock(stamps);
-        SpecialResources special = new(weights, clock);
-        var targets = new Dictionary<string, ResourceProvenance>(StringComparer.Ordinal);
-        var session = 0;
-        void Enter(double line)
+        var timeline = new ResourceTimeline(clock);
+        timeline.Update(records, signals ?? []);
+        ResourcePlayback playback = new(weights ?? ResourceWeights.Default, clock);
+        Transfer transfer = new(ordinary, sources, totalsOnly, providerShare);
+        foreach (var index in Enumerable.Range(0, ordinary.Hits.Count)
+            .OrderBy(i => clock.Order(Number(ordinary.Hits[i].Evidence, "line_no"))))
         {
-            var next = clock.Session(line);
-            if (next == 0 || next == session) return;
-            if (session != 0)
+            var resolved = playback.Reach(ordinary.Hits[index].Evidence, timeline);
+            transfer.Pay(index, resolved, timeline);
+        }
+        return transfer.Result;
+    }
+
+    // Only the credited amount depends on the projection. Provenance (including
+    // consumption triggered by this hit) must advance exactly once across views.
+    internal sealed class Transfer(DamageShareResult ordinary, ContributionSources? sources, bool totalsOnly, double providerShare)
+    {
+        private readonly ReportHitInput[]? hits = totalsOnly ? null : ordinary.Hits.ToArray();
+        private Dictionary<string, double>? totals;
+        // Full reports only. One spend may fund many victims, ticks or follow-up hits.
+        // A new spend with identical providers is still a different object.
+        private Dictionary<string, HashSet<object>>? counted;
+        private double Units(Origin source, string owner, Dictionary<string, double>? skillUnits)
+        {
+            if (totalsOnly || sources?.TracksTerms != true) return 0;
+            counted ??= new(StringComparer.Ordinal);
+            if (!counted.TryGetValue(owner, out var seen)) counted[owner] = seen = new(ReferenceEqualityComparer.Instance);
+            double Read(Origin batch)
             {
-                special = new(weights, clock);
-                targets.Clear();
+                if (!seen.Add(batch.SpendId ?? batch)) return 0;
+                if (skillUnits != null && batch.HasSkills)
+                    foreach (var (layer, share) in batch.SkillShares())
+                        if (layer.Actor == owner)
+                            skillUnits[layer.Skill] = skillUnits.GetValueOrDefault(layer.Skill) + batch.Units * share;
+                if (batch.Weights != null) return batch.Units * batch.Weights.GetValueOrDefault(owner);
+                if (batch.Owners.Length == 0) return 0;
+                int own = 0;
+                foreach (var actor in batch.Owners) if (actor == owner) own++;
+                return batch.Units * (double)own / batch.Owners.Length;
             }
-            session = next;
+            if (source.Spends == null) return Read(source);
+            double sum = 0;
+            foreach (var batch in source.Spends)
+                if (batch != null) sum += Read(batch);
+            return sum;
         }
-        var events = new List<(double Line, EvidenceObject Row, bool End)>();
-        // On the same operation an explicit single-arrow spend takes precedence
-        // over the generic lifecycle boundary carried by the ammo record.
-        foreach (var row in signals ?? []) events.Add((Number(row, "line_no"), row, false));
-        var instances = new ResourceInstances(records);
-        foreach (var record in records)
-        {
-            var key = Text(record, "event_key");
-            var line = Number(record, "line_no");
-            if (record.Get("snapshot_update") is EvidenceBoolean { Value: true } ||
-                !Tracked(key) || line <= 0 || Text(record, "target_actor_id") is "" or "0") continue;
-            var row = instances.First(record, clock);
-            events.Add((line, row, false));
-            // Detach on the actual buff_end operation before any replacement.
-            var end = Number(row, "end_line_no");
-            if (clock.Order(end) > clock.Order(line) &&
-                (Attachment(key) != null || key is MoltenFlame.Energy or Typhoeus.Energy or Typhoeus.Ammo) &&
-                row.Get("end_is_observation_boundary") is not EvidenceBoolean { Value: true })
-                events.Add((end, row, true));
-        }
-        var ordered = events.OrderBy(e => clock.Order(e.Line)).ToArray();
-        var cursor = 0;
-        var hits = totalsOnly ? null : ordinary.Hits.ToArray();
-        Dictionary<string, double>? totals = null;
-        foreach (var index in Enumerable.Range(0, ordinary.Hits.Count).OrderBy(i => clock.Order(Number(ordinary.Hits[i].Evidence, "line_no"))))
+
+        internal DamageShareResult Result => totals == null ? ordinary : ordinary with { Hits = hits ?? ordinary.Hits, Totals = totals };
+
+        internal void Pay(int index, ResourceResolution provenance, ResourceTimeline timeline)
         {
             var hit = ordinary.Hits[index].Evidence;
-            var hitLine = Number(hit, "line_no");
-            var hitOrder = clock.Order(hitLine);
-            while (cursor < ordered.Length && clock.Order(ordered[cursor].Line) < hitOrder)
-            {
-                var (eventLine, row, end) = ordered[cursor++];
-                Enter(eventLine);
-                var id = Text(row, "target_actor_id");
-                if (!targets.TryGetValue(id, out var book)) targets[id] = book = new(weights, clock);
-                if (row.Get("attachment") is EvidenceText && row.Get("remaining_layers") is EvidenceInteger)
-                {
-                    special.Reduce(row, book);
-                    continue;
-                }
-                if (end)
-                {
-                    special.Detach(row, book);
-                    continue;
-                }
-                var conversion = special.Observe(row, book);
-                book.Observe(row, conversion);
-                special.After(row, book);
-            }
-            Enter(hitLine);
-            targets.TryGetValue(Text(hit, "target_actor_id"), out var ledger);
-            var direct = special.Direct(hit, ledger);
-            var potential = special.PersonalBonus(hit);
-            if (direct is null && potential == null && hit.Get("_resource_effects") is not EvidenceArray) continue;
+            var direct = provenance.Direct;
+            var potential = provenance.Potential;
+            if (direct is null && potential == null && hit.Get("_resource_effects") is not EvidenceArray) return;
             var actor = Text(hit, "character_key");
-            if (hit.Get("rdps_contributions") is not EvidenceObject shares || Number(shares, actor) <= 0) continue;
+            if (hit.Get("rdps_contributions") is not EvidenceObject shares || Number(shares, actor) <= 0) return;
             var available = Number(shares, actor) - Number(hit, "_arts_support") - Number(hit, "_self_support");
             var changes = new Dictionary<string, double>(StringComparer.Ordinal);
             var audit = totalsOnly ? null : new List<EvidenceValue>();
-            List<(string Payer, string Owner, double Amount, bool Support, ItemAmounts Items)>? splits = null;
-            void Split(string payer, Origin source, double amount, int line, bool support = false, ItemAmounts itemFraction = default)
+            List<(string Payer, string Owner, double Amount, bool Support, ItemAmounts Items, string Endpoint, int Line, Origin Source, double Share)>? splits = null;
+            void Split(string payer, Origin source, double amount, int line, bool support = false, ItemAmounts itemFraction = default, string endpoint = "")
             {
                 if (!double.IsFinite(amount) || amount <= 0) return;
                 foreach (var (owner, weight) in source.Shares())
@@ -122,7 +110,7 @@ internal static class ResourceAllocation
                     var remaining = Number(shares, payer) + changes.GetValueOrDefault(payer);
                     if (credit > remaining && credit - remaining <= amount * 1e-12) credit = remaining;
                     if (credit <= 0 || !double.IsFinite(credit)) continue;
-                    if (sources != null) (splits ??= []).Add((payer, owner, credit, support, itemFraction * credit));
+                    if (sources != null) (splits ??= []).Add((payer, owner, credit, support, itemFraction * credit, endpoint, line, source, weight));
                     if (owner == payer) continue;
                     changes[owner] = changes.GetValueOrDefault(owner) + credit;
                     changes[payer] = changes.GetValueOrDefault(payer) - credit;
@@ -139,8 +127,8 @@ internal static class ResourceAllocation
                     // The caster's own arts portion must not become direct resource
                     // damage even if the status consumption is missing from this trace.
                     if (effect.Get("reserved") is EvidenceReal reserved) available -= reserved.Value;
-                    var ownerLine = instances.Original(line);
-                    if ((ledger?.Effect(ownerLine) ?? special.Effect(ownerLine)) is not { } source) continue;
+                    var ownerLine = timeline.Instances.Original(line);
+                    if (provenance.Effect(ownerLine) is not { } source) continue;
                     var provider = Text(effect, "provider");
                     var amount = Number(effect, "credit");
                     var support = effect.Get("self_support") is EvidenceBoolean { Value: true };
@@ -149,29 +137,48 @@ internal static class ResourceAllocation
                         amount = available * Number(effect, "fraction");
                         available -= amount;
                     }
-                    if (clock.Time(hit) >= source.Until || Number(effect, "rate") <= 0) continue;
+                    if (timeline.Clock.Time(hit) >= source.Until || Number(effect, "rate") <= 0) continue;
                     var ordinaryPart = Math.Min(1, source.Cap / Number(effect, "rate"));
-                    if (clock.Time(hit) < source.BaseUntil) ordinaryPart *= 1 - source.BaseFraction;
-                    Split(provider, source, amount * ordinaryPart, line, support, ItemAmounts.Read(effect.Get("_item_fraction")));
+                    if (timeline.Clock.Time(hit) < source.BaseUntil) ordinaryPart *= 1 - source.BaseFraction;
+                    Split(provider, source, amount * ordinaryPart, line, support, ItemAmounts.Read(effect.Get("_item_fraction")), Text(effect, "key"));
                 }
             }
             if (potential is { } bonus)
             {
+                var key = actor switch { Minghe => PulsePotential.Key, SiCombo.Actor => SiCombo.Potential, DaPanTalent.Actor => DaPanTalent.Key, _ => "" };
                 if (hit.Get("_talent_support") is EvidenceReal talent)
-                    Split(actor, bonus.Source, talent.Value, bonus.Line, support: true);
+                    Split(actor, bonus.Source, talent.Value, bonus.Line, support: true, endpoint: key);
                 else
                 {
                     var portion = available * bonus.Fraction;
-                    Split(actor, bonus.Source, portion, bonus.Line);
+                    Split(actor, bonus.Source, portion, bonus.Line, endpoint: key);
                     available -= portion;
                 }
             }
             // Incoming status transfers never fund a direct split, even when paid to the attacker.
             if (direct != null) Split(actor, direct, available, 0);
-            if (changes.Any(p => !double.IsFinite(p.Value) || Number(shares, p.Key) + p.Value < 0)) continue;
+            if (changes.Any(p => !double.IsFinite(p.Value) || Number(shares, p.Key) + p.Value < 0)) return;
             if (splits != null)
-                foreach (var split in splits) sources!.Record(index, actor, split.Payer, split.Owner, split.Amount, split.Support, split.Items);
-            if (changes.Count == 0) continue;
+                foreach (var split in splits)
+                {
+                    var detail = sources!.TracksTerms && !totalsOnly;
+                    var settlement = !detail ? "" : split.Line > 0 ? timeline.EffectSkill(split.Line) : Text(hit, "_origin_skill");
+                    Dictionary<string, double>? amounts = null, units = null;
+                    if (detail && split.Source.HasSkills)
+                    {
+                        foreach (var (layer, part) in split.Source.SkillShares())
+                        {
+                            if (layer.Actor != split.Owner || part <= 0) continue;
+                            amounts ??= [];
+                            amounts[layer.Skill] = amounts.GetValueOrDefault(layer.Skill) + split.Amount * (part / split.Share);
+                        }
+                        if (amounts != null) units = [];
+                    }
+                    var totalUnits = Units(split.Source, split.Owner, units);
+                    sources.Record(index, actor, split.Payer, split.Owner, split.Amount, split.Support, split.Items,
+                        split.Endpoint, totalUnits, settlement, amounts, units);
+                }
+            if (changes.Count == 0) return;
             totals ??= new(ordinary.Totals, StringComparer.Ordinal);
             var adjusted = totalsOnly ? null : new Dictionary<string, EvidenceValue>(shares.Fields);
             foreach (var (owner, credit) in changes)
@@ -179,7 +186,7 @@ internal static class ResourceAllocation
                 if (adjusted != null) adjusted[owner] = new EvidenceReal(Number(shares, owner) + credit);
                 totals[owner] = totals.GetValueOrDefault(owner) + credit;
             }
-            if (adjusted is null || hits is null || audit is null) continue;
+            if (adjusted is null || hits is null || audit is null) return;
             var fields = new Dictionary<string, EvidenceValue>(hit.Fields)
             {
                 ["rdps_contributions"] = new EvidenceObject(adjusted),
@@ -187,6 +194,5 @@ internal static class ResourceAllocation
             };
             hits[index] = hits[index] with { Evidence = new(fields) };
         }
-        return totals == null ? ordinary : ordinary with { Hits = hits ?? ordinary.Hits, Totals = totals };
     }
 }

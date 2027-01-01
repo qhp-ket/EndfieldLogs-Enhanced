@@ -107,7 +107,11 @@ public static class SessionVolumes
         return actual == expected || allowAppend && actual.ByteSize > expected.ByteSize;
     }
     public static IEnumerable<string> ReadLines(SessionVolumeChain chain, CancellationToken token = default, bool allowAppend = false)
+        => ReadFrom(chain, 0, token, allowAppend);
+
+    internal static IEnumerable<string> ReadFrom(SessionVolumeChain chain, long offset, CancellationToken token, bool allowAppend)
     {
+        if (offset != 0 && chain.Volumes.Count != 1) throw new ArgumentException(nameof(offset));
         if (!chain.IsComplete) throw new InvalidDataException(string.Join('；', chain.Issues));
         long events = 0;
         foreach (var volume in chain.Volumes)
@@ -123,7 +127,8 @@ public static class SessionVolumes
             else
             {
                 using MemoryStream line = new(); byte[] buffer = new byte[64 * 1024]; var remaining = volume.Signature.ByteSize;
-                var first = true;
+                var first = offset == 0;
+                if (!first) { file.Position = offset; remaining -= offset; }
                 while (remaining > 0)
                 {
                     token.ThrowIfCancellationRequested(); var count = (int)Math.Min(remaining, buffer.Length);

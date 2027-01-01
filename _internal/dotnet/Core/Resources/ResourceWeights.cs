@@ -10,10 +10,10 @@ public sealed record ResourceWeights(bool IncludeReactionTrigger = true, bool In
     internal double ProviderShare => (100 - Math.Clamp(AttackerPercent, 0, 100)) / 100d;
 
     // Only the resource created by the reaction receives the optional unit of weight.
-    internal Origin? Convert(Origin? layers, string actor, bool skill)
+    internal Origin? Convert(Origin? layers, string actor, bool skill, string sourceSkill = "")
     {
         if (layers == null || !(skill ? IncludeSkillConverter : IncludeReactionTrigger)) return layers;
         // One vote per input, independent of the output rank. Preserve unknown slots.
-        return new([.. layers.Owners, actor]);
+        return layers.HasSkills || sourceSkill.Length > 0 ? layers.Append(Origin.Single(new(actor, sourceSkill))) : new([.. layers.Owners, actor]);
     }
 }

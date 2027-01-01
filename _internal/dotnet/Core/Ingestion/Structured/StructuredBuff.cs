@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -9,12 +9,12 @@ public static class StructuredBuff
     private static bool BlackboardValue(EvidenceValue value) => value is EvidenceInteger or EvidenceReal
         || value is EvidenceObject { Fields.Count: 1 } obj && obj.Get("number_status") is EvidenceText
             { Value: "nan" or "positive_infinity" or "negative_infinity" };
-    public static void Accept(TraceEvent item, int evidenceIndex, BuffInstanceState buffs)
+    public static void Accept(BattleEvent item, int evidenceIndex, BuffInstanceState buffs)
     {
         if (item.Type is not ("buff_start" or "buff_end" or "buff_blackboard"))
             throw new InvalidDataException("Expected BUFF lifecycle or blackboard event");
         Validate(item);
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (item.Type == "buff_blackboard")
         {
             Dictionary<string, double?> values = new(StringComparer.Ordinal);
@@ -25,7 +25,7 @@ public static class StructuredBuff
         else Lifecycle(item, evidenceIndex, buffs, data);
     }
 
-    internal static void Validate(TraceEvent item)
+    internal static void Validate(BattleEvent item)
     {
         if (!item.Data.Fields.ContainsKey("buff_inst_id")) throw new InvalidDataException("Expected BUFF instance");
         foreach (var key in new[] { "buff_inst_id", "target_id", "source_actor_id" })
@@ -38,7 +38,7 @@ public static class StructuredBuff
             throw new InvalidDataException("Expected BUFF blackboard values");
     }
 
-    internal static void Lifecycle(TraceEvent item, int evidenceIndex, BuffInstanceState buffs, EvidenceObject data, string? source = null) =>
+    internal static void Lifecycle(BattleEvent item, int evidenceIndex, BuffInstanceState buffs, EvidenceObject data, string? source = null) =>
         buffs.ObserveLifecycle(item.Type == "buff_end" ? "end" : "start", new Dictionary<string, string>
             {
                 ["uid"] = SkillWire.IdentityToken(data.Get("buff_inst_id")), ["id"] = SkillWire.Label(data, "template", ""),

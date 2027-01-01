@@ -1,3 +1,4 @@
+using EndfieldLogs.Runtime.Events;
 using System.Text;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
@@ -143,6 +144,12 @@ internal static partial class TraceV3Specs
             return events.ToArray();
         }
         var live = Build(3);
+        List<EndfieldLogs.Core.Events.BattleEvent> native = [];
+        BattleEventBuilder producer = new(native.Add);
+        producer.Handle(Obj(add)); producer.Handle(Obj(action)); producer.FlushPending();
+        check(native.All(item => item is not TraceEvent && item.Grant.Template != null) &&
+            Bytes(3, native.Select(TraceModel.Encode).ToArray()).SequenceEqual(Bytes(3, live)),
+            "Native grants and the standalone v3 encoder produce byte-identical volumes");
         var disk = Read(Bytes(3, live));
         var old = Read(Bytes(2, Build(2)));
         check(live.Length == 5 && live.All(item => item.Type == "buff_apply") && old.Length > live.Length &&
@@ -163,7 +170,7 @@ internal static partial class TraceV3Specs
             roots, numbers, key => key, key => key);
         BuffPacketObservations packets = new(state);
         foreach (var item in grants) BuffApplication.Accept(item, (int)item.Sequence, state, packets, squad);
-        check(state.Records is [{ SourceCharacterKey: "chr_0029_pograni", ObservationOnly: true }] &&
+        check(state.Records is [{ SourceCharacterKey: "chr_0029_pograni", ObservationOnly: true, GrantOrigin: not null }] &&
             state.UnresolvedActions.Count == 0 && state.ActiveByUid.Count == 0,
             "A shared placeholder is a valid grant, not a persistent UID or an unbound origin");
         BuffApplication.Accept(grants[0], 8, state, packets, new Dictionary<string, string>());
@@ -171,7 +178,7 @@ internal static partial class TraceV3Specs
             state.Records[^1].TargetActorId == "8", "A valid attachment before name resolution keeps an unknown slot");
         var signals = new ResourceSignals(squad);
         foreach (var item in disk) signals.Observe((int)item.Sequence, item);
-        check(signals.Snapshot().Length == 3 && signals.Snapshot().All(row => row.Get("source_character_key") is EvidenceText { Value: "chr_0029_pograni" }),
+        check(signals.Snapshot().Count == 3 && signals.Snapshot().All(row => row.Get("_grant_origin") is EvidenceObject && row.Get("source_character_key") is EvidenceText { Value: "chr_0029_pograni" }),
             "One state row and three additional grants qualify without pairing start and creation");
         check(disk.SelectMany(item => TraceLegacyExporter.Lines(item,0)).SequenceEqual(old.SelectMany(item => TraceLegacyExporter.Lines(item,0))),
             "The independent exporter writes exactly the v2 lifecycle, BB and packet proof");

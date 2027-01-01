@@ -33,6 +33,14 @@ internal static partial class ProductProbe
                 "items":{"support":{"weapon":43000,"suit":65000,
                   "terms":{"4dmg_inc.pulse|buff_wpn_sword_0019_up":43000,"7dmg_inc|buff_equipsuit_combosuit_01_adddamage":65000}}}}},
               {"character_key":"d","character_name":"阿列什","total_damage":84000,"total_rd":84000,"rdmg_sources":{"attacker":10000,"support":74000,"resource":0}}
+            ],"timeline_events":[
+              {"event_type":"damage","source_character_key":"a","event_key":"chr_0030_zhuangfy_normal_skill","event_name":"战技","rdps_contributions":[
+                {"character_key":"a","character_name":"庄方宜","rdmg_sources":{"attacker":60000,"support":12000,"resource":0},
+                 "support_terms":{"||arts_strength|5arts_strength":12000}},
+                {"character_key":"b","character_name":"佩丽卡","rdmg_sources":{"attacker":0,"support":18000,"resource":10000},
+                 "support_terms":{"buff_chr_0002_perlica_talent_1||atk|":16000,"buff_chr_0002_perlica_talent_2||dmg_inc|":2000},
+                 "resource_terms":{"chr_0037_minghe_specialfracture_thunderskill":10000},
+                 "resource_weights":{"chr_0037_minghe_specialfracture_thunderskill":2.25}}]}
             ],"role_skill_stats":[
               {"character_key":"a","character_name":"庄方宜","skill_name":"雷击","skill_key":"a_skill","total_damage":500000},
               {"character_key":"b","character_name":"佩丽卡","skill_name":"战技","skill_key":"b_skill","total_damage":145000},
@@ -51,10 +59,10 @@ internal static partial class ProductProbe
             TabControl tabs = new();
             BattleAnalysisWindow.InstallAnalysisStyles(tabs);
             tabs.Resources["AnalysisFontSize"] = 13d;
-            foreach (var title in new[] { "战斗时间轴", "技能构成", "武器装备贡献", "敌方数据" })
+            foreach (var title in new[] { "战斗时间轴", "技能伤害构成", "技能贡献构成", "武器装备贡献明细", "敌方数据" })
                 tabs.Items.Add(new TabItem { Header = title });
-            ((TabItem)tabs.Items[2]).Content = page;
-            tabs.SelectedIndex = 2;
+            ((TabItem)tabs.Items[3]).Content = page;
+            tabs.SelectedIndex = 3;
             layout(tabs, theme, 940, 720, 100);
             check(theme + "_composition", page.Operators[1].Slot == 2 && page.ScrollableWidth == 0 &&
                 Descendants<TextBlock>(page).Any(text => text.Text.Contains("装备")));
@@ -129,9 +137,51 @@ internal static partial class ProductProbe
             double? FirstShare() => skills.Table.Items.OfType<SkillCompositionPage.SkillRow>().First().Percent;
             check(theme + "_team_share", FirstShare() is > 37.34 and < 37.35);
             skills.Character.SelectedIndex = 1;
-            check(theme + "_personal_share", FirstShare() is > 54.34 and < 54.35 && Equals(skills.Table.Columns[5].Header, "个人占比"));
+            check(theme + "_personal_share", FirstShare() is > 54.34 and < 54.35 && Equals(skills.Table.Columns[4].Header, "个人占比"));
             skills.Character.SelectedIndex = 0;
-            check(theme + "_team_share_again", FirstShare() is > 37.34 and < 37.35 && Equals(skills.Table.Columns[5].Header, "全队占比"));
+            check(theme + "_team_share_again", FirstShare() is > 37.34 and < 37.35 && Equals(skills.Table.Columns[4].Header, "全队占比"));
+            var credits = new SkillCompositionPage(sample, true);
+            credits.ApplyPresentation(new AvatarCache(""), false, 100, 100, dark);
+            ((TabItem)tabs.Items[2]).Content = credits;
+            tabs.SelectedIndex = 2;
+            credits.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+            layout(tabs, theme, 1150, 330, 100);
+            var grid = credits.Table;
+            check(theme + "_credit_columns", grid.Columns.Where(c => c.Visibility == Visibility.Visible).Select(c => c.Header).SequenceEqual(
+                new[] { "角色", "分类", "技能", "贡献分区", "贡献", "全队占比", "次数", "平均单次", "最大单次" }));
+            check(theme + "_credit_totals", grid.Items.Count == 5 && credits.Total.Text.Contains("100,000")
+                && grid.Items[0] is SkillCompositionPage.SkillRow { Damage: 60000, Percent: 60 }
+                && grid.Items[1] is SkillCompositionPage.SkillRow { Tint: System.Windows.Media.LinearGradientBrush bar }
+                && Math.Abs(bar.GradientStops[1].Offset - 16d / 60) < .00001);
+            save(tabs, theme + "-skill-contributions", 1150, 330);
+            var menu = Descendants<System.Windows.Controls.Primitives.DataGridColumnHeader>(grid)
+                .First(header => Equals(header.Content, "贡献")).ContextMenu;
+            menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
+            var countColumn = menu.Items.OfType<MenuItem>().Single(entry => Equals(entry.Header, "次数"));
+            countColumn.IsChecked = false;
+            countColumn.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            check(theme + "_column_menu", grid.Columns.Single(c => Equals(c.Header, "次数")).Visibility == Visibility.Collapsed && menu.Items.Count == 9);
+            countColumn.IsChecked = true;
+            countColumn.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            check(theme + "_column_restored", grid.Columns.Single(c => Equals(c.Header, "次数")).Visibility == Visibility.Visible);
+            credits.Section.SelectedIndex = 2;
+            credits.Character.SelectedValue = "b";
+            credits.Merge.IsChecked = true;
+            check(theme + "_credit_merge", grid.Items.Count == 1 && grid.Items[0] is SkillCompositionPage.SkillRow
+                { Owner: "b", Section: "拐力区", Category: "天赋", Percent: 100, Damage: 18000, Count: 1, Maximum: 18000 }
+                && credits.Total.Text.Contains("18.00%"));
+            credits.Merge.IsChecked = false;
+            credits.Section.SelectedIndex = 3;
+            check(theme + "_credit_weight_column", grid.Columns[5].Visibility == Visibility.Visible &&
+                Equals(grid.Columns[5].Header, "权重总和") && Equals(grid.Columns[6].Header, "区内占比"));
+            check(theme + "_credit_terminal_resource", grid.Items[0] is SkillCompositionPage.SkillRow
+                { Skill: "导电 → 殷雷", Section: "资源区", Percent: 100, Damage: 10000, Weight: 2.25 });
+            layout(tabs, theme, 1220, 330, 100);
+            save(tabs, theme + "-skill-resource-weights", 1220, 330);
+            credits.Section.SelectedIndex = 1;
+            check(theme + "_credit_weight_hidden", grid.Columns[5].Visibility == Visibility.Collapsed);
+            check(theme + "_credit_empty_filter", grid.Items.Count == 0 && credits.Total.Text.Contains("0.00%"));
+            tabs.SelectedIndex = 1;
             tabs.Resources["AnalysisFontSize"] = 19.5d;
             skills.ApplyPresentation(new AvatarCache(""), false, 100, 150, dark);
             layout(tabs, theme, 1260, 540, 150);
@@ -140,7 +190,7 @@ internal static partial class ProductProbe
                 tabs.Items.OfType<TabItem>().All(tab => tab.FontSize == 19.5) &&
                 Descendants<TextBlock>(skills.Table).Any(t => t.Text == "角色" && t.FontSize == 19.5) &&
                 Descendants<TextBlock>(skills.Table).Any(t => t.Text == "庄方宜" && t.FontSize == 19.5));
-            tabs.SelectedIndex = 2;
+            tabs.SelectedIndex = 3;
             page.ApplyAppearance(dark, 150);
             layout(tabs, theme, 1260, 900, 150);
             check(theme + "_large_composition", page.ScrollableWidth == 0 && Descendants<TextBlock>(page).Any(t => t.Text == "武器" && t.FontSize == 19.5));

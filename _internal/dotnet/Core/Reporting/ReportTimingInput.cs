@@ -34,7 +34,13 @@ public sealed record ReportTimingInput
     public int? EvidenceCount { get; init; }
 
     public static ReportTimingInput Capture(BattleIngestionStream stream, BigInteger? firstHitHintMs = null,
-        BigInteger? lastHitHintMs = null)
+        BigInteger? lastHitHintMs = null) => CaptureCore(stream, firstHitHintMs, lastHitHintMs, true);
+
+    // The summary always uses the already collected official evidence.
+    internal static ReportTimingInput CaptureSummary(BattleIngestionStream stream) => CaptureCore(stream, null, null, false);
+
+    private static ReportTimingInput CaptureCore(BattleIngestionStream stream, BigInteger? firstHitHintMs,
+        BigInteger? lastHitHintMs, bool retainObservedTimes)
     {
         var timer = stream.Timers;
         return new()
@@ -47,7 +53,7 @@ public sealed record ReportTimingInput
             StartSeen = timer.StartSeen, EndSeen = timer.EndSeen, WindowValid = timer.WindowValid,
             ChallengePassConfirmed = timer.ChallengePassConfirmed, OfficialPassConfirmed = timer.OfficialPassConfirmed,
             CompletionSource = timer.CompletionSource, DungeonId = timer.DungeonId, Dungeon = timer.Dungeon,
-            ObservedTimes = new Dictionary<int, long>(stream.TimerObservedTimes), EnemyCounts = stream.Hits.EnemyCounts.ToArray(),
+            ObservedTimes = retainObservedTimes ? new Dictionary<int, long>(stream.TimerObservedTimes) : null, EnemyCounts = stream.Hits.EnemyCounts.ToArray(),
             HasCollectedOfficialEvidence = true, CollectedOfficialEvidence = stream.OfficialTimerCollector.Evidence?.Copy(), EvidenceCount = stream.EvidenceCount,
         };
     }

@@ -18,7 +18,9 @@ C# 客户端新录制的 trace 默认使用 **JSONL v3**。首行 `format` 和 `
 | 入口文件 | 职责 |
 | --- | --- |
 | [Core/Tracing/Jsonl/TraceVolumeCodec.cs](../../_internal/dotnet/Core/Tracing/Jsonl/TraceVolumeCodec.cs) | 文件头、行边界和事件序号校验。`TraceVolumeCodec` 按文件头选择 `V1/`、`V2/` 或 `V3/`，每卷独立维护引用表。v2 与 v3 共用捕获会话定义 |
-| [Runtime/Tracing/TraceBridge.cs](../../_internal/dotnet/Runtime/Tracing/TraceBridge.cs) | `Recording/` 管理录制和上下文，`Replay/` 识别连接切换时的重放。`Jsonl/` 将采集数据整理成结构化事件，`Jsonl/V3/` 记录逐次施加和减层 |
+| [Core/Events/BattleEvent.cs](../../_internal/dotnet/Core/Events/BattleEvent.cs) | 采集与回放共用的业务事件，包含操作来源、时间、命中与 BUFF 施加证据。动态字段保留缺失状态和原始精度 |
+| [Runtime/Events/BattleEventBuilder.cs](../../_internal/dotnet/Runtime/Events/BattleEventBuilder.cs) | 维护实体、技能绑定、BUFF 逐次施加和减层、批次及战斗边界，生成有序的只读事件。文件序号与引用压缩由记录端处理 |
+| [Runtime/Tracing/TraceBridge.cs](../../_internal/dotnet/Runtime/Tracing/TraceBridge.cs) | 回放时适配旧文本与各版本结构化事件。`Recording/` 管理录制和上下文，`Replay/` 识别连接切换时的重放，`Jsonl/` 管理分卷 |
 | [Core/Ingestion/BattleIngestionStream.cs](../../_internal/dotnet/Core/Ingestion/BattleIngestionStream.cs) | `Structured/` 接收实时与 JSONL 事件，`ZmdLogs/` 接收旧文本。两个入口共用角色、命中、技能和效果状态 |
 | [Runtime/Tracing/ZmdLogs/TraceLegacyExporter.cs](../../_internal/dotnet/Runtime/Tracing/ZmdLogs/TraceLegacyExporter.cs) | 将选中战斗的结构化证据写成 ZMDLogs 兼容文本 |
 
@@ -36,7 +38,7 @@ C# 客户端新录制的 trace 默认使用 **JSONL v3**。首行 `format` 和 `
 
 | 旧标记 | 字段、存在性与生产位置 | 消费位置 | 新事件及字段 |
 | --- | --- | --- | --- |
-| `HP_V2`、`PKT_MOD`、`PKT_MOD_DETAIL`、`PKT_ATTR_INFO`、`PKT_ATTR`、`PKT_DBG` | `damage.py`／`TraceDamage.cs`；每条 damage detail 的身份、数值、修正项句柄、属性及 protobuf presence；没有属性报告与报告为空不同 | hits、packet_evidence；`HitObservationState`、`PacketObservationState` | `damage`；一条 detail 一个事件，`actors`、`action`、`amounts`、`blackboards`、`evidence`；子观测保持原先后顺序 |
+| `HP_V2`、`PKT_MOD`、`PKT_MOD_DETAIL`、`PKT_ATTR_INFO`、`PKT_ATTR`、`PKT_DBG` | `damage.py`／`BattleEventBuilder.Damage.cs`；每条 damage detail 的身份、数值、修正项句柄、属性及 protobuf presence；没有属性报告与报告为空不同 | hits、packet_evidence；`HitObservationState`、`PacketObservationState` | `damage`；一条 detail 一个事件，`actors`、`action`、`amounts`、`blackboards`、`evidence`；子观测保持原先后顺序 |
 | `DPD_RAW`、`BASELINE` | 仅历史兼容；逐击原始计算及基础属性，不能由新伤害值反推 | fields、packet_evidence；`TraceFields`、`PacketObservationState` | `damage_raw`、`damage_baseline`；显式 hit 身份与原始字段；来源不明时保持未解析 |
 | `ACTOR_MAP`、`SQUAD`、`CHAR_SKILLS` | actors、skills、damage、blackboard；映射来源、队伍顺序、技能等级；角色身份只接受已有显式证据 | identity、loadouts、entities；`ActorIdentity`、`LoadoutObservations` | `actor_mapping`、`squad`、`character_skills`；ID 与模板分开，保留顺序与映射来源 |
 | `ENTITY_STATS`、`ENTITY_ATTR_UPDATE`、`ENTITY_VALUE`、`ENTITY_DIE` | actors、observations；属性值／基础值，血量、终结能量和死亡观测；缺失字段不同于零 | entities、enemy observations；`EntityObservationState`、展示适配器 | `entity_stats`、`entity_attributes`、`entity_value`、`entity_die`；属性为数组，保留属性类型、值、基础值与 presence |
@@ -328,11 +330,11 @@ v1／v2 中同一次施加可能同时有 `buff_start` 与 `buff_creation`，也
 
 结构化入口直接更新既有摄取状态。旧文本入口先解析为相同观测，再调用同一状态更新；不得将新事件渲染成旧行再解析，也不得在实时链中序列化JSON后反解析。
 
-C# `LiveBattleEngine.SnapshotEvents` 接收 generation、revision、已消费证据水位及新增事件后缀；重复读取使用空后缀，过期或不连续水位明确拒绝。正常路径不拼接累计文本，不逐项比较既有前缀；批次中途失败后必须从零重放。原事件的 Unix 时间保持不变，报告坐标显式转换为原日志时区的日内毫秒并沿用跨午夜规则。临时观察者时钟直接传递数值，不写回业务证据，也不拼造 `LIVE_TIMER_TICK`。Runtime 的 session、摘要和完整报告发布器已提供事件批次入口；同一业务组不会被快照捕获成半组，reset 的清空帧仍先于新数据。JSONL 采集服务使用该事件入口；入口契约不代表当前版本已经通过独立增量性能验收。
+C# `LiveBattleEngine.SnapshotEvents` 接收 generation、revision、已消费证据水位及新增事件后缀；重复读取使用空后缀，过期或不连续水位明确拒绝。正常路径不拼接累计文本，不逐项比较既有前缀；批次中途失败后必须从零重放。原事件的 Unix 时间保持不变，报告坐标显式转换为原日志时区的日内毫秒并沿用跨午夜规则。临时观察者时钟直接传递数值，不写回业务证据，也不拼造 `LIVE_TIMER_TICK`。实时简报发布器按批次接收事件，同一业务组不会被快照捕获成半组，reset 的清空帧仍先于新数据。JSONL 采集服务使用该事件入口；入口契约不代表当前版本已经通过独立增量性能验收。
 
 Python `EventBattleParser.snapshot_events` 使用相同的 generation／revision／后缀水位边界，复用原增量归因器的报告投影。输入事件的 Unix 时间保持原值，摄取副本转换为记录时区的日内坐标；数值观察者时钟只影响当前报告。无新事件、相同观察时钟及输出模式复用缓存，返回结果与内部状态隔离；批次失败后拒绝从旧水位继续。`LiveEventOverlayBattleParser` 与旧 live parser 共用战斗边界和发布状态机；正常更新只摄取新增事件，恢复重放限定在当前请求捕获的前缀。发布器及其独立子进程已接入事件批次，保留重置清空帧、旧代结果丢弃和 worker 重启后恢复。
 
-两版服务配置默认使用 `service.trace_format: "jsonl"`；显式 `"legacy"` 保留旧录制路径，C# 保存配置时也保留这一字段。新文件头记录实际生成器版本、录制时区偏移及已有运行资源清单／压缩包的 SHA-256；记录后的事件直接交给完整和摘要发布器。Python 原始 session 历史回放也直接使用事件，保留选定范围前的有效上下文和官方开始证据，不生成临时旧文本。必要的 Python 协议、录制、实时和历史接入维护在 `main/` 工作树；当前版本的独立增量性能与资源验收另行记录。
+两版服务配置默认使用 `service.trace_format: "jsonl"`；显式 `"legacy"` 保留旧录制路径，C# 保存配置时也保留这一字段。新文件头记录实际生成器版本、录制时区偏移及已有运行资源清单／压缩包的 SHA-256。Python 原始 session 历史回放也直接使用事件，保留选定范围前的有效上下文和官方开始证据，不生成临时旧文本。必要的 Python 协议、录制、实时和历史接入维护在 `main/` 工作树；当前版本的独立增量性能与资源验收另行记录。
 
 原值保留在事件中，分析沿用伤害 `int(abs(value)+0.5)`、旧 `raw` 两位小数以及部分证据六位有效数字的精度规则。导出器依据编号、字段存在性和子观测顺序生成兼容日志，无需保存整行副本。v2 和 v3 导出均与固定参考比较完整解析结果，v1 继续验证原格式保真。
 
@@ -346,9 +348,15 @@ Python `EventBattleParser.snapshot_events` 使用相同的 generation／revision
 
 历史列表以首卷为记录身份，沿连续业务行分场并按需直接产生事件用于分析；文件头不参与战斗计算。所有来源卷参与索引与快照失效，缺卷明确提示不完整。session 分场区分新的官方挑战与同一挑战中的包计时阶段；已索引战斗按固定业务行范围和 SHA-256 校验，正常追加不影响已有范围，原内容改写、截断或缺卷仍拒绝重放。重命名和列表移除沿用原文件操作，移除不删除原文件。界面导出只生成当前选中的一场，session 导出时重新确认该场范围，纳入同场追加证据并截止于下一场边界；通过同一事件选择器保留必要前文，不带入上一场伤害。独立旧格式导出器生成正文及证明，无需配套 trace 才能导出。输入证据自动发现 session 对应各 trace 卷的侧录及片段，各自校验所关联的 trace；手动时间对齐保存全部已选侧录路径，旧单路径配置继续支持。JSONL 的角色槽位从 `loadout_group`／`loadout_slot` 直接读取，不为输入展示导出旧文本。
 
-C# `TraceRecording.CreateStructured` 显式启用常驻 JSONL 写入：在完整业务调用后按组写入、刷新，再将同一批事件直接交给实时入口。刷新保证完整行对文件读者可见，不等同于每组 `fsync` 或断电持久化；磁盘及交付错误向采集所有者传播。底层 `RotateVolume` 保留既有协议与回归能力，沿用同一个 TraceBridge、待处理 BUFF 和事件序号；首页不再提供手动换卷入口。各卷保留在第一卷目录，跨午夜也不改变目录，避免前卷文件名失去定位能力；资源元数据在创建记录时隔离调用方修改。
+C# 采集通过 `TraceRecording.CreateLive` 将同一批只读事件交给实时简报和记录端。未记录时跳过文件编码。启用记录后，`RecordingQueue` 以单一写入任务按序处理 session 行与 trace 事件组，最多积压 128 项，队列满时等待。结算行写入并刷新后才发布历史读取边界。切卷、切换会话及停止记录前等待已排队的写入完成。文件刷新保证读者可见，未要求逐组 `fsync`。写入失败会停止该组记录并通知界面，不重置实时分析。
+
+底层 `RotateVolume` 保留既有协议与回归能力，沿用同一个 BattleEventBuilder、待处理 BUFF 和事件序号；首页不再提供手动换卷入口。各卷保留在第一卷目录，跨午夜也不改变目录，避免前卷文件名失去定位能力；资源元数据在创建记录时隔离调用方修改。
 
 `TraceVolumes` 只读取相邻 JSONL 文件头以发现同一录制，按卷号流式读取并校验跨卷序号；重命名后以录制 ID／卷号恢复关联，不改写用户文件。缺卷明确报告不完整，重复卷、元数据冲突、序号缺口及不完整尾行会阻止完整导出。历史索引仅保留分场元数据和各卷来源签名，分场与旧入口复用同一规则；按需分析直接消费所选事件范围及必要前文，使用原记录日期／时区，不先导出旧文本。来源任一卷变化后，旧范围和缓存快照失效。
+
+C# 的 `TraceScan` 在完整读取后为当前分卷链暂存内容摘要、定义行号和可恢复的计时边界。单场读取可从已确认的前场结束或重置处恢复，保留定义、时钟和开场上下文。初次读取、缺少安全边界或涉及重连去重时从头回放。省略解码的字节仍参加整组摘要校验，结果在校验通过后才供使用。重启后仅有磁盘索引时需重新建立这份内存记录。
+
+`TraceJsonlReader` 直接解析缓冲区内的完整 UTF-8 行，只暂存跨缓冲区的片段。`TraceJsonlWriter` 复用当前写入器的排序和文本缓冲，保留原有键顺序、转义和数字表示。独立录制工具使用 `TraceRecording.CreateStructured`，仍可在同步回调内读取已刷新的事件。
 
 Python `TraceRecording` 同样使用常驻流，在业务组完成后刷新并直接发布事件；换卷保留生产器、延迟 BUFF 与序号。`trace_volumes` 按录制身份发现同目录分卷，重命名后仍可连读；缺卷、重复卷、来源变化、序号缺口和不完整尾行阻止完整导出。`history.export_trace_log` 对 JSONL 调用公共独立导出器，针对最终旧正文生成证明，保留原文件参考日期。
 

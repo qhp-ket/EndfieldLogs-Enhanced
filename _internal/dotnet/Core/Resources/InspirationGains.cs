@@ -4,10 +4,10 @@ namespace EndfieldLogs.Core.Resources;
 // in the log so that resolving the owner later cannot change who filled slot 8.
 internal sealed class InspirationGains
 {
-    private readonly Queue<double> pending = [];
-    private readonly List<(double Line, Origin Source)> grants = [];
-    private readonly List<double> receipts = [], burstGrants = [];
-    private readonly List<(double Line, string Target, Origin Source)> triggers = [];
+    private Queue<double> pending = [];
+    private List<(double Line, Origin Source)> grants = [];
+    private List<double> receipts = [], burstGrants = [];
+    private List<(double Line, string Target, Origin Source)> triggers = [];
 
     internal void Observed(double line, int count)
     {
@@ -71,5 +71,16 @@ internal sealed class InspirationGains
         receipts.Clear();
         burstGrants.Clear();
         triggers.Clear();
+    }
+
+    internal InspirationGains Fork()
+    {
+        var copy = (InspirationGains)MemberwiseClone();
+        copy.pending = new(pending);
+        copy.grants = new(grants);
+        copy.receipts = new(receipts);
+        copy.triggers = new(triggers);
+        copy.burstGrants = new(burstGrants);
+        return copy;
     }
 }

@@ -1,4 +1,5 @@
 using EndfieldLogs.Core.Catalog;
+using EndfieldLogs.Core.Effects;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Reporting;
@@ -13,8 +14,51 @@ internal static class LiveBuffProjectionSpecs
     private static void Start(BuffInstanceState state, int line, string uid = "7") => state.ObserveLifecycle(
         $" BUFF_START uid={uid} id=buff_test owner=eny_0001_target ownerId=22 src=chr_0001_alpha srcId=11", line, line * 100);
 
+    private static void CheckPropagation(Action<bool, string> check)
+    {
+        var state = State();
+        LiveBuffProjectionCache cache = new();
+        PacketObservationState packets = new();
+        LiveSourcePreparationCache prepare = new();
+        EffectRecordCache effects = new();
+        LiveAllocationCache ledger = new();
+        object owner = new();
+        LiveRows<EvidenceObject> Capture(bool dynamic = false)
+        {
+            var rows = cache.CaptureSummary(state, packets);
+            var result = (LiveRows<EvidenceObject>)prepare.PrepareRows(rows, packets.ModifierLastSeenByUid,
+                dynamic ? new() { [rows[1]] = [Obj("{}")] } : null);
+            var analyzed = effects.AnalyzeBatch(owner, result, row => new(row, [], [], []));
+            ledger.BeginOwned([], [], analyzed.Records);
+            return analyzed.Records;
+        }
+        Start(state, 1, "7");
+        Start(state, 2, "8");
+        var original = Capture();
+        var stable = Capture();
+        check(stable.Follows(original.Token) && !stable.Updates().Any() && prepare.PreparedRows == 2
+            && effects.SkippedLookups == 2 && ledger.SkippedDependencyRows == 2,
+            "A stable BUFF snapshot bypasses source preparation, analysis lookup and dependency capture");
+        packets.ObserveModifiers(new(123, ["7"], []), 550);
+        var changed = Capture();
+        check(changed.Updates().SequenceEqual([0]) && prepare.PreparedRows == 3
+            && changed[0].Get("packet_modifier_last_seen_ts_ms") is EvidenceInteger { Value: var time } && time == 550
+            && original[0].Get("packet_modifier_last_seen_ts_ms") is EvidenceNull,
+            "A late modifier updates its UID even without a new BUFF observation");
+        packets.ObserveModifiers(new(124, ["7"], []), 500);
+        var bound = Capture(true);
+        var unbound = Capture();
+        check(bound.Updates().SequenceEqual([1]) && unbound.Updates().SequenceEqual([1])
+            && bound[1].Get("dynamic_bb_events") is EvidenceArray { Items.Count: 1 }
+            && unbound[1].Get("dynamic_bb_events") is EvidenceArray { Items.Count: 0 },
+            "Rebinding and retracting a dynamic event invalidate the correct row while an older modifier does not");
+        cache.Capture(state);
+        check(Capture().AppendedAt == 0, "A full capture invalidates the prior summary change token");
+    }
+
     public static void Run(Action<bool, string> check)
     {
+        CheckPropagation(check);
         var state = State();
         LiveBuffProjectionCache cache = new();
         cache.Capture(state);

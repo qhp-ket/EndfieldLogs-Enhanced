@@ -23,9 +23,9 @@ internal sealed class StatusConsumption
     internal Origin? Shatter(double time)
     {
         if (freeze is not { } ice || ice.End != time) return null;
-        broken = (time, frozenUid, ice.Source);
+        broken = (time, frozenUid, ice.Source with { Units = 1 });
         freeze = null;
-        return ice.Source;
+        return broken.Value.Source;
     }
 
     internal Origin? SpendConduction(double time)
@@ -46,13 +46,13 @@ internal sealed class StatusConsumption
             case (Yvonne, Yvonne + "_ult_attack_end", 19 or 26) when freeze is { } ice && ice.End == time:
                 // Only the extra hit consumes freeze. The heavy hit (14/21) stays with Yvonne.
                 freeze = null;
-                return ice.Source;
+                return ice.Source with { Units = 1 };
             case (Arclight, Arclight + "_normal_skill", 42):
                 return SpendConduction(time);
             case (Wulfgard, Wulfgard + "_normal_skill_plus_projhit", 10):
                 // 12 is the failure branch. When two statuses end together the
                 // log cannot tell which one powered this shot. Do not guess.
-                var fire = Burning?.End == time ? Burning?.Source : null;
+                var fire = Burning is { } burn && burn.End == time ? burn.Source with { Units = 1 } : null;
                 var electric = SpendConduction(time);
                 if (fire != null) Burning = null;
                 return fire != null && electric != null ? null : fire ?? electric;
@@ -60,4 +60,6 @@ internal sealed class StatusConsumption
                 return null;
         }
     }
+
+    internal StatusConsumption Fork() => (StatusConsumption)MemberwiseClone();
 }

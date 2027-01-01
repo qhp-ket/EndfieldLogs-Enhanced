@@ -1,4 +1,5 @@
 using System.Text;
+using System.Security.Cryptography;
 using EndfieldLogs.Core.Tracing;
 using EndfieldLogs.Runtime.History;
 
@@ -86,31 +87,47 @@ public static class TraceVolumes
     }
 
     public static IEnumerable<TraceEvent> ReadEvents(TraceVolumeChain chain, CancellationToken cancellationToken = default)
+        => ReadEvents(chain, null, cancellationToken);
+
+    internal static IEnumerable<TraceEvent> ReadEvents(TraceVolumeChain chain, TraceScan? scan, CancellationToken cancellationToken)
     {
+        using var digest = scan is null ? null : IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
         if (!chain.IsComplete) throw new InvalidDataException(string.Join('；', chain.Issues));
-        long sequence = 0;
-        foreach (var volume in chain.Volumes)
+        var sequence = (scan?.FirstSequence ?? 1) - 1;
+        for (var index = 0; index < chain.Volumes.Count; index++)
         {
             cancellationToken.ThrowIfCancellationRequested();
+            var volume = chain.Volumes[index];
             if (HistoryFileSignature.Read(volume.FilePath) != volume.Signature) throw new InvalidDataException("trace 已变化，请刷新记录");
             using FileStream file = new(volume.FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
-            using TraceJsonlReader reader = new();
+            using var reader = scan == null ? new TraceJsonlReader() :
+                index < scan.FirstVolume ? null : scan.Open(index, sequence);
             byte[] buffer = new byte[64 * 1024]; var remaining = volume.Signature.ByteSize;
             while (remaining > 0)
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 var count = (int)Math.Min(remaining, buffer.Length); file.ReadExactly(buffer.AsSpan(0, count)); remaining -= count;
+                digest?.AppendData(buffer, 0, count);
+                if (reader == null || scan?.SkipDecoding == true) continue;
                 foreach (var record in reader.Feed(buffer.AsSpan(0, count)))
                 {
                     if (record is TraceHeader header && TraceJsonl.Serialize(header) != TraceJsonl.Serialize(volume.Header))
                         throw new InvalidDataException("trace 文件头已变化，请刷新记录");
                     if (record is not TraceEvent item) continue;
                     if (sequence == long.MaxValue || item.Sequence != sequence + 1) throw new InvalidDataException("trace 跨卷事件序号不连续");
-                    sequence = item.Sequence; yield return item;
+                    sequence = item.Sequence;
+                    scan?.Observe(index, item);
+                    // The clock sample may precede the safe context boundary.
+                    if (sequence > (scan?.StartOrdinal ?? 0)) yield return item;
                 }
             }
-            if (reader.Header is null || reader.PendingBytes != 0) throw new InvalidDataException("trace 有尚未完成的 JSONL 行，请稍后重试");
+            if (reader != null && scan?.SkipDecoding != true)
+            {
+                if (reader.Header is null || reader.PendingBytes != 0) throw new InvalidDataException("trace 有尚未完成的 JSONL 行，请稍后重试");
+                scan?.EndVolume(reader);
+            }
             if (HistoryFileSignature.Read(volume.FilePath) != volume.Signature) throw new InvalidDataException("trace 在读取时发生变化，请刷新记录");
         }
+        if (digest != null) scan!.Complete(digest.GetHashAndReset());
     }
 }

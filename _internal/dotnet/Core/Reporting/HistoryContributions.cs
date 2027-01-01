@@ -25,27 +25,46 @@ public static class HistoryContributions
         weights.AttackerPercent * 8 +
         (weights.IncludeReactionTrigger ? 1 : 0) + (weights.IncludeSkillConverter ? 2 : 0) + (weights.IncludeMifuKaitian ? 4 : 0);
 
-    public static bool Matches(EvidenceObject snapshot, ResourceWeights weights) =>
-        weights.Requested().All(policy => MatchesView(snapshot, policy));
+    public static bool Matches(EvidenceObject snapshot, ResourceWeights weights, AttributionViews details = AttributionViews.Ordinary) =>
+        weights.Requested().All(policy => MatchesView(snapshot, policy, details));
 
-    private static bool MatchesView(EvidenceObject snapshot, ResourceWeights policy) =>
+    private static bool MatchesView(EvidenceObject snapshot, ResourceWeights policy, AttributionViews details) =>
+        ((details & policy.Views) == 0 || snapshot.Get(Changes(policy.Views)) is EvidenceObject) &&
         snapshot.Get(policy.Views.Participants()) is EvidenceArray &&
         snapshot.Get(PolicyKey(policy.Views)) is EvidenceInteger key && key.Value == Key(policy);
 
-    public static EvidenceObject Project(EvidenceObject report, ResourceWeights weights, CancellationToken token = default)
+    public static EvidenceObject Project(EvidenceObject report, ResourceWeights weights, CancellationToken token = default,
+        AttributionViews? details = null)
     {
-        if (Matches(report, weights)) return report;
+        var requestedDetails = details ?? weights.Views;
+        if (Matches(report, weights, requestedDetails)) return report;
         if (report.Get(Input) is not EvidenceObject input) throw new InvalidDataException("当前报告没有附着贡献证据");
         var (evidence, rows) = HistoryResourceEvidence.Read(report, input, token);
-        foreach (var policy in weights.Requested())
-            if (!MatchesView(report, policy)) report = ProjectView(report, policy, evidence, rows, token);
+        var missing = weights.Requested().Where(p => !MatchesView(report, p, requestedDetails)).ToArray();
+        var summaries = weights with { Views = missing.Aggregate(AttributionViews.Ordinary,
+            (mask, p) => mask | (p.Views & ~requestedDetails)) };
+        LiveAlternateCache? shared = summaries.Views == AttributionViews.Ordinary ? null : new();
+        foreach (var policy in missing)
+        {
+            token.ThrowIfCancellationRequested();
+            var full = (requestedDetails & policy.Views) != 0;
+            var alternate = full ? evidence.Calculate(policy) : evidence.Summary(policy, out _, shared, summaries);
+            report = ProjectView(report, policy, evidence, rows, alternate, full, token);
+        }
         return report;
     }
 
     private static EvidenceObject ProjectView(EvidenceObject report, ResourceWeights weights,
-        ResourceEvidence evidence, int[] rows, CancellationToken token)
+        ResourceEvidence evidence, int[] rows, AlternateContributions alternate, bool full, CancellationToken token)
     {
-        var alternate = evidence.Calculate(weights);
+        var snapshot = alternate.Attach(report, weights.Views);
+        var fields = (Dictionary<string, EvidenceValue>)snapshot.Fields;
+        fields[PolicyKey(weights.Views)] = new EvidenceInteger(Key(weights));
+        if (!full)
+        {
+            fields.Remove(Changes(weights.Views));
+            return snapshot;
+        }
         var names = ((EvidenceArray)report.Get("participants")).Items.OfType<EvidenceObject>().ToDictionary(
             row => Text(row, "character_key"), row => Text(row, "character_name"), StringComparer.Ordinal);
         string Name(string key) => names.GetValueOrDefault(key, key);
@@ -62,9 +81,6 @@ public static class HistoryContributions
             adjusted[key] =
                 ReportTimeline.Credits(credits, index, actor, alternate.Sources, Name);
         }
-        var snapshot = alternate.Attach(report, weights.Views);
-        var fields = (Dictionary<string, EvidenceValue>)snapshot.Fields;
-        fields[PolicyKey(weights.Views)] = new EvidenceInteger(Key(weights));
         if (arts.Count > 0) fields["_self_statuses"] = new EvidenceObject(arts);
         fields[Changes(weights.Views)] = new EvidenceObject(adjusted);
         return snapshot;

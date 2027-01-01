@@ -18,16 +18,16 @@ internal sealed class CorrosionConversion(ResourceClock clock = default)
     private int physical, spell;
     private double basis;
 
-    internal void Register(double end, string creator, Origin? layers, ResourceWeights weights, Origin? direct = null)
+    internal void Register(double end, string creator, Origin? layers, ResourceWeights weights, Origin? direct = null, string skill = "")
     {
         // Innate corrosion and an extension that outlived the ordinary status
         // both have one independent supplier.
         var source = direct ?? (layers != null && end >= layers.Until
-            ? new Origin([creator]) : weights.Convert(layers, creator, false));
+            ? Origin.Single(new(creator, skill)) : weights.Convert(layers, creator, false, skill));
         available = end > 0 && source != null ? (end, source) : null;
     }
 
-    internal void Observe(EvidenceObject row, Dictionary<int, Origin> effects)
+    internal void Observe(EvidenceObject row, IDictionary<int, Origin> effects)
     {
         var key = Text(row, "event_key");
         var time = clock.Time(row);
@@ -49,7 +49,7 @@ internal sealed class CorrosionConversion(ResourceClock clock = default)
         Bind(effects);
     }
 
-    internal void Confirm(EvidenceObject hit, Dictionary<int, Origin> effects)
+    internal void Confirm(EvidenceObject hit, IDictionary<int, Origin> effects)
     {
         if (spent is not { } batch || batch.Time != clock.Time(hit) ||
             Number(hit, "action_id") is not (44 or 58) || Number(hit, "damage_unit_index") != 0) return;
@@ -62,12 +62,14 @@ internal sealed class CorrosionConversion(ResourceClock clock = default)
         Bind(effects);
     }
 
-    private void Bind(Dictionary<int, Origin> effects)
+    private void Bind(IDictionary<int, Origin> effects)
     {
         if (basis <= 0 || spent is not { } batch) return;
-        var source = batch.Source with { Cap = basis, Until = double.PositiveInfinity };
+        var source = batch.Source with { Cap = basis, Until = double.PositiveInfinity, Units = 1, SpendId = batch.Source };
         if (physical > 0) effects[physical] = source;
         if (spell > 0) effects[spell] = source;
         if (physical > 0 && spell > 0) spent = null;
     }
+
+    internal CorrosionConversion Fork() => (CorrosionConversion)MemberwiseClone();
 }

@@ -87,7 +87,7 @@ internal sealed class AxisCombat
             if (impact.Status == "Crush" && effects.Detonate(frame) is { } thunder)
             {
                 pending.Enqueue((frame + 3, thunder.Cast, thunder.Scale));
-                bonus = new(thunder.Cast.Actor, thunder.CrushBonus, "reaction");
+                bonus = new(thunder.Cast.Actor, thunder.CrushBonus, "chr_0037_minghe_specialfracture_thunderskill", "reaction");
             }
             Damage(cast, "Physical", reaction, frame, true, ++sequence, resources, extra: bonus,
                 beforeFracture: impact.Status == "Fracture");

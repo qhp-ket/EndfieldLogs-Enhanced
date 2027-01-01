@@ -198,7 +198,7 @@ public sealed class AllocationBaselines(AllocationDebug debug)
                 if (points <= 0) continue;
                 Add(state, "arts_strength", points.Value);
                 var kind = GainPlan.ArtsItem(entry);
-                GainPlan.Add(state, "arts_strength", points.Value, kind,
+                GainPlan.Add(state, "arts_strength", points.Value, kind, Text(entry.Get("source_id")),
                     term: state.Input.ItemDetails ? ItemTerm.Static(kind, entry, "arts_strength") : default);
                 if (state.IncludeDebug) Explain(state, "arts_strength", debug.Static(state.Hit, entry));
             }

@@ -1,6 +1,6 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
-using EndfieldLogs.Core.Tracing;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
@@ -10,22 +10,23 @@ internal sealed class ResourceSignals(IReadOnlyDictionary<string, string>? squad
 {
     private readonly AttachmentApplications applications = new();
     private readonly ResourceClockCapture clock = new();
-    private readonly List<EvidenceObject> events = [];
+    private readonly AppendBuffer<EvidenceObject> events = new();
     private readonly HashSet<string> swords = [];
-    internal EvidenceObject[] Snapshot() => events.ToArray();
-    internal ResourceStamp[] Stamps() => clock.Snapshot();
+    internal IReadOnlyList<EvidenceObject> Snapshot() => events.Snapshot();
+    internal IReadOnlyList<ResourceStamp> Stamps() => clock.Snapshot();
 
     internal void ObserveText(ResourceStamp stamp) => clock.ObserveText(stamp);
 
-    internal void Observe(int line, TraceEvent item, string? canonical = null)
+    internal void Observe(int line, BattleEvent item, string? canonical = null)
     {
-        if (clock.Begin(item)) swords.Clear();
+        var source = item.Operation;
+        if (clock.Begin(source.Session)) swords.Clear();
         var prior = events.Count;
         ObserveSignal(line, item);
-        clock.Observe(line, item, events.Count != prior, canonical);
+        clock.Observe(line, item, source, events.Count != prior, canonical);
     }
 
-    private void ObserveSignal(int line, TraceEvent item)
+    private void ObserveSignal(int line, BattleEvent item)
     {
         var data = item.Data;
         if (item.Type == "buff_end" && Typhoeus.Removal(data) is { } removal)
@@ -45,6 +46,15 @@ internal sealed class ResourceSignals(IReadOnlyDictionary<string, string>? squad
         if (item.Type == "buff_apply")
         {
             if (AttachmentApplications.NativeGrant(line, item, squad) is { } grant) events.Add(grant);
+            if (Text(data, "template") == MoltenFlame.Burning && data.Get("origin") is EvidenceObject origin &&
+                Text(origin, "environment_type") == "Buff" && Number(origin, "action_id") == 3 &&
+                Text(origin, "environment_inst_id") is not ("" or "0" or "4294967295") &&
+                Text(data, "buff_inst_id") is not ("" or "0" or "4294967295") &&
+                Text(data, "target_id") is not ("" or "0"))
+                events.Add(BuffEvidence.Object(("event_key", new EvidenceText(MoltenFlame.Burning)),
+                    ("line_no", new EvidenceInteger(line)), ("ts_ms", new EvidenceInteger(item.CapturedAtMs)),
+                    ("target_actor_id", data.Get("target_id")), ("uid", data.Get("buff_inst_id")),
+                    ("parent_uid", origin.Get("environment_inst_id"))));
             return;
         }
         if (item.Type is "buff_start" or "buff_creation")

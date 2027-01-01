@@ -109,7 +109,7 @@ internal static class CaptureRuntimeSpecs
                 "The real Windows owner table identifies an established loopback socket and its owning process");
         }
 
-        using var live = new LiveBattleSession(() => (_, _, _, _) => null);
+        using var live = new LiveBattleSession(() => (_, _, _) => null);
         List<string> lines = [];
         using var recording = new TraceRecording(line => { lines.Add(line); live.FeedLine(line); }, timeZone: TimeZoneInfo.Utc);
         MessageRegistry registry = new("[{\"msg_id\":1,\"class_name\":\"CS_BATTLE_OP\"}]", "[]");
@@ -157,7 +157,7 @@ internal static class CaptureRuntimeSpecs
         var folder = Directory.CreateTempSubdirectory("endfield-runtime-spec-");
         try
         {
-            using var session = new LiveBattleSession(() => (_, _, _, _) => null);
+            using var session = new LiveBattleSession(() => (_, _, _) => null);
             using var disk = new TraceRecording(session, folder.FullName);
             CaptureFlowSession state = new((selected, output) => new(selected, "runtime", registry, bytes => bytes, _ => key, output, new()), disk, session.Reset);
             FakeDevices devices = new(); using CancellationTokenSource cancel = new();
@@ -171,7 +171,7 @@ internal static class CaptureRuntimeSpecs
                 "Normal cancellation releases capture exactly once and a nonfatal adapter diagnostic does not abort other devices");
             check(!disk.IsWriting(disk.FilePath!) && snapshots.Last().Running == false, "Async shutdown closes the recording before publishing stopped status");
 
-            using var session2 = new LiveBattleSession(() => (_, _, _, _) => null);
+            using var session2 = new LiveBattleSession(() => (_, _, _) => null);
             using var disk2 = new TraceRecording(session2, folder.FullName);
             CaptureFlowSession state2 = new((selected, output) => new(selected, "failure", registry, bytes => bytes, _ => key, output, new()), disk2, session2.Reset);
             BrokenSource source = new();

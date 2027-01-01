@@ -78,6 +78,7 @@ public sealed class BuffRecord(string uid, int lineNumber, long timestampMs, str
 {
     public string Uid { get; } = uid;
     public bool ObservationOnly { get; init; }
+    internal EvidenceObject? GrantOrigin { get; set; }
     public int LineNumber { get; } = lineNumber;
     public long TimestampMs { get; } = timestampMs;
     public string EventKey { get; set; } = eventKey;

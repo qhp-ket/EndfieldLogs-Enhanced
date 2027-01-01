@@ -51,19 +51,44 @@ public sealed partial class HistoryController
         }).ToArray();
         return Task.Run(async () =>
         {
-            List<HistoryAnalysisItem> results = [];
+            HistoryAnalysisItem[] results = new HistoryAnalysisItem[requests.Length];
             try
             {
-                for (var position = 0; position < requests.Length; position++)
+                // Only production structured records share a reader. Read in source order,
+                // keep original positions for the displayed row, detail demand and errors.
+                var groups = Enumerable.Range(0, requests.Length).GroupBy(i =>
+                    batchAnalyzer == null ? null : requests[i].StructuredSource, ReferenceEqualityComparer.Instance);
+                foreach (var group in groups)
+                {
+                    using Batch batch = new(index.Reports, group.Key != null, token);
+                    try
+                    {
+                        IEnumerable<int> ordered = batch.Structured ? group.OrderBy(i => requests[i].SourceStartLine) : group;
+                        foreach (var position in ordered)
+                            await Analyze(position, batch).ConfigureAwait(false);
+                        batch.Commit(requests[group.First()]);
+                    }
+                    catch (Exception error) when (error is not OperationCanceledException)
+                    {
+                        foreach (var position in group)
+                            results[position] = new(requests[position].Key, null, error.Message);
+                    }
+                }
+
+                async Task Analyze(int position, Batch batch)
                 {
                     var record = requests[position];
                     token.ThrowIfCancellationRequested();
                     try
                     {
-                        var signature = Signature(record.FilePath);
-                        var summary = reusable[position];
+                        var signature = batch.Structured ? null : Signature(record.FilePath);
+                        var writing = WritingSession(record);
+                        // The active writer owns the file exclusively for writing. Only
+                        // committed, digest-bound single-volume rows survive appends.
+                        var cacheable = !writing || record.HasSessionPrefix;
+                        var summary = cacheable ? reusable[position] : null;
                         var last = position == requests.Length - 1;
-                        var details = last ? full : null;
+                        var details = last && cacheable ? full : null;
                         // Multi-selection only displays the last battle. The other rows only need ordinary statistics.
                         ResourceWeights? Requested()
                         {
@@ -73,7 +98,7 @@ public sealed partial class HistoryController
                                 { Views = timelineView | (overlay?.Views ?? AttributionViews.Ordinary) };
                         }
                         var needsDetails = last && openDetails;
-                        var saved = summary is null && policy is not null ? index.Reports.Read(record, policy, needsDetails) : null;
+                        var saved = cacheable && summary is null && policy is not null ? index.Reports.Read(record, policy, needsDetails) : null;
                         EvidenceObject? computed = null;
                         if (saved is not null)
                         {
@@ -89,13 +114,15 @@ public sealed partial class HistoryController
                         }
                         if (summary is null)
                         {
-                            computed = await run(record, token).ConfigureAwait(false);
+                            if (batch.Structured)
+                                computed = batchAnalyzer!.AnalyzeSelected(record, batch.Select(record), token);
+                            else computed = await run(record, token).ConfigureAwait(false);
                             summary = HistorySummaryCache.Project(computed);
                             if (last) details = policy is null ? (EvidenceObject)EvidenceJson.Clone(computed) : computed;
                         }
-                        if (details != null && Requested() is { } weights && !HistoryContributions.Matches(details, weights))
+                        if (details != null && Requested() is { } weights && !HistoryContributions.Matches(details, weights, timelineView))
                         {
-                            details = computed = HistoryContributions.Project(details, weights, token);
+                            details = computed = HistoryContributions.Project(details, weights, token, timelineView);
                             summary = HistorySummaryCache.Project(details);
                         }
                         // A later change of overlay policy can share these rows across workers and
@@ -103,13 +130,15 @@ public sealed partial class HistoryController
                         if (details != null && (openDetails || policy?.RetainResourceEvidence == true))
                             details = (EvidenceObject)EvidenceJson.TakeReadOnlyOwnership(details);
                         token.ThrowIfCancellationRequested();
-                        if (signature != Signature(record.FilePath) || !HistoryCatalog.SourcesUnchanged(record)) throw new InvalidDataException("日志在分析时发生变化，请刷新记录后重试");
-                        if (computed is not null && policy is not null)
-                            index.Reports.Store(record, policy, summary, computed, token);
-                        results.Add(new(record.Key, summary, null)
-                        { Details = details, Reused = reusable[position] is not null, FromDisk = saved is not null });
+                        if (!batch.Structured && !(writing && Readable(record)) &&
+                            (signature != Signature(record.FilePath) || !HistoryCatalog.SourcesUnchanged(record)))
+                                throw new InvalidDataException("日志在分析时发生变化，请刷新记录后重试");
+                        if (cacheable && computed is not null && policy is not null)
+                            batch.Stage(record, policy, summary, computed);
+                        results[position] = new(record.Key, summary, null)
+                        { Details = details, Reused = cacheable && reusable[position] is not null && computed is null && saved is null, FromDisk = saved is not null };
                     }
-                    catch (Exception error) when (error is not OperationCanceledException) { results.Add(new(record.Key, null, error.Message)); }
+                    catch (Exception error) when (error is not OperationCanceledException) { results[position] = new(record.Key, null, error.Message); }
                 }
                 token.ThrowIfCancellationRequested(); completions.Enqueue(new("analysis", request, requests, [], results, openDetails,
                     ResourceDetails: timelineView.UsesResources(),
@@ -118,12 +147,49 @@ public sealed partial class HistoryController
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
         }, CancellationToken.None);
     }
+
+    // A catalog chain is the unit of validation. Do not resolve the directory
+    // and re-read every volume header once per battle in a large selection.
+    private sealed class Batch(HistoryReportCache reports, bool structured, CancellationToken token) : IDisposable
+    {
+        private readonly HistoryReportCache.Writes writes = new(reports);
+        private StructuredSelection? source;
+        internal bool Structured => structured;
+        internal SelectedHistoryEvents Select(HistoryRecord record) => (source ??= new(record, token)).Next(record);
+
+        internal void Stage(HistoryRecord record, HistoryProfile profile, EvidenceObject summary, EvidenceObject report)
+        {
+            writes.Stage(record, profile, summary, report, token);
+            if (!structured) writes.Commit();
+        }
+
+        internal void Commit(HistoryRecord record)
+        {
+            if (source != null) source.Verify();
+            else if (structured && !HistoryCatalog.SourcesUnchanged(record))
+                throw new InvalidDataException("日志在分析时发生变化，请刷新记录后重试");
+            token.ThrowIfCancellationRequested();
+            writes.Commit();
+        }
+
+        public void Dispose() { source?.Dispose(); writes.Dispose(); }
+    }
+
     private static HistoryFileSignature? Signature(string path)
     { try { return HistoryFileSignature.Read(path); } catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return null; } }
+    // The writer denies other writers. A freshly analyzed selection also validates
+    // the SHA-256 prefix through its final row, independently of later appends.
+    private bool WritingSession(HistoryRecord record) => record.SessionSource is { } session &&
+        record.SourcePrefixSha256.Length > 0 && isWriting?.Invoke(session.Volumes[^1].FilePath) == true;
+    private bool Readable(HistoryRecord record) => WritingSession(record)
+        ? Signature(record.SessionSource!.Volumes[^1].FilePath) is { } file &&
+            file.ByteSize >= record.SessionSource.Volumes[^1].Signature.ByteSize
+        : HistoryCatalog.SourcesUnchanged(record);
+
     private bool MatchesDisplay(HistoryRecord record) => displayedSource is { } source && source.Key == record.Key
         && HistorySummaryCache.SameSource(source, record);
     private EvidenceObject? ValidSnapshot(HistoryRecord record) => MatchesDisplay(record)
-        && HistoryCatalog.SourcesUnchanged(record) ? detailSnapshot : null;
+        && Readable(record) ? detailSnapshot : null;
     public EvidenceObject? CachedSnapshot(HistoryRecord record) => ValidSnapshot(record) is { } snapshot
         ? (EvidenceObject)EvidenceJson.Clone(HistoryContributions.View(snapshot, experimental: false)) : null;
     public EvidenceObject? ReadSnapshot() => DisplayedKey is not null && Record is not null && Record.Key == DisplayedKey ? CachedSnapshot(Record) : null;
@@ -140,7 +206,7 @@ public sealed partial class HistoryController
     public EvidenceObject? ReadSummarySnapshot()
     {
         if (displayedSummary is null || Record is null || Record.Key != DisplayedKey || !MatchesDisplay(Record)
-            || !HistoryCatalog.SourcesUnchanged(Record)) return null;
+            || !Readable(Record)) return null;
         return (EvidenceObject)EvidenceJson.Clone(displayedSummary);
     }
     public void ReturnLive() { Owner(); InvalidateAnalysis(); Record = null; DisplayedKey = null; }

@@ -31,7 +31,8 @@ public static partial class NativeSkins
         ["damage"] = ["bar_mode", "columns", "theme", "show_character_avatars", "avatar_size_percent"],
         ["ultimate"] = ["bar_height", "bar_width", "slot_gap", "portrait_size", "number_size", "theme"],
         ["special_resource"] = ["segment_width", "theme"],
-        ["buff_duration"] = ["wolf_blood", "show_enemies", "scope", "slots", "max_rows", "theme"],
+        ["buff_duration"] = ["wolf_blood", "show_enemies", "scope", "slots", "enemy_groups",
+            "enemy_attachments", "enemy_abnormalities", "enemy_modifiers", "max_rows", "theme"],
         ["combo_skill"] = ["display_style", "theme", "show_character_avatars", "avatar_size_percent"],
         ["uid_mask"] = [],
     };
@@ -39,6 +40,10 @@ public static partial class NativeSkins
     {
         ["bar_mode"] = ["dps", "rdps"], ["columns"] = ["damage", "damage_rate", "rdamage", "rdamage_rate"],
         ["scope"] = ["all", "team", "active", "slot", "none"], ["slots"] = ["1", "2", "3", "4"],
+        ["enemy_groups"] = ["attachments", "abnormalities", "modifiers"],
+        ["enemy_attachments"] = ["fire", "cryst", "pulse", "natural", "physical"],
+        ["enemy_abnormalities"] = ["fracture", "conduct", "corrosion", "burning", "frozen"],
+        ["enemy_modifiers"] = ["party", "other"],
         ["wolf_blood"] = ["on", "off"], ["show_enemies"] = ["on", "off"],
         ["theme"] = ["light", "dark", "transparent", "endfield"], ["show_character_avatars"] = ["on", "off"],
         ["display_style"] = ["circles", "bars"],
@@ -55,10 +60,12 @@ public static partial class NativeSkins
     private static void Keys(EvidenceObject value, params string[] allowed)
     { if (value.Fields.Keys.Except(allowed, StringComparer.Ordinal).Any()) throw Invalid("包含未支持的字段"); }
     private static bool ExactInt(EvidenceValue value, int min, int max) => value is EvidenceInteger integer && integer.Value >= min && integer.Value <= max;
+    private static bool Multi(string key) => key is "columns" or "slots" or "enemy_groups"
+        or "enemy_attachments" or "enemy_abnormalities" or "enemy_modifiers";
     private static bool Valid(string key, EvidenceValue value) => key switch
     {
         _ when Sliders.TryGetValue(key, out var range) => ExactInt(value, range.Min, range.Max),
-        "columns" or "slots" => value is EvidenceArray array && array.Items.All(item => item is EvidenceText text && Options[key].Contains(text.Value)),
+        _ when Multi(key) => value is EvidenceArray array && array.Items.All(item => item is EvidenceText text && Options[key].Contains(text.Value)),
         _ => value is EvidenceText text && Options[key].Contains(text.Value),
     };
     public static NativeSkin Read(string path)
@@ -165,7 +172,7 @@ public static partial class NativeSkins
             {
                 active.Add(target);
                 var item = declarations[target];
-                var expected = Sliders.TryGetValue(key, out var range) ? "slider" : key is "columns" or "slots" ? "multiselect" : "select";
+                var expected = Sliders.TryGetValue(key, out var range) ? "slider" : Multi(key) ? "multiselect" : "select";
                 if (item.Get("type") is not EvidenceText kind || kind.Value != expected || !Valid(key, item.Get("default"))) throw Invalid("模块绑定与设置类型或默认值不匹配");
                 if (expected == "slider")
                 {
@@ -221,6 +228,9 @@ public static partial class NativeSkins
             var key = ((EvidenceText)item.Get("key")).Value;
             var legacy = item.Get("legacy_field") is EvidenceText field ? field.Value switch
             { "bar_mode" => SettingsData.Value(entry.BarMode), "visible_columns" => SettingsData.Value(entry.VisibleColumns), "overlay_theme" => SettingsData.Value(entry.Theme), _ => item.Get("default") } : item.Get("default");
+            if (key == "enemy_groups" && entry.SourceType == "builtin" && entry.SourceValue == "buff_duration" &&
+                entry.TemplateSettings.Get("show_enemies") is EvidenceText { Value: "off" })
+                legacy = new EvidenceArray([]);
             var value = entry.TemplateSettings.Fields.GetValueOrDefault(key) ?? legacy;
             if (item.Get("type") is EvidenceText { Value: "slider" })
                 value = value is EvidenceInteger integer ? new EvidenceInteger(System.Numerics.BigInteger.Clamp(integer.Value, ((EvidenceInteger)item.Get("min")).Value, ((EvidenceInteger)item.Get("max")).Value)) : item.Get("default");

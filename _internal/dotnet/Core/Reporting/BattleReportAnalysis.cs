@@ -16,7 +16,8 @@ public sealed record BattleReportInput(ReportCalculationInput Calculation, Repor
 
     internal static BattleReportInput CaptureLive(BattleIngestionStream stream, LiveHitProjectionCache hits, LiveBuffProjectionCache buffs,
         DateOnly referenceDate, bool summary = false) =>
-        new(ReportCalculationInput.CaptureLive(stream, hits, buffs, immutableHits: summary), ReportTimingInput.Capture(stream),
+        new(ReportCalculationInput.CaptureLive(stream, hits, buffs, immutableHits: summary),
+            summary ? ReportTimingInput.CaptureSummary(stream) : ReportTimingInput.Capture(stream),
             summary ? ReportSourceInput.CaptureSummary(stream) : ReportSourceInput.Capture(stream),
             ReportParticipantInput.Capture(stream), ReportMetadataInput.Capture(stream, referenceDate));
 }
@@ -31,11 +32,21 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
 {
     public static BattleReportAnalysis Load(ResourceFiles files, TimeZoneInfo? timeZone = null, bool resourceAttribution = false,
         ResourceWeights? weights = null, bool retainResourceEvidence = false)
+        => LoadCore(files, timeZone, resourceAttribution, weights, retainResourceEvidence, live: false);
+
+    public static BattleReportAnalysis LoadLive(ResourceFiles files, TimeZoneInfo? timeZone = null,
+        bool retainResourceEvidence = false) =>
+        LoadCore(files, timeZone, false, null, retainResourceEvidence, live: true);
+
+    private static BattleReportAnalysis LoadCore(ResourceFiles files, TimeZoneInfo? timeZone, bool resourceAttribution,
+        ResourceWeights? weights, bool retainResourceEvidence, bool live)
     {
         var identities = new SkillResourceCatalog(files).CreateIdentityCatalog();
         DisplayNameCatalog names = new(files, new(files), identities);
         var loadouts = BattleLoadoutResolver.Load(files);
-        return new(ReportLifecycle.Load(files), ReportCalculation.Load(files, resourceAttribution, weights, retainResourceEvidence), new(names.Character), ReportTimeline.Load(files), loadouts,
+        var rules = live ? ReportCalculation.LoadLive(files, retainResourceEvidence)
+            : ReportCalculation.Load(files, resourceAttribution, weights, retainResourceEvidence);
+        return new(ReportLifecycle.Load(files), rules, new(names.Character), live ? null : ReportTimeline.Load(files), loadouts,
             new(loadouts, names.Enemy, new ContractTagCatalog(files).Payload, timeZone), new(files, identities));
     }
 
@@ -54,13 +65,10 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
             source = source with { Baseline = source.Baseline with { Loadouts = new(repaired.Groups, repaired.Fallback) } };
         }
         var sources = summary ? input.Sources with { PoiseEvents = [], RefreshEvents = [], AtbEvents = [] } : input.Sources;
-        var prepared = ownsInput ? ReportSourcePreparation.PrepareOwned(source, sources, preserveHits: summary && cache is not null,
-            summaryCache: summary ? cache?.SourcePreparation : null)
+        var prepared = ownsInput ? ReportSourcePreparation.PrepareOwned(source, sources)
             : ReportSourcePreparation.Prepare(source, sources);
         var selected = lifecycle.Select(prepared.Calculation, input.Timing, traceText);
-        var counters = ownsInput && summary && cache is not null
-            ? participants.PrepareOwned(input.Participants, selected.Input.Baseline.Hits, selected.Input.Records, selected.RebuildTotals, cache.ParticipantCounters)
-            : participants.Prepare(input.Participants, selected.Input.Baseline.Hits, selected.Input.Records, selected.RebuildTotals);
+        var counters = participants.Prepare(input.Participants, selected.Input.Baseline.Hits, selected.Input.Records, selected.RebuildTotals);
         var computed = (ownsInput ? calculation.CalculateOwned(selected, traceText, cancellationToken, cache, summary)
             : calculation.Calculate(selected, traceText, includeDebug: false, cancellationToken, cache, summary)).Calculation;
         var projected = computed is null ? new ReportParticipantProjection([], [])
@@ -68,11 +76,7 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         cancellationToken.ThrowIfCancellationRequested();
         // 分区仅附加在客户端快照，原始报告与官网兼容输出保持原格式。
         var breakdown = snapshot ? computed?.Sources : null;
-        if (breakdown != null)
-            foreach (var player in projected.Participants)
-                if (player.Get("character_key") is EvidenceText key && player.Get("total_rd") is EvidenceReal total)
-                    ((Dictionary<string, EvidenceValue>)player.Fields)["rdmg_sources"] = breakdown.Total(key.Value, total.Value).Export();
-        if (snapshot && computed != null) energy?.BindFreeCasts(prepared, projected.Participants);
+        if (snapshot) AttachAccounting(projected, computed, prepared, energy);
         var display = computed is null || summary ? null : timeline?.BuildCore(computed.Hits, prepared.Sources,
             selected, projected.Participants, counters.Roster, computed.Windows, computed.Records, ownsInput, breakdown,
             snapshot && computed.Evidence != null);
@@ -90,7 +94,7 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         return export.Build(result, traceText, fileName, includeDebug, allowEmpty);
     }
 
-    public EndfieldLogs.Core.Compatibility.EvidenceObject? BuildSnapshot(BattleReportInput input, string traceText,
+    internal EndfieldLogs.Core.Compatibility.EvidenceObject? BuildSnapshot(BattleReportInput input, string traceText,
         bool summary = false, CancellationToken cancellationToken = default, LiveAllocationCache? cache = null)
         => BuildSnapshotCore(input, traceText, summary, cancellationToken, cache, ownsInput: false);
 
@@ -116,10 +120,22 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         return (EndfieldLogs.Core.Compatibility.EvidenceObject)SnapshotQuality.JsonEvidenceOwned(projection);
     }
 
-    // The live engine transfers its fresh capture and discards it after this call. Public entries retain isolation.
-    internal EndfieldLogs.Core.Compatibility.EvidenceObject? BuildOwnedSnapshot(BattleReportInput input, string traceText,
-        bool summary, CancellationToken cancellationToken, LiveAllocationCache cache)
-        => BuildSnapshotCore(input, traceText, summary, cancellationToken, cache, ownsInput: true);
+    internal static void AttachAccounting(ReportParticipantProjection projected, ReportCalculationResult? computed,
+        PreparedReportSources prepared, TeamEnergyAccounting? energy)
+    {
+        var breakdown = computed?.Sources;
+        if (breakdown != null)
+            foreach (var player in projected.Participants)
+                if (player.Get("character_key") is EvidenceText key && player.Get("total_rd") is EvidenceReal total)
+                    ((Dictionary<string, EvidenceValue>)player.Fields)["rdmg_sources"] = breakdown.Total(key.Value, total.Value).Export();
+        if (computed != null) energy?.BindFreeCasts(prepared, projected.Participants);
+    }
+
+    internal LiveCalculator CreateLiveCalculator() => new(lifecycle, calculation, participants, loadouts, export, energy);
+
+    internal EvidenceObject? BuildOfflineSnapshot(BattleReportInput input, string traceText,
+        CancellationToken cancellationToken, LiveAllocationCache cache)
+        => BuildSnapshotCore(input, traceText, false, cancellationToken, cache, ownsInput: true);
 
     private EndfieldLogs.Core.Compatibility.EvidenceObject? BuildSnapshotCore(BattleReportInput input, string traceText,
         bool summary, CancellationToken cancellationToken, LiveAllocationCache? cache, bool ownsInput)
@@ -129,7 +145,8 @@ public sealed class BattleReportAnalysis(ReportLifecycle lifecycle, ReportCalcul
         if (summary)
         {
             if (cache != null) cache.ResourceEvidence = result.Calculation?.Evidence;
-            var compact = export.BuildSummary(result, cache?.Maxima ?? Realtime.LiveReportProjection.MaximaFromHits(result.Calculation?.Hits ?? []));
+            var compact = export.BuildSummary(result, cache?.Maxima ?? Realtime.LiveReportProjection.MaximaFromHits(result.Calculation?.Hits ?? []),
+                ownsInput ? cache?.HitAccounting : null);
             cancellationToken.ThrowIfCancellationRequested();
             return compact is null ? null : CompleteSnapshot(compact, result, summary: true);
         }

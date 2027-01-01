@@ -4,7 +4,7 @@ using static EndfieldLogs.Runtime.Endaxis.AxisProject;
 
 namespace EndfieldLogs.Runtime.Endaxis;
 
-internal readonly record struct AxisBonus(AxisActor Owner, double Rate, string Zone = "taken");
+internal readonly record struct AxisBonus(AxisActor Owner, double Rate, string Effect, string Zone = "taken");
 
 /// <summary>状态的层数、施加人和持续区间也用于生成 BUFF 轨道。</summary>
 internal sealed class AxisEffects(Action<string> warn)
@@ -219,13 +219,13 @@ internal sealed class AxisEffects(Action<string> warn)
     {
         if (type == "Physical")
         {
-            if (!beforeFracture && fracture != null && fracture.End > frame) yield return new(fracture.Owner, fracture.Rate);
-            if (vulnerable != null && vulnerable.End > frame) yield return new(vulnerable.Owner, vulnerable.Rate, "vulnerable");
+            if (!beforeFracture && fracture != null && fracture.End > frame) yield return new(fracture.Owner, fracture.Rate, fracture.Key);
+            if (vulnerable != null && vulnerable.End > frame) yield return new(vulnerable.Owner, vulnerable.Rate, vulnerable.Key, "vulnerable");
         }
         if (conduct != null && conduct.End > frame && (type != "Physical" ||
             conduct.Owner.Definition.Slug == "minghe" && conduct.Owner.Panel.Talent > 0))
-            yield return new(conduct.Owner, conduct.Rate);
-        if (combo != null && combo.End > frame) yield return new(combo.Owner, combo.Rate, "damage");
+            yield return new(conduct.Owner, conduct.Rate, conduct.Key);
+        if (combo != null && combo.End > frame) yield return new(combo.Owner, combo.Rate, combo.Key, "damage");
     }
 
     internal IEnumerable<EvidenceObject> Events(int start, int end, string target)

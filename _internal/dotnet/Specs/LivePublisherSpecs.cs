@@ -10,8 +10,19 @@ internal static class LivePublisherSpecs
 
     public static void Run(Action<bool, string> check)
     {
+        using (var lobby = new LiveSnapshotPublisher(new(() => (_, _, _) => Value()), TimeSpan.Zero))
+        {
+            Get(lobby.PublishPendingAsync());
+            lobby.FeedLine(Hit);
+            lobby.FeedLine("[00:00:02.000] GAME_TIMER_RESET source=CS_SCENE_LOAD_FINISH");
+            check(Get(lobby.PublishPendingAsync())?.Snapshot != null && lobby.SessionState.HitCount == 0,
+                "A legacy recording also retains the last damage across scene changes");
+            lobby.FeedLine(Hit);
+            check(Get(lobby.PublishPendingAsync()) is { Snapshot: null } && lobby.SessionState.HitCount == 1,
+                "A new hit releases a retained legacy summary without inheriting the old attack");
+        }
         var calls = 0;
-        using (var publisher = new LiveSnapshotPublisher(new(() => (_, _, _, _) => { calls++; return Value(); }), TimeSpan.Zero))
+        using (var publisher = new LiveSnapshotPublisher(new(() => (_, _, _) => { calls++; return Value(); }), TimeSpan.Zero))
         {
             var initial = Get(publisher.PublishPendingAsync())!;
             check(initial is { Type: "analysis_summary", Sequence: 0, Snapshot: null }
@@ -46,7 +57,7 @@ internal static class LivePublisherSpecs
 
         using var entered = new ManualResetEventSlim();
         using var release = new ManualResetEventSlim();
-        using (var publisher = new LiveSnapshotPublisher(new(() => (_, _, _, _) =>
+        using (var publisher = new LiveSnapshotPublisher(new(() => (_, _, _) =>
         {
             entered.Set();
             if (!release.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Publisher barrier");
@@ -84,7 +95,7 @@ internal static class LivePublisherSpecs
         check(EvidenceJson.PythonEquals(encoded, EvidenceJson.Parse(PythonSortedJson.Serialize(encoded, compact: true))),
             "The public frame retains the schema and serializes as standards-compatible JSON");
 
-        using (var publisher = new LiveSnapshotPublisher(new(() => (_, _, _, _) => Value()), TimeSpan.Zero))
+        using (var publisher = new LiveSnapshotPublisher(new(() => (_, _, _) => Value()), TimeSpan.Zero))
         using (CancellationTokenSource stop = new())
         {
             TaskCompletionSource<bool> clear = new(TaskCreationOptions.RunContinuationsAsynchronously);

@@ -1,4 +1,4 @@
-using EndfieldLogs.Runtime.Tracing;
+using EndfieldLogs.Runtime.Events;
 
 namespace EndfieldLogs.Runtime.Capture;
 

@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Globalization;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Tracing;
@@ -6,7 +7,7 @@ namespace EndfieldLogs.Core.Ingestion;
 
 public static class StructuredSkill
 {
-    public static void Accept(TraceEvent item, int evidenceIndex, SkillObservationState skills, PacketObservationState packets)
+    public static void Accept(BattleEvent item, int evidenceIndex, SkillObservationState skills, PacketObservationState packets)
     {
         if (item.Type is not ("skill_cast" or "atb" or "poise")) throw new InvalidDataException("Expected skill/resource event");
         foreach (var key in new[] { "owner_id", "skill_inst_id", "attacker_id", "source_actor_id" })
@@ -16,7 +17,7 @@ public static class StructuredSkill
             throw new InvalidDataException("Expected skill phase and instance");
         foreach (var key in new[] { "owner", "attacker", "skill", "skill_source", "source", "original_source" })
             if (item.Data.Get(key) is not (EvidenceNull or EvidenceText)) throw new InvalidDataException("Expected skill/resource label");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         string L(string key, string fallback = "unknown") => SkillWire.Label(data, key, fallback);
         var time = item.CapturedAtMs;
         if (item.Type == "skill_cast")

@@ -105,7 +105,10 @@ internal static class TraceVolumeSpecs
                 && EvidenceJson.PythonEquals(analyzer.Analyze(selectedExportRows.Single()).Get("participants"), history.Get("participants")),
                 "Selected battle export spanning volumes retains all hit and participant evidence with one compatible battle");
             var renamed = Path.Combine(folder.FullName, "renamed.jsonl"); File.Move(firstPath, renamed);
-            var relocated = HistoryFiles.Relocate(record, firstPath, renamed);
+            var relocate = HistoryFiles.Relocator(firstPath, renamed);
+            var relocated = relocate(record);
+            check(ReferenceEquals(relocated.StructuredSource, relocate(record with { }).StructuredSource)
+                && ReferenceEquals(record, HistoryFiles.Relocator(renamed, firstPath)(record)), "rename preserves shared scan identity");
             check(HistoryCatalog.SourcesUnchanged(relocated)
                 && EvidenceJson.PythonEquals(((EvidenceObject)analyzer.Analyze(relocated).Get("battle")).Get("total_damage"), new EvidenceInteger(197_967)),
                 "History rename relocates every retained source reference and preserves typed analysis");

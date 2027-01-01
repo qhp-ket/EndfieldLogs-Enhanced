@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
+using EndfieldLogs.Runtime.Capture;
 
 namespace EndfieldLogs.Runtime.History;
 
@@ -20,11 +21,12 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     // Only the sealed production analyzer promises a detached result on every call.
     // Arbitrary delegates retain the defensive copy boundary of the public constructor.
     private HistoryProfile? profile;
+    private readonly HistoryAnalyzer? batchAnalyzer;
     private readonly HistorySummaryCache summaries = new();
     internal int SummaryCacheHits { get; private set; }
     internal int DiskCacheHits { get; private set; }
     public HistoryController(SettingsStore settings, HistoryIndex index, HistoryAnalyzer analyzer, Func<string, bool>? isWriting = null)
-        : this(settings, index, analyzer.AnalyzeAsync, isWriting) { profile = analyzer.Profile; }
+        : this(settings, index, analyzer.AnalyzeAsync, isWriting) { profile = analyzer.Profile; batchAnalyzer = analyzer; }
 
     private sealed record Completion(string Kind, long Generation, IReadOnlyList<HistoryRecord> Records, IReadOnlyList<string> Errors,
         IReadOnlyList<HistoryAnalysisItem>? Analysis = null, bool OpenDetails = false, bool RestoreRemoved = false,
@@ -57,6 +59,8 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     {
         var hidden = settings.Current.HiddenHistoryRecords.ToHashSet(StringComparer.Ordinal);
         Records = rawRecords.Concat(traces.Values.SelectMany(rows => rows)).Where(row => !hidden.Contains(row.Key)).OrderByDescending(row => row.StartedAtMs).ToArray();
+        if (DisplayedKey != null && selection.Find(DisplayedKey) is { HasSessionPrefix: true } current && MatchesDisplay(current))
+            Record = current;
     }
     public void Select(IEnumerable<string> keys, string? current = null)
     {
@@ -73,6 +77,34 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
                 ? HistoryAnalyzer.ApplySummary(row, summary) : row;
         }
     }
+    private readonly RecordingCursor recordingCursor = new();
+    private RecordedBattle? indexedBattle;
+    private bool recordingPending;
+
+    public Task FollowRecordingAsync(RecordedBattle? end)
+    {
+        Owner();
+        if (closed || RecordsPending || recordingPending || indexedBattle == end) return Task.CompletedTask;
+        indexedBattle = end;
+        if (end == null) { recordingCursor.Dispose(); return Task.CompletedTask; }
+        recordingPending = true;
+        var request = listingGeneration;
+        var token = lifetime.Token;
+        return Task.Run(() =>
+        {
+            try
+            {
+                var rows = recordingCursor.Read(end, token).Select(index.ResolveNames).ToArray();
+                completions.Enqueue(new("recording", request, rows, []));
+            }
+            catch (Exception error) when (error is not OperationCanceledException)
+            {
+                completions.Enqueue(new("recording", request, [], [error.Message]));
+            }
+            finally { if (token.IsCancellationRequested) recordingCursor.Dispose(); }
+        }, token);
+    }
+
     public Task RefreshAsync()
     {
         Owner(); if (closed) return Task.CompletedTask;
@@ -82,6 +114,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
         RefreshList(); Task listing = Task.CompletedTask;
         if (!RecordsPending)
         {
+            if (recordingPending) indexedBattle = null;
             RecordsPending = true; var request = ++listingGeneration; var token = lifetime.Token; var policy = profile;
             listing = Task.Run(() =>
             {
@@ -93,7 +126,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
                         foreach (var path in Directory.EnumerateFiles(directory, "session_*.ndjson", SearchOption.AllDirectories).OrderDescending(StringComparer.Ordinal))
                         {
                             token.ThrowIfCancellationRequested();
-                            if (!indexedFiles.Add(path)) continue;
+                            if (!indexedFiles.Add(path) || isWriting?.Invoke(path) == true) continue;
                             try
                             {
                                 var rows = index.Records(path, cancellationToken: token);
@@ -165,8 +198,37 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
                     value.ResourceDetails, value.SupportDetails, value.SelfDetails));
                 continue;
             }
+            else if (value.Kind == "recording")
+            {
+                recordingPending = false;
+                if (value.Generation != listingGeneration) continue;
+                if (value.Records.FirstOrDefault() is { } first)
+                {
+                    var loaded = rawRecords.Where(row => row.FilePath == first.FilePath && row.AnalysisLoaded)
+                        .ToDictionary(row => row.Key);
+                    rawRecords.RemoveAll(row => row.FilePath == first.FilePath);
+                    foreach (var row in value.Records)
+                    {
+                        var current = loaded.TryGetValue(row.Key, out var prior) && HistorySummaryCache.SameSource(prior, row)
+                            ? prior with { SourceSignature = row.SourceSignature, SessionSource = row.SessionSource }
+                            : row;
+                        rawRecords.Add(current);
+                    }
+                }
+                notifications.Add(new("listing", value.Errors));
+            }
             else if (value.Kind == "listing")
-            { if (value.Generation != listingGeneration) continue; RecordsPending = false; rawRecords = value.Records.ToList(); notifications.Add(new("listing", value.Errors)); }
+            {
+                if (value.Generation != listingGeneration) continue;
+                RecordsPending = false;
+                // A manual refresh skips the active writer. Retain its committed
+                // battles without polling the service once per historical row.
+                var active = indexedBattle?.Path;
+                rawRecords = active != null && isWriting?.Invoke(active) == true
+                    ? value.Records.Concat(rawRecords.Where(row => row.SessionSource?.Volumes[^1].FilePath == active)).ToList()
+                    : value.Records.ToList();
+                notifications.Add(new("listing", value.Errors));
+            }
             else
             {
                 if (value.Generation != importGeneration) continue;
@@ -200,13 +262,14 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
         Owner(); if (closed || Busy) throw new InvalidOperationException("请等待当前索引或分析结束后重命名");
         path = Path.GetFullPath(path); var destination = HistoryFiles.Rename(path, label, isWriting);
         if (destination == path) return path;
-        rawRecords = rawRecords.Select(row => HistoryFiles.Relocate(row, path, destination)).ToList();
-        foreach (var file in traces.Keys.ToArray()) traces[file] = traces[file].Select(row => HistoryFiles.Relocate(row, path, destination)).ToArray();
+        var relocate = HistoryFiles.Relocator(path, destination);
+        rawRecords = rawRecords.Select(relocate).ToList();
+        foreach (var file in traces.Keys.ToArray()) traces[file] = traces[file].Select(relocate).ToArray();
         if (traces.Remove(path, out var moved)) traces[destination] = moved;
-        Record = Record is null ? null : HistoryFiles.Relocate(Record, path, destination);
+        Record = Record is null ? null : relocate(Record);
         DisplayedKey = DisplayedKey is null ? null : HistoryFiles.RelocateKey(DisplayedKey, path, destination);
         summaries.Clear();
-        if (displayedSource is not null) displayedSource = HistoryFiles.Relocate(displayedSource, path, destination);
+        if (displayedSource is not null) displayedSource = relocate(displayedSource);
         selection.Relocate(path, destination);
         detailSnapshot = RenameSource(detailSnapshot);
         displayedSummary = RenameSource(displayedSummary);
@@ -221,7 +284,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     }
     public void Dispose()
     {
-        Owner(); if (closed) return; closed = true; lifetime.Cancel(); ReturnLive(); ReleaseCache(); listingGeneration++; importGeneration++;
+        Owner(); if (closed) return; closed = true; lifetime.Cancel(); if (!recordingPending) recordingCursor.Dispose(); ReturnLive(); ReleaseCache(); listingGeneration++; importGeneration++;
         RecordsPending = ImportPending = false; lifetime.Dispose(); while (completions.TryDequeue(out _)) { }
     }
 }

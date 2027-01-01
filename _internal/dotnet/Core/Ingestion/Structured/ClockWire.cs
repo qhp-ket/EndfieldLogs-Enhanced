@@ -1,6 +1,6 @@
+using EndfieldLogs.Core.Events;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -35,10 +35,10 @@ public static class ClockWire
         return (kind, new(result));
     }
 
-    public static ClockObservation Observation(TraceEvent item)
+    public static ClockObservation Observation(BattleEvent item)
     {
         if (item.Type is not ("clock_tick" or "clock_sync" or "time_freeze_request" or "time_freeze_state")) throw new InvalidDataException("Expected clock event");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (data.Get("source") is not EvidenceText { Value.Length: > 0 } source) throw new InvalidDataException("Clock event requires its observed source");
         BigInteger? Nonnegative(string key) => SkillWire.Integer(data.Get(key)) is { } value && value >= 0 ? value : null;
         return new(item.Type, source.Value, item.CapturedAtMs, SkillWire.Integer(data.Get("tick_ms")),

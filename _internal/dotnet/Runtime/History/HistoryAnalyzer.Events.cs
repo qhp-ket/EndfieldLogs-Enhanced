@@ -27,8 +27,10 @@ public sealed partial class HistoryAnalyzer
     private EvidenceObject AnalyzeSession(HistoryRecord record, CancellationToken token) => AnalyzeSelected(record, token);
     private EvidenceObject AnalyzeStructured(HistoryRecord record, CancellationToken token) => AnalyzeSelected(record, token);
     private EvidenceObject AnalyzeSelected(HistoryRecord record, CancellationToken token)
+        => AnalyzeSelected(record, HistorySelection.Read(record, resources.Value.Identities, timeZone, token), token);
+
+    internal EvidenceObject AnalyzeSelected(HistoryRecord record, SelectedHistoryEvents selected, CancellationToken token)
     {
-        var selected = HistorySelection.Read(record, resources.Value.Identities, timeZone, token);
         BattleIngestionStream stream = new(resources.Value.Ingestion); var evidence = 0;
         foreach (var item in selected.Events)
         {

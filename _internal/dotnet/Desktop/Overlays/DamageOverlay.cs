@@ -107,7 +107,7 @@ internal sealed partial class DamageOverlay : IOverlayModule
              OverlayDrawing.Clock(duration)];
         var height = sizes.Header + sizes.Heading + Math.Max(1, rows.Length) * sizes.RowHeight + sizes.Footer;
         var quality = snapshot.Get("quality_summary") as EvidenceObject ?? snapshot.Get("snapshot_quality") as EvidenceObject ?? EvidenceView.Empty();
-        var detail = message.Get("error") is not EvidenceNull ? "分析异常" : theory ? "本地估算" : snapshot.Fields.Count == 0 ? "等待战斗数据"
+        var detail = message.Get("error") is not EvidenceNull ? "分析异常" : theory ? "本地估算" : snapshot.Fields.Count == 0 || battle.Get("waiting_for_battle") is EvidenceBoolean { Value: true } ? "等待战斗数据"
             : experimental && participants is not EvidenceArray ? (SupportAttribution || SelfAttribution ? "等待贡献计算" : "等待附着贡献")
             : EvidenceView.Text(quality.Get("status")) switch { "verified" => "已验证", "provisional" => "暂定", "unavailable" => "证据不可用", _ => "质量未知" };
         var status = (recording ? "记录中" : "未记录") + " · " + mode + (experimental

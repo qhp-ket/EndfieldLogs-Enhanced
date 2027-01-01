@@ -73,28 +73,34 @@ public sealed class EffectWindowBuilder(IReadOnlyDictionary<string,EvidenceObjec
         EffectRecordCache? recordCache,bool ownsHits,bool readOnlyRecords=false,bool retainAnalyses=false)
     {
         var frozenRecords=ownsHits && readOnlyRecords && recordCache is not null;
-        List<EvidenceObject> records=[];
+        EffectRecordAnalysis Analyze(EvidenceObject input)
+        {
+            var description=labels.Collect(input);
+            var current=ownsHits ? specifications.CollectStaticOwned(description.Record) : specifications.CollectStatic(description.Record);
+            var dynamic=ownsHits ? dynamics.CollectOwned(current.Record) : dynamics.Collect(current.Record);
+            return new(dynamic.Record,description.Labels,current.Effects,dynamic.Effects);
+        }
+        List<EvidenceObject> collected=[];
+        IReadOnlyList<EvidenceObject> records = collected;
+        EffectRecordAnalysis?[]? batch = null;
+        if (frozenRecords && sourceRecords is LiveRows<EvidenceObject> live)
+            (batch, records) = recordCache!.AnalyzeBatch(this, live, Analyze);
         List<EvidenceObject> windows=[];
         Dictionary<EvidenceObject,EffectRecordAnalysis>? analyses=retainAnalyses ? new(ReferenceEqualityComparer.Instance) : null;
-        foreach(var source in sourceRecords)
+        for (var i = 0; i < sourceRecords.Count; i++)
         {
-            if(CatalogValues.Truth(source.Get("uid_observation_only")))
+            var source = sourceRecords[i];
+            if (batch != null && batch[i] == null) continue;
+            if (batch == null && CatalogValues.Truth(source.Get("uid_observation_only")))
             {
-                records.Add((EvidenceObject)(frozenRecords ? FrozenEvidence.Capture(source) : BuffEvidence.Clone(source)));
+                collected.Add((EvidenceObject)(frozenRecords ? FrozenEvidence.Capture(source) : BuffEvidence.Clone(source)));
                 continue;
             }
-            EffectRecordAnalysis Analyze(EvidenceObject input)
-            {
-                var description=labels.Collect(input);
-                var current=ownsHits ? specifications.CollectStaticOwned(description.Record) : specifications.CollectStatic(description.Record);
-                var dynamic=ownsHits ? dynamics.CollectOwned(current.Record) : dynamics.Collect(current.Record);
-                return new(dynamic.Record,description.Labels,current.Effects,dynamic.Effects);
-            }
-            var analyzed=recordCache is null ? Analyze(source)
-                : frozenRecords ? recordCache.AnalyzeFrozen(this,source,Analyze)
+            var analyzed=batch != null ? batch[i]! : recordCache is null ? Analyze(source)
+                : frozenRecords ? recordCache!.AnalyzeFrozen(this,source,Analyze)
                 : ownsHits ? recordCache.AnalyzeOwned(this,source,Analyze) : recordCache.Analyze(this,source,Analyze);
             var record=analyzed.Record;
-            records.Add(record);
+            if (batch == null) collected.Add(record);
             if(analyses is not null) analyses[record]=analyzed;
             if(analyzed.StaticEffects.Count==0 && analyzed.DynamicEffects.Count==0) continue;
             var key=Text(record.Get("event_key"));
@@ -152,6 +158,10 @@ public sealed class EffectWindowBuilder(IReadOnlyDictionary<string,EvidenceObjec
             if(window is not null) windows.Add(window);
         }
         var ordinary=EffectWindowSet.Deduplicate(EffectWindowSet.Ordered(windows));
+        // A private live summary has normalized packet handles. Without the
+        // mandatory modifier no hit can create a combo window or rejection.
+        if (frozenRecords && !records.Any(row => row.Get("event_key") is EvidenceText { Value: ComboResourceContract.Modifier }))
+            return new(records, sourceHits, recordCache!.OrderSummary(ordinary)) { Analyses = analyses };
         var combo=ownsHits ? combos.BuildOwned(sourceHits,records) : combos.Build(sourceHits,records);
         // Summary ordinary windows already have immutable limits. Exact-hit combo windows
         // remain report-local; limit those without cloning every completed ordinary window.

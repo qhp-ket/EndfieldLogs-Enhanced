@@ -42,7 +42,7 @@ public static class EvidenceJson
         {
             return ParseReadOnly(JsonByteEncoding.DecodeUtf8(bytes.Span));
         }
-        return new Reader<Utf8Source>(new(bytes), readOnly: true).ReadDocument();
+        return new Reader<Utf8Source>(new(bytes.Span), readOnly: true).ReadDocument();
     }
 
     private interface JsonSource
@@ -53,6 +53,9 @@ public static class EvidenceJson
         string Slice(int start, int end);
         bool Matches(int index, string literal);
         bool TryHex(int index, out ushort value);
+        bool TryInteger(int start, int end, out long result);
+        double Real(int start, int end);
+        string Intern(int start, int end, Dictionary<string, EvidenceText> strings);
     }
     private readonly struct TextSource(string text) : JsonSource
     {
@@ -60,26 +63,48 @@ public static class EvidenceJson
         public char this[int index] => text[index];
         public bool HasBom => text.StartsWith('\ufeff');
         public string Slice(int start, int end) => text[start..end];
+        public bool TryInteger(int start, int end, out long result) => long.TryParse(text.AsSpan(start, end - start),
+            NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out result);
+        public double Real(int start, int end) => double.Parse(text.AsSpan(start, end - start), NumberStyles.Float, CultureInfo.InvariantCulture);
+        public string Intern(int start, int end, Dictionary<string, EvidenceText> strings) => InternShort(text.AsSpan(start, end - start), strings);
         public bool Matches(int index, string literal) => text.AsSpan(index).StartsWith(literal, StringComparison.Ordinal);
         public bool TryHex(int index, out ushort value) => ushort.TryParse(text.AsSpan(index, 4),
             NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
     }
-    private readonly struct Utf8Source(ReadOnlyMemory<byte> bytes) : JsonSource
+    private readonly ref struct Utf8Source(ReadOnlySpan<byte> input) : JsonSource
     {
+        private readonly ReadOnlySpan<byte> bytes = input;
         public int Length => bytes.Length;
-        public char this[int index] => (char)bytes.Span[index];
-        public bool HasBom => bytes.Span.StartsWith("\ufeff"u8);
-        public string Slice(int start, int end) => StrictResourceUtf8.GetString(bytes.Span[start..end]);
-        public bool TryHex(int index, out ushort value) => ushort.TryParse(bytes.Span.Slice(index, 4),
+        public bool TryInteger(int start, int end, out long result) => long.TryParse(bytes[start..end],
+            NumberStyles.AllowLeadingSign, CultureInfo.InvariantCulture, out result);
+        public double Real(int start, int end) => double.Parse(bytes[start..end], NumberStyles.Float, CultureInfo.InvariantCulture);
+        public string Intern(int start, int end, Dictionary<string, EvidenceText> strings)
+        {
+            Span<char> buffer = stackalloc char[96];
+            var length = StrictResourceUtf8.GetChars(bytes[start..end], buffer);
+            return InternShort(buffer[..length], strings);
+        }
+        public char this[int index] => (char)bytes[index];
+        public bool HasBom => bytes.StartsWith("\ufeff"u8);
+        public string Slice(int start, int end) => StrictResourceUtf8.GetString(bytes[start..end]);
+        public bool TryHex(int index, out ushort value) => ushort.TryParse(bytes.Slice(index, 4),
             NumberStyles.AllowHexSpecifier, CultureInfo.InvariantCulture, out value);
         public bool Matches(int index, string literal)
         {
             if (literal.Length > bytes.Length - index) return false;
-            var remaining = bytes.Span[index..];
+            var remaining = bytes[index..];
             for (var offset = 0; offset < literal.Length; offset++)
                 if (remaining[offset] != literal[offset]) return false;
             return true;
         }
+    }
+
+    private static string InternShort(ReadOnlySpan<char> text, Dictionary<string, EvidenceText> strings)
+    {
+        if (strings.GetAlternateLookup<ReadOnlySpan<char>>().TryGetValue(text, out var saved)) return saved.Value;
+        var value = text.ToString();
+        if (strings.Count < 8192) strings[value] = new(value);
+        return value;
     }
 
     // Immutable constants only: fixed capacity, no resource IDs or session history retained.
@@ -100,6 +125,13 @@ public static class EvidenceJson
         internal readonly Dictionary<string, EvidenceText> Strings = new(StringComparer.Ordinal);
         internal readonly ResourceFieldPool Fields = new();
         internal EvidenceValue Parse(string text) => new Reader<TextSource>(new(text), readOnly: true, context: this).ReadDocument();
+        internal EvidenceValue ParseUtf8(ReadOnlySpan<byte> bytes)
+        {
+            // Reject malformed bytes even where the syntax reader would fail
+            // before decoding the entire line. A JSONL reader never uses surrogate-pass.
+            StrictResourceUtf8.GetCharCount(bytes);
+            return new Reader<Utf8Source>(new(bytes), readOnly: true, context: this).ReadDocument();
+        }
         internal void Clear() { Strings.Clear(); Fields.Clear(); }
     }
 
@@ -135,12 +167,23 @@ public static class EvidenceJson
 
     private static bool ContainerValueEquals(EvidenceValue left, EvidenceValue right) => ReferenceEquals(left,right) || PythonEquals(left,right);
 
-    private sealed class Reader<TSource>(TSource text, bool preservePairs = false, bool readOnly = false, ReadOnlyContext? context = null)
-        where TSource : struct, JsonSource
+    private ref struct Reader<TSource> where TSource : struct, JsonSource, allows ref struct
     {
         private int index;
-        private readonly Dictionary<string, EvidenceText>? strings = readOnly ? context?.Strings ?? new(StringComparer.Ordinal) : null;
-        private readonly ResourceFieldPool? fieldPool = readOnly ? context?.Fields ?? new() : null;
+        private readonly TSource text;
+        private readonly bool preservePairs, readOnly;
+        private readonly Dictionary<string, EvidenceText>? strings;
+        private readonly ResourceFieldPool? fieldPool;
+
+        internal Reader(TSource text, bool preservePairs = false, bool readOnly = false, ReadOnlyContext? context = null)
+        {
+            this.text = text;
+            this.preservePairs = preservePairs;
+            this.readOnly = readOnly;
+            strings = readOnly ? context?.Strings ?? new(StringComparer.Ordinal) : null;
+            fieldPool = readOnly ? context?.Fields ?? new() : null;
+        }
+
         private string ResourceString(string value)
         {
             if (strings is null || value.Length > 96) return value;
@@ -192,7 +235,8 @@ public static class EvidenceJson
             {
                 Dictionary<string, EvidenceValue> fields = new(StringComparer.Ordinal);
                 List<KeyValuePair<string, EvidenceValue>>? pairs = preservePairs ? [] : null;
-                EvidenceObject Object() => new(fieldPool?.Store(fields) ?? fields) { SourcePairs = pairs };
+                var pool = fieldPool;
+                EvidenceObject Object() => new(pool?.Store(fields) ?? fields) { SourcePairs = pairs };
                 if (Take('}')) return Object();
                 var comma = -1;
                 while (true)
@@ -215,7 +259,8 @@ public static class EvidenceJson
             if (Take('['))
             {
                 List<EvidenceValue> items = [];
-                EvidenceArray Array() => readOnly ? FrozenEvidence.OwnParsedArray(items) : new(items);
+                var immutable = readOnly;
+                EvidenceArray Array() => immutable ? FrozenEvidence.OwnParsedArray(items) : new(items);
                 if (Take(']')) return Array();
                 var comma = -1;
                 while (true)
@@ -259,10 +304,9 @@ public static class EvidenceJson
                 if (index == exponent) index = exponentMarker;
                 else real = true;
             }
-            var number = text.Slice(start, index);
             if (real)
             {
-                var value = double.Parse(number, NumberStyles.Float, CultureInfo.InvariantCulture);
+                var value = text.Real(start, index);
                 if (readOnly)
                 {
                     if (value == 0) return BitConverter.DoubleToInt64Bits(value) < 0 ? NegativeZero : PositiveZero;
@@ -270,8 +314,9 @@ public static class EvidenceJson
                 }
                 return new EvidenceReal(value);
             }
-            var integer = BigInteger.Parse(number, CultureInfo.InvariantCulture);
-            return readOnly && integer >= -1 && integer <= 255 ? SmallIntegers[(int)integer + 1] : new EvidenceInteger(integer);
+            if (text.TryInteger(start, index, out var integer))
+                return readOnly && integer is >= -1 and <= 255 ? SmallIntegers[(int)integer + 1] : new EvidenceInteger(integer);
+            return new EvidenceInteger(BigInteger.Parse(text.Slice(start, index), CultureInfo.InvariantCulture));
         }
 
         [MethodImpl(MethodImplOptions.AggressiveOptimization)]
@@ -286,6 +331,8 @@ public static class EvidenceJson
                 var token = text[index++];
                 if (token == '"')
                 {
+                    if (value is null && strings is not null && index - 1 - content <= 96)
+                        return text.Intern(content, index - 1, strings);
                     var plain = text.Slice(content, index - 1);
                     return ResourceString(value is null ? plain : value.Append(plain).ToString());
                 }

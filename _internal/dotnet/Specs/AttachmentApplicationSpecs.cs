@@ -25,9 +25,9 @@ internal static partial class ResourceAttributionSpecs
         var signals = new ResourceSignals(squad);
         signals.Observe(2, Application(2, Guard, start:true));
         signals.Observe(3, Application(3, Guard) with { CapturedAtMs = 120 });
-        check(signals.Snapshot().Length == 0, "A paired start grants one layer even across two capture timestamps");
+        check(signals.Snapshot().Count == 0, "A paired start grants one layer even across two capture timestamps");
         for (int i = 4; i <= 6; i++) signals.Observe(i, Application(i, Guard));
-        check(signals.Snapshot().Length == 3, "Repeated grants within one operation survive a live snapshot");
+        check(signals.Snapshot().Count == 3, "Repeated grants within one operation survive a live snapshot");
         var guard = ResourceAllocation.Apply(Ordinary(Hit(Crush)), [
             Row(Guard, Other, 1, 5, uid:"1", end:100), Row(Guard, guardOwner, 2, 10),
             Row(Crush, "chr_admin", 7, 100, uid:"77", bb:"""{"count":4}""")
@@ -77,7 +77,7 @@ internal static partial class ResourceAttributionSpecs
             stream.Observe(6, Application(6, key, templateId:0));
             stream.Observe(7, Application(7, key, actor:"99"));
             var grants = stream.Snapshot();
-            check(grants.Length == 3 && Text(grants[0], "target_actor_id") == "9" &&
+            check(grants.Count == 3 && Text(grants[0], "target_actor_id") == "9" &&
                 Text(grants[1], "source_character_key") == Minghe && Text(grants[2], "source_character_key") == "",
                 $"Pair by target and source, skip snapshots and unnamed observations, preserve unknowns for {key}");
         }

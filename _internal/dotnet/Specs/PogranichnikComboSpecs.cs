@@ -29,6 +29,19 @@ internal static partial class ResourceAttributionSpecs
             return result.Totals.GetValueOrDefault(Provider);
         }
 
+        var fracture = Hit(Fracture, Other);
+        ((Dictionary<string, EvidenceValue>)fracture.Fields)["event_inst_id"] = new EvidenceText("88");
+        var paired = Ordinary(fracture) with
+        {
+            Hits = [Ordinary(fracture).Hits[0], .. new[] { 131, 138 }.Select(action =>
+                Ordinary(Hit(Cast, Actor, $$""" "event_owner_id":"3","action_id":{{action}}, """)).Hits[0])],
+            Totals = new Dictionary<string, double> { [Other] = 100000, [Actor] = 200000, ["chr_support"] = 84000 }
+        };
+        var meter = new EndfieldLogs.Core.Allocation.ContributionSources(paired.Hits, true);
+        var projected = ResourceAllocation.Apply(paired, Trigger(4, Fracture, Provider, 1, 30, 65), signals.Snapshot(), sources: meter);
+        check(Units(meter, projected, Provider, Fracture) == 4 && Units(meter, projected, Provider, Cast) == 4,
+            "Pogranichnik's two bonus slashes spend their own marker once, independently of fracture");
+
         foreach (var (rank, first, second, third) in new[] { (1,184,0,0), (2,169,177,0), (3,146,154,161), (4,123,131,138) })
         {
             var rows = Trigger(rank, rank % 2 == 0 ? Fracture : Crush, Provider, 1, 30, 65);

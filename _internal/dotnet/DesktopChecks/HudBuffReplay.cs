@@ -69,7 +69,7 @@ internal static class HudBuffReplay
             var snapshot = timers.Snapshot(clock.BuffTime(timestamp), team, front);
             var all = BuffRows.Select(snapshot, "all", 12);
             var rows = all.SkipWhile(x => x.Capacity > 0).ToArray();
-            var pinned = BuffRows.Select(snapshot, "none", 1, showEnemies: false);
+            var pinned = BuffRows.Select(snapshot, "none", 1, EnemyBuffFilter.None);
             if (!all.Take(all.Length - rows.Length).SequenceEqual(pinned) || rows.Any(x => x.Capacity > 0))
                 throw new InvalidDataException("特定监控未独立置顶");
             foreach (var row in pinned)

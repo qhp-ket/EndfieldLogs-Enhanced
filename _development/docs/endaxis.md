@@ -18,7 +18,7 @@
 - `AxisRules.cs` 载入干员和技能数值。`AxisPanel.cs` 用现有 ResourceFiles 读取武器和装备。规则仅在使用此功能时加载。
 - `AxisSimulation.cs` 调度输入、技力与主控，`AxisClock.cs` 处理动作帧和演出减速。`AxisCombat.cs` 结算命中、暴击和失衡，`AxisEffects.cs` 维护附着、异常和增益区间，`AxisAllocation.cs` 将有效增量交给 Core 的 LogMarginalAllocation。
 - `AxisSnapshot.cs` 生成通用分析快照并校验命中和贡献守恒。TimelineSkills 优先按释放实例归组延迟命中。技能名称、角色分轨、曲线、证据详情、敌方页面、伤害浮窗共用实战模块。工程没有输入日志，隐藏输入绑定和实战缺帧回退。主控标记和自动切人仅更新模拟器内部状态，不生成 `atb_events`。读取旧模拟快照时也跳过主控观测行。
-- `Desktop/Presentation/EndaxisWindow.cs` 管理工程、任务、结果和浮窗预览，`EndaxisWindow.Layout.cs` 布局并切换统计、事件、计算说明和导出说明。计算或切换方案会结束当前预览，保留本次导出的说明。战斗分析保留「战斗时间轴」「技能构成」「敌方数据」三个页面。
+- `Desktop/Presentation/EndaxisWindow.cs` 管理工程、任务、结果和浮窗预览，`EndaxisWindow.Layout.cs` 布局并切换统计、事件、计算说明和导出说明。计算或切换方案会结束当前预览，保留本次导出的说明。模拟报告与实战共用战斗时间轴页面。技能贡献构成采用模拟器的普通分配结果，只展示可识别的模拟来源。
 
 ## 数据与验证
 

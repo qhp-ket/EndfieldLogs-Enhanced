@@ -52,6 +52,8 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
     public void PublishHud(EvidenceObject message) { LoopbackWebSocketServer? socket; lock (gate) socket = activeSocket; socket?.PublishHud(message); }
     internal void RetainHud(HudModules active) { LoopbackWebSocketServer? socket; lock (gate) socket = activeSocket; socket?.RetainHud(active); }
     public string? ActiveTracePath { get { lock (gate) return activeArtifacts?.TraceFilePath; } }
+    public RecordedBattle? CompletedBattle { get { lock (gate) return activeArtifacts?.CompletedBattle; } }
+    public string? RecordingError { get { lock (gate) return activeArtifacts?.RecordingError; } }
     public bool Recording { get { lock (gate) return activeArtifacts?.Recording == true; } }
     public Task<CaptureRecordingPaths?> SetRecordingAsync(bool active, CancellationToken cancellationToken = default)
     {
@@ -66,12 +68,12 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         lock (gate) runtime = activeRuntime ?? throw new InvalidOperationException("抓包服务尚未运行");
         return runtime.RotateRecordingAsync(cancellationToken);
     }
-    public LiveAnalysisSubscription Subscribe(bool summary = true)
+    public LiveAnalysisSubscription Subscribe()
     {
-        lock (gate) return activeStreams?.Subscribe(summary) ?? throw new InvalidOperationException("Capture analysis is not running");
+        lock (gate) return activeStreams?.Subscribe() ?? throw new InvalidOperationException("Capture analysis is not running");
     }
-    public LiveAnalysisSubscription? TrySubscribe(bool summary = true)
-    { lock (gate) return activeStreams?.Subscribe(summary); }
+    public LiveAnalysisSubscription? TrySubscribe()
+    { lock (gate) return activeStreams?.Subscribe(); }
 
     // Resource loading, process discovery and native calls run away from the caller's UI thread.
     public Task RunAsync(Func<LiveSnapshotFrame, CancellationToken, ValueTask>? deliver = null,
@@ -99,12 +101,13 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
         using var subscription = deliver is null ? null : analysis.Subscribe();
         CaptureArtifacts? destination = null;
         using var recording = header is null ? new TraceRecording(line => { destination?.WriteTraceLine(line); analysis.FeedLine(line); }, null, identities)
-            : TraceRecording.CreateStructured(events => { destination?.WriteTraceEvents(events); analysis.FeedEvents(events); }, header, null, identities);
+            : TraceRecording.CreateLive(events => { analysis.FeedEvents(events); destination?.WriteTraceEvents(events); }, header, identities);
         recording.BuffChanged = Hud.Buff;
         recording.SkillStarted = Hud.SkillStarted;
         using var artifacts = new CaptureArtifacts(recording, options.GameExecutable, options.LogDirectory,
             options.DebugDirectory, diagnostic);
         destination = artifacts;
+        recording.BusinessObserved = artifacts.WriteEvent;
         if (options.RecordingOnStart && options.LogDirectory is not null) artifacts.SetRecording(true);
         RuntimeMetrics metrics = new();
         IReadOnlyList<DeviceInfo> devices = [];
@@ -143,7 +146,7 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
             }, recording, () => { analysis.Reset(); Hud.Reset(); }, value =>
             {
                 Hud.Observe(value);
-                artifacts.WriteEvent(value); sockets?.PublishEvent(value); onEvent?.Invoke(value);
+                sockets?.PublishEvent(value); onEvent?.Invoke(value);
             },
                 onSessionClosed: artifacts.CloseSession);
             CaptureRuntime runtime = new(flow, recording, backend.ObserveGame,
@@ -152,6 +155,7 @@ public sealed class GameCaptureService(ResourceFiles resources, GameCaptureOptio
                     lock (gate) status = snapshot;
                     var finalPath = !snapshot.Running ? artifacts.StatusFilePath : null;
                     if (finalPath is not null) shutdownStatusPath = finalPath;
+                    artifacts.CheckWriter();
                     if (!snapshot.Running) artifacts.SetRecording(false);
                     artifacts.WriteStatus(snapshot, metrics, devices, finalPath);
                     if (lastState != snapshot.Flow.State || lastRecording != artifacts.Recording)

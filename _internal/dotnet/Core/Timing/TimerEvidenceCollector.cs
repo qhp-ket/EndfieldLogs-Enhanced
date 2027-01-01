@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Text.RegularExpressions;
 using EndfieldLogs.Core.Ingestion;
 using EndfieldLogs.Core.Tracing;
@@ -18,7 +19,7 @@ public sealed class TimerEvidenceCollector
         Observe(lineNumber, markers, TraceFields.Extract(line), timestampMs);
     }
 
-    public void Observe(int evidenceIndex, TraceEvent item)
+    public void Observe(int evidenceIndex, BattleEvent item)
     {
         (string Marker, IReadOnlyDictionary<string, string> Fields)? observation = item.Type switch
         {

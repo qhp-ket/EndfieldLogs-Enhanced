@@ -15,6 +15,8 @@ internal abstract class TraceVolumeCodec(TraceHeader header)
         _ => throw new InvalidDataException("Unsupported trace version"),
     };
 
+    internal void ResumeSequence(long firstSequence) => lastSequence = firstSequence - 1;
+
     internal TraceEvent? Read(EvidenceObject row)
     {
         if (Decode(row) is not { } value) return null;

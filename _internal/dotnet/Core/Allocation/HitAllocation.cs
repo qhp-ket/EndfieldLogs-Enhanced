@@ -27,6 +27,9 @@ public sealed record AllocationEvidenceInput(ReportHitInput Hit, IReadOnlyList<E
 
 public sealed record ExternalEffectContribution(string Provider, double Rate, EvidenceObject? Evidence)
 {
+    internal string? SkillSource { get; init; }
+    public ExternalEffectContribution WithSkillSource(string key, string zone, ItemTerm term = default) =>
+        this with { SkillSource = SkillGains.Id(key, "", zone, term) };
     internal StatusCredit? Resource { get; init; }
     internal ItemGain Item { get; init; }
     internal ItemAmounts ItemFraction { get; init; }
@@ -111,6 +114,7 @@ public sealed class HitAllocation
     internal List<EvidenceObject> IgnoredEffects { get; } = [];
     internal EffectStackPolicy? StackPolicy { get; private set; }
     internal List<StatusCredit>? ResourceEffects { get; set; }
+    internal Dictionary<string, Dictionary<string, double>>? PersonalSources { get; set; }
     internal Dictionary<string, PersonalGain>? Gains { get; set; }
     internal double SiAttackIncluded { get; set; }
     internal bool InvalidNumericAllocation { get; set; }

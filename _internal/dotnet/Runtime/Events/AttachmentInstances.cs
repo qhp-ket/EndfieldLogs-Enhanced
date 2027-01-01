@@ -3,7 +3,7 @@ using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
 using static EndfieldLogs.Runtime.Tracing.TraceData;
 
-namespace EndfieldLogs.Runtime.Tracing;
+namespace EndfieldLogs.Runtime.Events;
 
 // The placeholder is shared across effects and targets. Never use it as a storage
 // key. One real UID anchors a refreshable group until replacement or removal.

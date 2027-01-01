@@ -1,6 +1,6 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Core.Ingestion;
-using EndfieldLogs.Core.Tracing;
 using static EndfieldLogs.Core.Resources.ResourceRules;
 
 namespace EndfieldLogs.Core.Resources;
@@ -13,17 +13,21 @@ internal sealed class AttachmentApplications
     private static bool GrantsLayer(string key) => Attachment(key) != null ||
         key is MoltenFlame.Energy or Typhoeus.Energy or Typhoeus.Ammo;
 
-    internal static EvidenceObject? NativeGrant(int line, TraceEvent item, IReadOnlyDictionary<string, string>? squad)
+    internal static EvidenceObject? NativeGrant(int line, BattleEvent item, IReadOnlyDictionary<string, string>? squad)
     {
         var data = item.Data;
         // A new lifecycle row already supplies the same grant, including its end evidence.
-        if (data.Get("buff_seq") is EvidenceInteger || !BuffApplication.ExplicitPlaceholder(data)) return null;
-        var key = Text(data, "template");
+        var applied = item.Grant;
+        if (applied.StartsInstance || !BuffApplication.ExplicitPlaceholder(data)) return null;
+        var key = applied.Template ?? "";
         if (!GrantsLayer(key)) return null;
-        var target = Text(data, "target_id");
-        var source = Text(data, "source_actor_id");
+        var target = applied.Target ?? "";
+        var source = applied.Actor ?? "";
         var owner = squad?.GetValueOrDefault(source) ?? ActorIdentity.CharacterKey(Text(data, "source")) ?? "";
-        return Grant(line, item.CapturedAtMs, key, target, owner);
+        var grant = Grant(line, item.CapturedAtMs, key, target, owner);
+        if (BuffApplication.GrantOrigin(data) is { } origin)
+            ((Dictionary<string, EvidenceValue>)grant.Fields)["_grant_origin"] = origin;
+        return grant;
     }
 
     // Only v1/v2 need to pair separately recorded lifecycle and creation rows.
@@ -31,7 +35,7 @@ internal sealed class AttachmentApplications
     private readonly Dictionary<Application, int> starts = [];
     private (string Session, long Operation) current;
 
-    internal EvidenceObject? MissingStart(int line, TraceEvent item, IReadOnlyDictionary<string, string>? squad)
+    internal EvidenceObject? MissingStart(int line, BattleEvent item, IReadOnlyDictionary<string, string>? squad)
     {
         var start = item.Type == "buff_start";
         var row = start ? item.Data : item.Data.Get("observation") as EvidenceObject;

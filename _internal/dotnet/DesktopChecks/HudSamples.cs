@@ -48,9 +48,10 @@ internal static class HudSamples
             Slot(i, ("id", id), ("name", label), ("maximum", max), ("value", value), ("quality", quality), ("timer", timer));
         EvidenceObject Buff(string name, string source, double seconds, int stack = 0, int layers = 0) => TraceData.Make(("name", name),
             ("target_key", stack == 0 ? "enemy" : "chr_0005_chen"),
-            ("enemy_bonus", stack == 0 && layers == 0), ("enemy_attachment", layers > 0),
+            ("from_party", true), ("enemy_bonus", stack == 0 && layers == 0), ("enemy_attachment", layers > 0),
             ("target", stack == 0 ? "敌方" : "陈千语"), ("source", source), ("stack_group", stack),
-            ("layer_count", layers), ("duration", stack == 0 && layers == 0 ? 15 : 20), ("remaining", seconds), ("code", "buff_test"));
+            ("layer_count", layers), ("duration", stack == 0 && layers == 0 ? 15 : 20), ("remaining", seconds),
+            ("code", layers > 0 ? "buff_common_energy_shard_attached_pulse" : "buff_test"));
         return module switch
         {
             "ultimate" => Message(HudStreams.Ultimate, "slots",

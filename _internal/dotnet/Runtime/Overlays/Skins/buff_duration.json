@@ -13,16 +13,6 @@
       ]
     },
     {
-      "key": "show_enemies",
-      "label": "敌方效果",
-      "type": "select",
-      "default": "on",
-      "options": [
-        { "value": "on", "label": "显示" },
-        { "value": "off", "label": "不显示" }
-      ]
-    },
-    {
       "key": "scope",
       "label": "我方效果",
       "type": "select",
@@ -45,6 +35,53 @@
         { "value": "2", "label": "2 号位" },
         { "value": "3", "label": "3 号位" },
         { "value": "4", "label": "4 号位" }
+      ]
+    },
+    {
+      "key": "enemy_groups",
+      "label": "敌方效果",
+      "type": "multiselect",
+      "default": ["abnormalities", "modifiers"],
+      "options": [
+        { "value": "attachments", "label": "附着" },
+        { "value": "abnormalities", "label": "异常" },
+        { "value": "modifiers", "label": "增减益" }
+      ]
+    },
+    {
+      "key": "enemy_attachments",
+      "label": "附着",
+      "type": "multiselect",
+      "default": ["fire", "cryst", "pulse", "natural", "physical"],
+      "options": [
+        { "value": "fire", "label": "灼热" },
+        { "value": "cryst", "label": "寒冷" },
+        { "value": "pulse", "label": "电磁" },
+        { "value": "natural", "label": "自然" },
+        { "value": "physical", "label": "物理（破防）" }
+      ]
+    },
+    {
+      "key": "enemy_abnormalities",
+      "label": "异常",
+      "type": "multiselect",
+      "default": ["fracture", "conduct", "corrosion"],
+      "options": [
+        { "value": "fracture", "label": "碎甲" },
+        { "value": "conduct", "label": "导电" },
+        { "value": "corrosion", "label": "腐蚀" },
+        { "value": "burning", "label": "燃烧" },
+        { "value": "frozen", "label": "冻结" }
+      ]
+    },
+    {
+      "key": "enemy_modifiers",
+      "label": "增减益",
+      "type": "multiselect",
+      "default": ["party"],
+      "options": [
+        { "value": "party", "label": "来自我方" },
+        { "value": "other", "label": "其他来源" }
       ]
     },
     {

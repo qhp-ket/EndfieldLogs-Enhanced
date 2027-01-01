@@ -20,14 +20,15 @@ public static class GzipMembers
         return JsonByteEncoding.Decode(result.GetBuffer().AsSpan(0, checked((int)result.Length)));
     }
 
-    internal static EvidenceValue ParseJson(byte[] data)
+    internal static EvidenceValue ParseJson(byte[] data, bool indexEntries = false)
     {
         // Resource archives normally contain one member. ISIZE is only a bounded
         // allocation hint: concatenation, padding and every trailer are still validated below.
         var hint = data.Length >= 18 ? BinaryPrimitives.ReadUInt32LittleEndian(data.AsSpan(data.Length - 4)) : 0;
         using MemoryStream result = new(hint <= 64 * 1024 * 1024 ? (int)hint : 0);
         DecompressTo(data, result);
-        return JsonByteEncoding.ParseReadOnly(result.GetBuffer().AsMemory(0, checked((int)result.Length)));
+        var json = result.GetBuffer().AsMemory(0, checked((int)result.Length));
+        return indexEntries ? DeferredEntries.FromJson(json) : JsonByteEncoding.ParseReadOnly(json);
     }
 
     private static void DecompressTo(byte[] data, MemoryStream result)

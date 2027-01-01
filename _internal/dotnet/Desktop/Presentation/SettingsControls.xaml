@@ -36,4 +36,22 @@
       </Setter.Value>
     </Setter>
   </Style>
+  <Style x:Key="AlgorithmSection" TargetType="Expander">
+    <Setter Property="Foreground" Value="{DynamicResource PageForeground}" />
+    <Setter Property="Template">
+      <Setter.Value>
+        <ControlTemplate TargetType="Expander">
+          <StackPanel>
+            <ContentPresenter ContentSource="Header" />
+            <ContentPresenter x:Name="Parameters" Visibility="Collapsed" />
+          </StackPanel>
+          <ControlTemplate.Triggers>
+            <Trigger Property="IsExpanded" Value="True">
+              <Setter TargetName="Parameters" Property="Visibility" Value="Visible" />
+            </Trigger>
+          </ControlTemplate.Triggers>
+        </ControlTemplate>
+      </Setter.Value>
+    </Setter>
+  </Style>
 </ResourceDictionary>

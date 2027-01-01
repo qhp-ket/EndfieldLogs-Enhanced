@@ -1,7 +1,7 @@
+using EndfieldLogs.Core.Events;
 using System.Collections.Immutable;
 using System.Collections.ObjectModel;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Allocation;
 
@@ -45,7 +45,7 @@ public sealed class InkObservationLog
             Append(InkObservation.FromLegacy(new(index, line)));
     }
 
-    public void Observe(int index, TraceEvent item)
+    public void Observe(int index, BattleEvent item)
     {
         if (item.Type is "damage" or "ink_release" or "blackboard_dynamic" or "blackboard_calculation" or "actor_mapping"
             || item.Type == "skill_cast" && item.Data.Get("phase") is EvidenceText { Value: "start" })

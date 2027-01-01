@@ -33,7 +33,7 @@ public sealed record ReportSourceInput(IReadOnlyList<EvidenceObject> Casts, IRea
             return row;
         }
         return new(stream.Skills.Casts.Select(Cast).ToArray(),
-            stream.Buffs.DynamicEvents.Select(row => (EvidenceObject)BuffEvidence.Hook(row.Evidence)).ToArray(),
+            includeDisplay ? stream.Buffs.DynamicEvents.Select(row => (EvidenceObject)BuffEvidence.Hook(row.Evidence)).ToArray() : [],
             includeDisplay ? stream.Buffs.AttributeRefreshEvents.Select(row => (EvidenceObject)BuffEvidence.Hook(row.Evidence)).ToArray() : [],
             includeDisplay ? stream.Packets.PoiseDamage.Select(row => BuffEvidence.Object(
                 ("ts_ms", new EvidenceInteger(row.TimestampMs)), ("line_no", new EvidenceInteger(row.LineNumber)),

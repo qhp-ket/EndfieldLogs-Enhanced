@@ -51,8 +51,9 @@ internal sealed class ResourceShareEditor : StackPanel
             DockPanel.SetDock(item, Dock.Right);
             row.Children.Add(item);
         }
+        Ui.SpaceLines(hint);
         hint.Opacity = .8;
-        hint.Margin = new(0, 5, 0, 4);
+        hint.Margin = new(0, 7, 0, 6);
         Children.Add(hint);
         Restore(initial);
 

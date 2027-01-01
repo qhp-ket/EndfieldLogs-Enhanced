@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -19,7 +19,7 @@ public static class StructuredLoadout
             Identity(row.Get("entity_id"));
         }
     }
-    public static void Accept(TraceEvent item, int evidenceIndex, LoadoutObservations state)
+    public static void Accept(BattleEvent item, int evidenceIndex, LoadoutObservations state)
     {
         if (item.Type == "loadout_group")
         {
@@ -35,7 +35,7 @@ public static class StructuredLoadout
             if (item.Data.Fields.ContainsKey("unplaced_equipment")) Identities(item.Data.Get("unplaced_equipment"));
         }
         else throw new InvalidDataException("Expected loadout event");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         if (item.Type == "loadout_group") state.BeginGroup(((EvidenceText)data.Get("reason")).Value, evidenceIndex, item.CapturedAtMs);
         else if (item.Type == "loadout_slot")
         {

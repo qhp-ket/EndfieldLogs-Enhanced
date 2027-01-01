@@ -17,14 +17,14 @@ internal sealed class Typhoeus(ResourceClock clock = default)
         or Actor + "_floating_attack3" or Actor + "_floating_attack4" or Actor + "_floating_attack5";
 
     private static readonly Origin Native = new([Actor]);
-    private readonly List<Origin> points = [];
-    private readonly Queue<Origin> arrows = [];
-    private readonly Dictionary<int,Origin> fields = [];
-    private readonly Dictionary<string,Origin> bursts = [];
-    private readonly Dictionary<string,string> forcedIds = [];
-    private readonly Dictionary<string,Origin> consumed = [];
-    private readonly InspirationGains gains = new();
-    private readonly Dictionary<string, double> shotRates = [];
+    private List<Origin> points = [];
+    private Queue<Origin> arrows = [];
+    private Dictionary<int,Origin> fields = [];
+    private Dictionary<string,Origin> bursts = [];
+    private Dictionary<string,string> forcedIds = [];
+    private Dictionary<string,Origin> consumed = [];
+    private InspirationGains gains = new();
+    private Dictionary<string, double> shotRates = [];
     private double stamp = -1, cast = -1;
     private int energyLine, ammoEnd;
     private bool volleyStarted;
@@ -170,7 +170,7 @@ internal sealed class Typhoeus(ResourceClock clock = default)
                 points.Clear();
                 // The permanent ammo counter uses Enhance. A reload only
                 // fills free slots and does not replace unused arrows.
-                while (arrows.Count < 4) arrows.Enqueue(combo);
+                while (arrows.Count < 4) arrows.Enqueue(combo with { Units = 1 });
                 break;
             case Ult or AirUlt:
                 volleyStarted = false;
@@ -179,7 +179,7 @@ internal sealed class Typhoeus(ResourceClock clock = default)
             case Ammo:
                 var total = Layers(Number(bb,"count"));
                 var amount = total > 0 ? total - arrows.Count : 1;
-                for (var i = 0; i < amount && arrows.Count < 4; i++) arrows.Enqueue(Native);
+                for (var i = 0; i < amount && arrows.Count < 4; i++) arrows.Enqueue(Native with { });
                 break;
             case ArrowField when combo != null && time - cast is >= 0 and <= 15000:
                 fields[(int)Number(row,"line_no")] = combo;
@@ -223,9 +223,24 @@ internal sealed class Typhoeus(ResourceClock clock = default)
             var basis = Number(calc?.Get("4") as EvidenceObject,"total_damage_rate");
             var total = Number(calc?.Get("13") as EvidenceObject,"total_damage_rate");
             var extra = total > basis && basis > 0 ? 1 - basis / total : 0;
-            bursts[uid] = Origin.Mix((arrow,1 - extra),(consumed.GetValueOrDefault(target),extra));
+            var layer = extra > 0 ? consumed.GetValueOrDefault(target) : null;
+            bursts[uid] = Origin.Mix((arrow,1 - extra),(layer,extra)) with { Spends = [arrow, layer] };
         }
         var rate = shotRates.GetValueOrDefault(Text(hit,"event_inst_id"));
-        return arrow != null && rate > 1 ? arrow with { Fraction = 1 - 1 / rate } : null;
+        return arrow != null && rate > 1 ? arrow with { Fraction = 1 - 1 / rate, SpendId = arrow } : null;
+    }
+
+    internal Typhoeus Fork()
+    {
+        var copy = (Typhoeus)MemberwiseClone();
+        copy.points = new(points);
+        copy.arrows = new(arrows);
+        copy.fields = new(fields);
+        copy.bursts = new(bursts);
+        copy.forcedIds = new(forcedIds);
+        copy.consumed = new(consumed);
+        copy.shotRates = new(shotRates);
+        copy.gains = gains.Fork();
+        return copy;
     }
 }

@@ -1,4 +1,5 @@
 using EndfieldLogs.Runtime.Vision;
+using EndfieldLogs.Core.Realtime;
 using System.Collections.ObjectModel;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
@@ -45,7 +46,8 @@ public sealed class OverlayFeed
     private readonly Dictionary<string, EvidenceObject> hud = [];
     private readonly string stream = Guid.NewGuid().ToString();
     private long sequence;
-    private EvidenceObject? live;
+    private EvidenceObject? live, waiting;
+    private VisionMember[] members = [];
     public EvidenceObject? Damage { get; private set; }
     public EvidenceObject? Combo => hud.GetValueOrDefault(HudStreams.Combo);
     public IEnumerable<EvidenceObject> Hud => hud.Values;
@@ -64,7 +66,7 @@ public sealed class OverlayFeed
         if (damageGate.Accept(message, "analysis_summary", 1))
         {
             live = (EvidenceObject)Capture(message);
-            if (!Historical) Present(live.Get("snapshot") as EvidenceObject, SettingsData.Empty(), live.Get("error"));
+            if (!Historical) PresentLive();
             return true;
         }
         if (hudGate.Accept(message, out var type))
@@ -79,10 +81,32 @@ public sealed class OverlayFeed
         Historical = true;
         Present((EvidenceObject)Capture(snapshot), SettingsData.Make(("mode", "history"), ("label", label)));
     }
+    // The capture roster can arrive before a report or survive a battle reset.
+    // It never replaces a completed result or a historical selection.
+    public void SetMembers(IReadOnlyList<VisionMember> squad)
+    {
+        if (members.SequenceEqual(squad)) return;
+        members = squad.ToArray();
+        var rows = members.Where(m => !string.IsNullOrWhiteSpace(m.CharacterKey)).Select(m =>
+            (EvidenceValue)SettingsData.Make(("slot", m.Slot), ("character_key", m.CharacterKey),
+                ("character_name", string.IsNullOrWhiteSpace(m.DisplayName) ? m.CharacterKey : m.DisplayName))).ToArray();
+        waiting = rows.Length == 0 ? null : (EvidenceObject)Capture(LiveReportProjection.Overlay(SettingsData.Make(
+            ("battle", SettingsData.Make(("total_damage", 0), ("total_dps", 0), ("duration_ms", 0), ("waiting_for_battle", true))),
+            ("loadout", new EvidenceArray(rows)))));
+        if (!Historical && EmptyLive) PresentLive();
+    }
+    private bool EmptyLive => live?.Get("snapshot") is not EvidenceObject snapshot ||
+        snapshot.Get("participants") is not EvidenceArray { Items.Count: > 0 };
+    private void PresentLive() => Present(waiting != null && EmptyLive ? waiting : live?.Get("snapshot") as EvidenceObject,
+        SettingsData.Empty(), live?.Get("error"));
     public void ReturnLive()
-    { Historical = false; Present(live?.Get("snapshot") as EvidenceObject, SettingsData.Empty(), live?.Get("error")); }
+    { Historical = false; PresentLive(); }
     public void ClearLive()
-    { live = null; if (!Historical) Present(null, SettingsData.Empty()); }
+    {
+        live = waiting = null;
+        members = [];
+        if (!Historical) Present(null, SettingsData.Empty());
+    }
     private void Present(EvidenceObject? snapshot, EvidenceObject source, EvidenceValue? error = null)
     {
         // The mailbox owns one recursively read-only capture. Live/history switches and

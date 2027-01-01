@@ -12,8 +12,8 @@ internal sealed class MifuKaitian(ResourceClock clock = default)
     internal const string Unlock = "buff_" + Skill;
     internal const string CrushCount = "buff_physical_crushed";
 
-    private readonly Dictionary<string, Origin?> strongest = [];
-    private readonly Dictionary<string, (double Time, int Count, Origin? Source)> pending = [];
+    private Dictionary<string, Origin?> strongest = [];
+    private Dictionary<string, (double Time, int Count, Origin? Source)> pending = [];
     private string owner = "", activeInstance = "";
     private bool chasing;
     private double? unlockEndLine;
@@ -70,7 +70,7 @@ internal sealed class MifuKaitian(ResourceClock clock = default)
                     && unlockEndLine is { } end && (end == 0 || clock.Order(Number(row, "line_no")) < end))
                 {
                     // Unknown tied targets retain their share in the denominator.
-                    active = Origin.Mix(strongest.Values.Select(source => (source, 1d / strongest.Count)).ToArray());
+                    active = Origin.Mix(strongest.Values.Select(source => (source, 1d / strongest.Count)).ToArray()) with { Units = maximum };
                 }
                 strongest.Clear();
                 unlockEndLine = null;
@@ -89,5 +89,13 @@ internal sealed class MifuKaitian(ResourceClock clock = default)
         }
         return active != null && key == Skill && Number(hit, "action_id") == 55
             && Text(hit, "event_inst_id") == activeInstance ? active : null;
+    }
+
+    internal MifuKaitian Fork()
+    {
+        var copy = (MifuKaitian)MemberwiseClone();
+        copy.strongest = new(strongest);
+        copy.pending = new(pending);
+        return copy;
     }
 }

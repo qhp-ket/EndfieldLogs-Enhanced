@@ -33,7 +33,7 @@ internal sealed class UpdateCoordinator : IDisposable
     internal bool Retry { get; private set; }
     internal bool Available => Root != null;
     internal bool CanInstall => Available && (Release?.Options.Length > 0 || retryPath != null);
-    internal DownloadStatus Status { get; private set; } = new("尚未检查更新");
+    internal DownloadStatus Status { get; private set; } = new("");
 
     internal UpdateCoordinator(SettingsStore settings, Action<string> notify,
         Func<string, string, CancellationToken, Task<ReleaseUpdate?>>? query,
@@ -41,7 +41,7 @@ internal sealed class UpdateCoordinator : IDisposable
     {
         this.settings = settings;
         this.notify = notify;
-        this.query = query ?? ((current, ignored, token) => ReleaseUpdates.CheckAsync(current, ignored, token));
+        this.query = query ?? ((current, ignored, token) => ReleaseUpdates.CheckAsync(current, ignored, token, mirror: settings.Current.UpdateMirror));
         this.install = install;
         this.occupied = occupied;
     }
@@ -74,7 +74,6 @@ internal sealed class UpdateCoordinator : IDisposable
             if (disposed) return;
             if (result?.Version == settings.Current.IgnoredUpdateVersion.TrimStart('v')) result = null;
             SetRelease(result);
-            if (result != null) notify(Status.Phase);
         }
         catch (Exception error)
         {
@@ -125,6 +124,7 @@ internal sealed class UpdateCoordinator : IDisposable
         retryPath = local ?? retryPath;
         var path = retryPath;
         var release = Release;
+        var mirror = settings.Current.UpdateMirror;
         using var source = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
         transfer = source;
         Show(UpdatePhase.Downloading, "正在准备更新…");
@@ -136,7 +136,7 @@ internal sealed class UpdateCoordinator : IDisposable
         });
         try
         {
-            var result = await Task.Run(() => UpdateDownload.PrepareAsync(root, Version, release, path, reporter, source.Token));
+            var result = await Task.Run(() => UpdateDownload.PrepareAsync(root, Version, release, path, reporter, source.Token, mirror));
             if (disposed || source.IsCancellationRequested)
             {
                 await CleanupAsync(result);

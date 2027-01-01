@@ -19,8 +19,17 @@ public static class EffectWindowSet
         _ when !CatalogValues.Truth(value) => BigInteger.Zero, _ => throw new InvalidCastException("Invalid window coordinate"),
     };
 
-    public static IReadOnlyList<EvidenceObject> Ordered(IEnumerable<EvidenceObject> windows) => windows.OrderBy(window => Int(window.Get("start_ts_ms")))
-        .ThenBy(window => Int(window.Get("line_no"))).ToArray();
+    public static IReadOnlyList<EvidenceObject> Ordered(IEnumerable<EvidenceObject> windows)
+    {
+        var rows = windows.ToArray();
+        for (var i = 1; i < rows.Length; i++)
+        {
+            var order = Int(rows[i - 1].Get("start_ts_ms")).CompareTo(Int(rows[i].Get("start_ts_ms")));
+            if (order < 0 || order == 0 && Int(rows[i - 1].Get("line_no")) <= Int(rows[i].Get("line_no"))) continue;
+            return rows.OrderBy(window => Int(window.Get("start_ts_ms"))).ThenBy(window => Int(window.Get("line_no"))).ToArray();
+        }
+        return rows;
+    }
 
     public static IReadOnlyList<EvidenceObject> Deduplicate(IEnumerable<EvidenceObject> windows)
     {
@@ -87,6 +96,12 @@ public static class EffectWindowSet
         updated["duration_ms"] = new EvidenceInteger(BigInteger.Max(end - start, BigInteger.One));
         return new(updated);
     }
+
+    internal static bool SameStart(EvidenceObject a, EvidenceObject b) => Int(a.Get("start_ts_ms")) == Int(b.Get("start_ts_ms"));
+
+    internal static IEnumerable<int> OrderLimitedIndices(IReadOnlyList<EvidenceObject> windows, int start) =>
+        Enumerable.Range(start, windows.Count - start).OrderBy(i => Int(windows[i].Get("start_ts_ms")))
+            .ThenBy(i => EffectStackPolicy.Text(windows[i].Get("event_key")), PythonDisplay.CodePointComparer);
 
     internal static IReadOnlyList<EvidenceObject> OrderLimited(IEnumerable<EvidenceObject> windows)
         => windows.OrderBy(window => Int(window.Get("start_ts_ms")))

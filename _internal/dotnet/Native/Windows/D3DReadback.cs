@@ -73,7 +73,12 @@ public sealed unsafe class D3DReadback : IDisposable
         ((IDisposable)mapped).Dispose(); mapped = null;
         ((delegate* unmanaged[Stdcall]<nint, nint, uint, void>)Slot(context, 15))(context, staging, 0);
     }
-    public void Dispose() { Unmap(); Release(ref staging); Release(ref context); Release(ref device); }
+    public void ReleaseStaging()
+    {
+        if (mapped is not null) throw new InvalidOperationException("上一帧仍在读取");
+        Release(ref staging); size = default;
+    }
+    public void Dispose() { Unmap(); ReleaseStaging(); Release(ref context); Release(ref device); }
     private static nint Slot(nint value, int index) => (*(nint**)value)[index];
     private static void Release(ref nint value) { if (value != 0) Marshal.Release(value); value = 0; }
     [StructLayout(LayoutKind.Sequential)] private struct TextureDescription

@@ -82,10 +82,11 @@ internal static class VisionCaptureProbe
                     backend.Dispose();
                     Require(pixels.At(lease.Client.X + 30, lease.Client.Y + 30, 1) > 150, "lease_survives_backend_close");
                     lease.Dispose(); lease.Dispose();
+                    Require(captureItems?.HasIdleDevice != true, "outstanding_lease_never_cached");
                     try { _ = pixels.At(0, 0, 0); throw new InvalidOperationException("released pixels remained accessible"); }
                     catch (ObjectDisposedException) { result["lease_invalidated"] = true; }
                     result["forced_gc"] = !naturalLifetime;
-                    result["capture_owner"] = reuseItem ? "shared target, recreated device/pool/session"
+                    result["capture_owner"] = reuseItem ? "shared target and bounded idle device, recreated pool/session"
                         : reuseDevice ? "shared device, recreated target/pool/session" : "recreated device/target/pool/session";
                     void Collect() { if (!naturalLifetime) { GC.Collect(); GC.WaitForPendingFinalizers(); GC.Collect(); } }
                     List<object> samples = [];
@@ -106,6 +107,7 @@ internal static class VisionCaptureProbe
                     Sample("warmup_complete", 6);
                     var initializedTypes = HandleTypes();
                     var initializedItems = captureItems?.CreatedCount;
+                    var initializedReuses = captureItems?.DeviceReuses;
                     for (var cycle = 0; cycle < 6; cycle++) { using D3DReadback graphics = new(); }
                     Collect(); await Task.Delay(250); var graphicsOnlyHandles = Process.GetCurrentProcess().HandleCount;
                     Sample("graphics_only_complete", 6);
@@ -125,8 +127,16 @@ internal static class VisionCaptureProbe
                     Collect(); await Task.Delay(2000); Collect(); var finalHandles = Process.GetCurrentProcess().HandleCount;
                     Sample("settled", measuredCycles);
                     result["repeated_capture"] = new { cycles = 6 + measuredCycles, warmHandles, initializedHandles, graphicsOnlyHandles, finalHandles,
-                        settledDelta = finalHandles - graphicsOnlyHandles, initializedItems, finalItems = captureItems?.CreatedCount, initializedTypes, finalTypes = HandleTypes(), samples };
-                    if (captureItems is not null) Require(captureItems.CreatedCount == initializedItems && captureItems.HasItem, "restart_reuses_capture_item");
+                        settledDelta = finalHandles - graphicsOnlyHandles, initializedItems, finalItems = captureItems?.CreatedCount,
+                        initializedReuses, finalReuses = captureItems?.DeviceReuses, initializedTypes, finalTypes = HandleTypes(), samples };
+                    if (captureItems is not null)
+                    {
+                        Require(captureItems.CreatedCount == initializedItems && captureItems.HasItem, "restart_reuses_capture_item");
+                        Require(captureItems.DeviceReuses == initializedReuses + measuredCycles && captureItems.HasIdleDevice,
+                            "restart_reuses_idle_device");
+                        await CheckIdleDevice(hwnd, Require);
+                        result["bounded_idle_device"] = true;
+                    }
                     var resourcesBounded = finalHandles - graphicsOnlyHandles <= 8;
 
                     var regions = Enumerable.Range(0, 4).Select(i => new HudSlotRegions(new(.06 + i * .22, .22, .14, .025),
@@ -273,6 +283,29 @@ internal static class VisionCaptureProbe
             Paint(new(.9, .9, .02, .02), Pulse ? Colors.Silver : Colors.DimGray);
         }
     }
+    private static async Task CheckIdleDevice(nint hwnd, Action<bool, string> require)
+    {
+        using WgcCaptureItemCache cache = new(TimeSpan.FromMilliseconds(500));
+        async Task Cycle(bool hold)
+        {
+            using WgcCaptureBackend capture = new(cache);
+            capture.SetTarget(hwnd);
+            if (hold) await Task.Delay(650); // The first idle timer must not release the active device.
+            using (await Next(capture, true, 800)) { }
+        }
+        await Cycle(false);
+        require(cache.HasIdleDevice, "idle_after_stop");
+        await Cycle(true);
+        require(cache.DeviceReuses == 1, "checkout_before_expiry");
+        var wait = Stopwatch.StartNew();
+        while (cache.HasIdleDevice && wait.ElapsedMilliseconds < 3000) await Task.Delay(50);
+        require(!cache.HasIdleDevice && cache.HasItem, "expire_device_only");
+        await Cycle(false);
+        require(cache.HasIdleDevice && cache.DeviceReuses == 1, "new_device_after_expiry");
+        cache.Clear();
+        require(!cache.HasItem && !cache.HasIdleDevice, "target_change_drops_idle_device");
+    }
+
     private static async Task<VisionCaptureFrame> Next(WgcCaptureBackend backend, bool blue, int minimumWidth = 0)
     {
         var began = Stopwatch.StartNew();

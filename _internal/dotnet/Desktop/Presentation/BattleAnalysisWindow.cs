@@ -30,6 +30,7 @@ internal sealed partial class BattleAnalysisWindow : Window
     private readonly TextBlock fallbackStatus = Ui.Text("固定起止回退已开启");
     internal ContributionCompositionPage CompositionPage { get; }
     internal SkillCompositionPage SkillsPage { get; }
+    internal SkillCompositionPage SkillContributionsPage { get; }
     private readonly TimelineScrollViewer diagramScroll = new() { HorizontalScrollBarVisibility = ScrollBarVisibility.Auto, VerticalScrollBarVisibility = ScrollBarVisibility.Auto };
     internal ScrollViewer DiagramScroll => diagramScroll;
     internal BattleTimeline Timeline => timeline;
@@ -98,10 +99,13 @@ internal sealed partial class BattleAnalysisWindow : Window
         timeline.LabelWidthChanged += plot.SetLabelWidth;
         timeline.ReferenceChanged += plot.SetReference; plot.ReferenceChanged += timeline.SetReference;
         pages.Items.Add(new TabItem { Header = "战斗时间轴", Content = timelinePage });
-        SkillsPage = new(snapshot); tables.Attach("skills", SkillsPage.Table);
-        pages.Items.Add(new TabItem { Header = "技能构成", Content = SkillsPage });
+        SkillsPage = new(snapshot); tables.Attach("skill_damage", SkillsPage.Table);
+        pages.Items.Add(new TabItem { Header = "技能伤害构成", Content = SkillsPage });
+        SkillContributionsPage = new(snapshot, true, resources);
+        tables.Attach("skill_contributions", SkillContributionsPage.Table);
+        pages.Items.Add(new TabItem { Header = "技能贡献构成", Content = SkillContributionsPage });
         CompositionPage = new(snapshot, resources);
-        pages.Items.Add(new TabItem { Header = "武器装备贡献", Content = CompositionPage });
+        pages.Items.Add(new TabItem { Header = "武器装备贡献明细", Content = CompositionPage });
         EnemyPage = new(snapshot, timeline.Enemies); pages.Items.Add(new TabItem { Header = "敌方数据", Content = EnemyPage });
         if (snapshot.Get("axis_resources") is EvidenceArray)
         {

@@ -13,8 +13,8 @@ namespace EndfieldLogs.Desktop.Vision;
 public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
 {
     private readonly object gate = new();
-    private readonly D3DReadback readback;
-    private readonly IDirect3DDevice device;
+    private D3DReadback? readback;
+    private IDirect3DDevice? device;
     private readonly WgcCaptureItemCache captureItems;
     private readonly bool ownsItems;
     private GameWindows? discovery;
@@ -27,7 +27,7 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
     private long window, nextId, latestId;
     private uint windowThread, windowProcess;
     private double received;
-    private bool disposed, leased, targetClosed;
+    private bool disposed, leased, targetClosed, canReuse, captureStopped;
     private Exception? failure;
     private long resized, undersized;
     internal object Diagnostics { get { lock (gate) return new { receivedFrames = nextId, resized, undersized, size.Width, size.Height, targetClosed, window }; } }
@@ -38,10 +38,14 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
     {
         this.captureItems = captureItems; this.ownsItems = ownsItems;
         if (!GraphicsCaptureSession.IsSupported()) throw new PlatformNotSupportedException("系统不支持 Windows Graphics Capture");
-        readback = new();
+    }
+
+    private void OpenDevice(D3DReadback source)
+    {
+        readback = source;
         nint inspectable = 0;
-        try { inspectable = readback.CreateInspectableDevice(); device = MarshalInterface<IDirect3DDevice>.FromAbi(inspectable); }
-        catch { readback.Dispose(); throw; }
+        try { inspectable = source.CreateInspectableDevice(); device = MarshalInterface<IDirect3DDevice>.FromAbi(inspectable); }
+        catch { CloseDevice(); throw; }
         finally { if (inspectable != 0) Marshal.Release(inspectable); }
     }
     public VisionTargets Discover(string game)
@@ -54,25 +58,47 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
     {
         ObjectDisposedException.ThrowIf(disposed, this);
         CloseTarget();
-        if (target is null) { captureItems.Clear(); return; }
+        if (target is null)
+        {
+            captureItems.Clear();
+            lock (gate) if (!ownsItems && !leased) CloseDevice();
+            return;
+        }
         try
         {
             item = captureItems.Get(target.Value, out size);
             if (size.Width <= 0 || size.Height <= 0) throw new InvalidOperationException("游戏窗口尺寸无效");
-            var thread = GetWindowThreadProcessId((nint)target.Value, out var process);
-            if (thread == 0) throw new InvalidOperationException("游戏窗口已关闭");
-            pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
-            session = pool.CreateCaptureSession(item); session.IsCursorCaptureEnabled = false;
-            // Match Qt's WGC backend: disable the colored capture border on each
-            // new session, including replacements after a target resize.
-            var sessionPointer = MarshalInspectable<GraphicsCaptureSession>.FromManaged(session);
-            try { CaptureSessionOptions.TryDisableBorder(sessionPointer); }
-            finally { Marshal.Release(sessionPointer); }
-            lock (gate) { window = target.Value; windowThread = thread; windowProcess = process; targetClosed = false; failure = null; }
-            pool.FrameArrived += OnFrame;
-            session.StartCapture();
+            var cached = readback is null ? captureItems.TakeDevice(item) : null;
+            try
+            {
+                if (readback is null) OpenDevice(cached ?? new());
+                StartSession(target.Value);
+            }
+            catch (Exception error) when (cached is not null && error is COMException or InvalidOperationException or ArgumentException)
+            {
+                // A driver reset while idle must not prevent a fresh capture.
+                CloseTarget(); CloseDevice();
+                item = captureItems.Get(target.Value, out size);
+                OpenDevice(new());
+                StartSession(target.Value);
+            }
         }
         catch { captureItems.Invalidate(item); CloseTarget(); throw; }
+    }
+
+    private void StartSession(long target)
+    {
+        var thread = GetWindowThreadProcessId((nint)target, out var process);
+        if (thread == 0) throw new InvalidOperationException("游戏窗口已关闭");
+        pool = Direct3D11CaptureFramePool.CreateFreeThreaded(device!, DirectXPixelFormat.B8G8R8A8UIntNormalized, 2, size);
+        session = pool.CreateCaptureSession(item!); session.IsCursorCaptureEnabled = false;
+        // Disable the colored capture border on every new session, including resize and retry.
+        var sessionPointer = MarshalInspectable<GraphicsCaptureSession>.FromManaged(session);
+        try { CaptureSessionOptions.TryDisableBorder(sessionPointer); }
+        finally { Marshal.Release(sessionPointer); }
+        lock (gate) { window = target; windowThread = thread; windowProcess = process; targetClosed = false; failure = null; }
+        pool.FrameArrived += OnFrame;
+        session.StartCapture();
     }
     private void OnFrame(Direct3D11CaptureFramePool sender, object args)
     {
@@ -116,6 +142,7 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
             if (failure is not null) throw new InvalidOperationException("WGC 帧接收失败", failure);
             if (leased) throw new InvalidOperationException("上一帧仍在读取");
             var frame = latest; latest = null; if (frame is null) return null;
+            canReuse = false;
             try
             {
                 var content = frame.ContentSize;
@@ -138,7 +165,7 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
                     Marshal.ThrowExceptionForHR(Marshal.QueryInterface(surface, in accessIid, out access));
                     var textureIid = new Guid("6f15aaf2-d208-4e89-9ab4-489535d34f9c");
                     Marshal.ThrowExceptionForHR(((delegate* unmanaged[Stdcall]<nint, Guid*, nint*, int>)(*(nint**)access)[3])(access, &textureIid, &texture));
-                    if (!readback.TryMap(texture, content.Width, content.Height, out var memory, out var stride)) { undersized++; return null; }
+                    if (!readback!.TryMap(texture, content.Width, content.Height, out var memory, out var stride)) { undersized++; return null; }
                     var pixels = new VisionPixels(memory, content.Width, content.Height, stride);
                     var client = GameWindows.ClientInFrame((nint)window, content.Width, content.Height);
                     leased = true;
@@ -153,8 +180,10 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
     {
         lock (gate)
         {
-            if (!leased) return; readback.Unmap(); leased = false;
-            if (disposed) CloseDevice();
+            if (!leased) return;
+            readback!.Unmap(); leased = false;
+            if (captureStopped) CloseDevice();
+            else if (!disposed && !targetClosed) canReuse = true;
         }
     }
     private void CloseTarget()
@@ -162,6 +191,7 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
         GraphicsCaptureSession? oldSession; Direct3D11CaptureFramePool? oldPool;
         lock (gate)
         {
+            canReuse = false;
             oldSession = session; oldPool = pool; item = null; session = null; pool = null;
             latest?.Dispose(); latest = null; window = 0; windowThread = windowProcess = 0; targetClosed = true; failure = null;
         }
@@ -174,21 +204,35 @@ public sealed unsafe class WgcCaptureBackend : IVisionCaptureBackend
     }
     public void Dispose()
     {
-        lock (gate) { if (disposed) return; disposed = true; }
-        try { CloseTarget(); }
+        GraphicsCaptureItem? owner;
+        lock (gate)
+        {
+            if (disposed) return;
+            disposed = true;
+            owner = !ownsItems && !leased && canReuse && !targetClosed && failure is null ? item : null;
+        }
+        var closed = false;
+        try { CloseTarget(); closed = true; }
         finally
         {
             if (ownsItems) captureItems.Dispose();
-            lock (gate) if (!leased) CloseDevice();
+            lock (gate)
+            {
+                captureStopped = true;
+                if (!leased) CloseDevice(closed ? owner : null);
+            }
         }
     }
-    private void CloseDevice()
+    private void CloseDevice(GraphicsCaptureItem? owner = null)
     {
-        try { device.Dispose(); }
-        finally
+        var wrapper = device; var native = readback;
+        device = null; readback = null;
+        try
         {
-            readback.Dispose();
+            wrapper?.Dispose();
+            if (owner is not null && native is not null && captureItems.ReturnDevice(owner, native)) native = null;
         }
+        finally { native?.Dispose(); }
     }
     [DllImport("user32.dll")] private static extern uint GetWindowThreadProcessId(nint window, out uint process);
 }

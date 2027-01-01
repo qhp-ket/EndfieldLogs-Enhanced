@@ -11,6 +11,7 @@ using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.History;
+using EndfieldLogs.Runtime.Realtime;
 using EndfieldLogs.Runtime.Services;
 using EndfieldLogs.Desktop.Overlays;
 
@@ -36,7 +37,7 @@ internal sealed partial class MainWindow : Window
     private readonly RuntimeLog runtimeLog;
     private string? lastServiceState;
     private EvidenceObject? liveSnapshot;
-    private string? lastError;
+    private string? lastError, lastRecordingError;
     private UpdateHost? updateHost;
     private bool preparingUpdate;
     private readonly HashSet<Task> pendingTasks = [];
@@ -55,7 +56,14 @@ internal sealed partial class MainWindow : Window
         runtimeLog = new(Path.Combine(settings.Context.ApplicationRoot, ".dev-gui", "logs", "runtime.log"));
         updates = new(settings, Notify, installing: InstallAsync, occupied: () => ServicesBusy);
         if (update != null) ShowActivated = false;
-        Title = "Endfield Logs - Enhanced"; Width = 1200; Height = 800; MinWidth = 780; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterScreen;
+        const string caption = "Endfield Logs - Enhanced";
+        Title = caption;
+        updates.VersionChanged += version =>
+        {
+            Title = version == null ? caption : $"{caption}  ·  发现新版 {version}，请前往设置更新";
+            if (version != null) Log(updates.Status);
+        };
+        Width = 1200; Height = 800; MinWidth = 780; MinHeight = 500; WindowStartupLocation = WindowStartupLocation.CenterScreen;
         capture = captureFactory?.Invoke(settings) ?? new(resources, settings);
         independent = independentFactory?.Invoke(settings, capture.SetStreams, QueueNotice) ?? ServiceComposition.Independent(settings, capture.SetStreams, QueueNotice);
         overlays = new(settings, QueueNotice);
@@ -93,6 +101,7 @@ internal sealed partial class MainWindow : Window
         Navigation.PageChanged += key => { if (key == MainPage.History) Track(history.RefreshAsync()); };
         ApplySettings();
         InitializeShell();
+        capture.DispatchSummaries(new DispatcherSynchronizationContext(Dispatcher, DispatcherPriority.Render), PresentSummary);
         independent.SetRequirements(["analysis_summary"]);
         timer = new DispatcherTimer(TimeSpan.FromMilliseconds(100), DispatcherPriority.Background, (_, _) => Poll(), Dispatcher);
         Loaded += (_, _) =>
@@ -180,6 +189,18 @@ internal sealed partial class MainWindow : Window
         ApplyResourceSettings();
     }
 
+    private void PresentSummary(LiveSnapshotFrame frame)
+    {
+        if (closing || preparingUpdate) return;
+        try
+        {
+            liveSnapshot = frame.Snapshot;
+            overlays.Receive(frame.ToEvidence());
+            if (history.DisplayedKey is null) summary.SetSnapshot(liveSnapshot);
+        }
+        catch (Exception error) { Log("实时简报刷新失败", error); }
+    }
+
     // At most one queued UI operation. Read the latest state when the dispatcher is ready.
     private void ScheduleVisual()
     {
@@ -236,6 +257,8 @@ internal sealed partial class MainWindow : Window
             foreach (var line in state.Diagnostics) Log(line);
             if (state.Error is { Length: > 0 } error && error != lastError) Notify("抓包故障：" + error);
             lastError = state.Error;
+            if (state.RecordingError is { } failure && failure != lastRecordingError) Notify(failure);
+            lastRecordingError = state.RecordingError;
             captureButton.Content = state.Stopping ? "正在停止…" : state.Running ? "停止抓包" : "启动抓包"; captureButton.IsEnabled = !state.Stopping;
             newRecordingButton.Content = state.Recording ? "停止记录" : "开始记录";
             newRecordingButton.IsEnabled = !rotatingRecording && state.Running && !state.Stopping && state.Status?.Running == true;
@@ -245,15 +268,19 @@ internal sealed partial class MainWindow : Window
                 : state.Status is { } status ? $"抓包：{status.Flow.State}  ·  已收 {status.PacketsSeen:N0} 包  ·  丢弃 {status.QueueDrops:N0}" : "正在启动抓包…";
             Home.UpdateCapture(state);
             if (state.Running)
-            { independent.SetSession(state.Status?.Flow.SessionId); independent.SetMembers(state.Members); independent.Calibrate(capture); _ = independent.SetRecording(state.Recording, state.TracePath); }
+            {
+                overlays.Feed.SetMembers(state.Members);
+                independent.SetSession(state.Status?.Flow.SessionId);
+                independent.SetMembers(state.Members);
+                independent.Calibrate(capture);
+                _ = independent.SetRecording(state.Recording, state.TracePath);
+            }
             else if (wasRunning)
             {
                 independent.CaptureStopped(); Track(history.RefreshAsync());
                 liveSnapshot = null; overlays.ClearLive(); if (history.DisplayedKey is null) summary.SetSnapshot(null);
             }
             wasRunning = state.Running;
-            foreach (var frame in state.Frames.Where(frame => frame.Type == "analysis_summary"))
-            { liveSnapshot = frame.Snapshot; overlays.Receive(frame.ToEvidence()); if (history.DisplayedKey is null) summary.SetSnapshot(liveSnapshot); }
             var services = independent.Poll();
             visionSettings?.Refresh();
             PresentVisual(services.ComboSnapshot);
@@ -266,6 +293,8 @@ internal sealed partial class MainWindow : Window
             var serviceState = $"抓包 {(state.Running ? state.Status?.Flow.State.ToString() ?? "正在启动" : "已停止")}；记录 {(state.Recording ? "记录中" : "未记录")}；输入 {inputState}；图像识别 {services.VisualStatus}";
             if (serviceState != lastServiceState) { Log(serviceState); lastServiceState = serviceState; }
             var notifications = history.Drain();
+            var follow = history.FollowRecordingAsync(state.Recording ? capture.CompletedBattle : null);
+            if (!follow.IsCompletedSuccessfully) Track(follow);
             foreach (var update in notifications)
             {
                 foreach (var errorText in update.Errors) Notify(errorText);
@@ -286,13 +315,15 @@ internal sealed partial class MainWindow : Window
     {
         if (cleaned) return;
         args.Cancel = true; if (closing) return; closing = true; timer.Stop(); IsEnabled = false;
-        shell?.Dispose(); var updateCleanup = updates.ShutdownAsync();
-        independent.VisualChanged -= ScheduleVisual;
-        visionSettings?.Close();
-        axisWindow?.Close();
-        foreach (var window in analysisWindows.ToArray()) window.Close();
+        closeRequests.Clear();
         try
         {
+            shell?.Dispose();
+            var updateCleanup = updates.ShutdownAsync();
+            independent.VisualChanged -= ScheduleVisual;
+            visionSettings?.Close();
+            axisWindow?.Close();
+            foreach (var window in analysisWindows.ToArray()) window.Close();
             history.Dispose();
             overlays.Dispose();
             await Task.WhenAll(updateCleanup, independent.DisposeAsync().AsTask(), capture.DisposeAsync().AsTask());

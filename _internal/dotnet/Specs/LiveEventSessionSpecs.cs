@@ -19,7 +19,7 @@ internal static class LiveEventSessionSpecs
     private static void Wait(ManualResetEventSlim barrier)
     { if (!barrier.Wait(TimeSpan.FromSeconds(15))) throw new TimeoutException("Structured session barrier"); }
     private static LiveBattleSession Session(Func<LiveEventCalculation> factory, LiveSessionOptions? options = null) =>
-        new(() => (_, _, _, _) => throw new InvalidOperationException("Structured input used the legacy calculator"),
+        new(() => (_, _, _) => throw new InvalidOperationException("Structured input used the legacy calculator"),
             options, eventCalculatorFactory: factory);
     private static TraceEvent Event(int seq, long timestamp, string type, string data)
     {
@@ -49,7 +49,7 @@ internal static class LiveEventSessionSpecs
     private static void SuffixesAndOwnership(Action<bool, string> check)
     {
         List<(LiveEventBatch Batch, LiveObserverClock? Observer)> requests = [];
-        using var session = Session(() => (batch, observer, _, _) =>
+        using var session = Session(() => (batch, observer, _) =>
         { requests.Add((batch, observer)); return Value(batch.AfterEvidenceIndex + batch.Events.Count); });
         session.FeedEvents([Timer(1, Start, "start"), Damage(2, Start + 100)]);
         check(Count(Get(session.SnapshotAsync())) == 2 && requests[0].Batch is { AfterEvidenceIndex: 0, Events.Count: 2 }
@@ -71,13 +71,13 @@ internal static class LiveEventSessionSpecs
 
         var data = Obj("""{"nested":{"value":7},"items":[{"value":8}]}""");
         var original = new TraceEvent(1, Start, "buff_start", data, Obj("""{"operation_seq":9}"""));
-        TraceEvent? captured = null;
-        using var isolated = Session(() => (batch, _, _, _) => { captured = batch.Events.Single(); return Value(1); });
+        EndfieldLogs.Core.Events.BattleEvent? captured = null;
+        using var isolated = Session(() => (batch, _, _) => { captured = batch.Events.Single(); return Value(1); });
         isolated.FeedEvent(original);
         ((IDictionary<string, EvidenceValue>)((EvidenceObject)data.Get("nested")).Fields)["value"] = new EvidenceInteger(-1);
         ((IDictionary<string, EvidenceValue>)original.Source.Fields)["operation_seq"] = new EvidenceInteger(-1);
         Get(isolated.SnapshotAsync());
-        using var opening = Session(() => (_, _, _, _) => Value(1));
+        using var opening = Session(() => (_, _, _) => Value(1));
         opening.FeedEvent(Event(1, Start, "atb", """{"owner":"chr_0001_test","reason":"SyncCurValue","value":200}"""));
         opening.FeedEvent(Event(2, Start, "battle_timer", """{"phase":"start","source":"PacketBattleState"}"""));
         opening.FeedEvent(Event(3, Start + 2500, "official_timer", """{"phase":"start","game_id":"stage"}"""));
@@ -104,7 +104,7 @@ internal static class LiveEventSessionSpecs
     {
         using var entered = new ManualResetEventSlim(); using var release = new ManualResetEventSlim();
         List<LiveEventBatch> requests = [];
-        using (var session = Session(() => (batch, _, _, _) =>
+        using (var session = Session(() => (batch, _, _) =>
         {
             requests.Add(batch); if (requests.Count == 1) { entered.Set(); Wait(release); }
             return Value(batch.AfterEvidenceIndex + batch.Events.Count);
@@ -126,7 +126,7 @@ internal static class LiveEventSessionSpecs
         using var reset = Session(() =>
         {
             var identity = ++factories;
-            return (_, _, _, _) => { if (identity == 1) { entered.Set(); Wait(release); } return Value(identity); };
+            return (_, _, _) => { if (identity == 1) { entered.Set(); Wait(release); } return Value(identity); };
         });
         reset.FeedEvent(Damage(1, Start)); var obsolete = reset.SnapshotAsync(); Wait(entered);
         try
@@ -146,7 +146,7 @@ internal static class LiveEventSessionSpecs
         using (var session = Session(() =>
         {
             var identity = ++factories;
-            return (batch, _, _, _) =>
+            return (batch, _, _) =>
             {
                 requests.Add((identity, batch));
                 if (identity == 1 && batch.AfterEvidenceIndex > 0) { entered.Set(); Wait(release); throw new InvalidDataException("synthetic failure"); }
@@ -173,7 +173,7 @@ internal static class LiveEventSessionSpecs
         using var cancel = Session(() =>
         {
             var identity = ++factories;
-            return (batch, _, _, token) =>
+            return (batch, _, token) =>
             {
                 requests.Add((identity, batch));
                 if (identity == 1 && batch.AfterEvidenceIndex > 0) { entered.Set(); Wait(release); token.ThrowIfCancellationRequested(); }
@@ -196,7 +196,7 @@ internal static class LiveEventSessionSpecs
 
     private static void PublicationAndDemand(Action<bool, string> check)
     {
-        using var publisher = new LiveSnapshotPublisher(Session(() => (batch, _, _, _) =>
+        using var publisher = new LiveSnapshotPublisher(Session(() => (batch, _, _) =>
             Value(batch.AfterEvidenceIndex + batch.Events.Count)), TimeSpan.Zero);
         check(Get(publisher.PublishPendingAsync()) is { Snapshot: null, SourceGeneration: 0 },
             "An event publisher begins with the same ordered clear envelope as a legacy publisher");
@@ -215,36 +215,57 @@ internal static class LiveEventSessionSpecs
             && batchResult.SourceRevision == 2 && Count(batchResult.Snapshot) == 2 && batchClear.Sequence < batchResult.Sequence,
             "A complete batch retains ordered reset publication and only the subsequent business evidence");
 
-        var compactCalls = 0; var fullCalls = 0;
-        using var streams = new LiveAnalysisStreams(compact => Session(() => (batch, _, _, _) =>
+        var leave = Event(8, Start + 700, "battle_timer",
+            """{"phase":"reset","source":"SC_GAME_MECHANICS_SYNC_LEAVE_GAME_INST"}""");
+        var lobby = Event(9, Start + 800, "battle_timer",
+            """{"phase":"reset","source":"CS_SCENE_LOAD_FINISH"}""");
+        publisher.FeedEvents([leave, lobby, Event(10, Start + 900, "squad", "{}")]);
+        var held = Get(publisher.PublishPendingAsync());
+        check(Count(held?.Snapshot) == 2 && publisher.SessionState.HitCount == 0 &&
+            Get(publisher.PublishPendingAsync()) == null, "Lobby context cannot replace the last completed damage summary");
+        publisher.FeedEvent(Timer(11, Start + 1000, "start"));
+        check(Get(publisher.PublishPendingAsync()) is { Snapshot: null }, "Next challenge releases the retained summary");
+        publisher.FeedEvent(Damage(12, Start + 1100));
+        check(Get(publisher.PublishPendingAsync())?.Snapshot != null && publisher.SessionState.HitCount == 1,
+            "The new battle does not inherit the previous evidence");
+        publisher.FeedEvent(leave);
+        publisher.Reset();
+        check(Get(publisher.PublishPendingAsync()) is { Snapshot: null }, "Capture reset always discards held summaries");
+
+        publisher.FeedEvents([Damage(13, Start + 1200), Damage(14, Start + 1300), leave, lobby]);
+        check(Count(Get(publisher.PublishPendingAsync())?.Snapshot) == 2 && publisher.SessionState.HitCount == 0,
+            "A hit and departure in the same batch still publish final damage before releasing the session");
+
+        var compactCalls = 0;
+        using var streams = new LiveAnalysisStreams(() => Session(() => (batch, _, _) =>
         {
-            if (compact) compactCalls++; else fullCalls++;
+            compactCalls++;
             return Value(batch.AfterEvidenceIndex + batch.Events.Count);
-        }, new(Summary: compact)), TimeSpan.Zero, TimeSpan.Zero);
+        }), TimeSpan.Zero);
         using var compact = streams.Subscribe(); compact.TryRead(out _); Complete(streams.FlushPendingAsync());
         streams.FeedEvent(Damage(1, Start)); Complete(streams.FlushPendingAsync()); compact.TryRead(out var compactResult);
-        check(Count(compactResult?.Snapshot) == 1 && compactCalls == 1 && fullCalls == 0,
+        check(Count(compactResult?.Snapshot) == 1 && compactCalls == 1,
             "A compact-only event subscriber performs no full-report work");
-        using var full = streams.Subscribe(compact: false); full.TryRead(out _);
-        Complete(streams.FlushPendingAsync()); Complete(streams.FlushPendingAsync()); full.TryRead(out var fullResult);
-        check(Count(fullResult?.Snapshot) == 1 && fullCalls == 1 && compactCalls == 1,
-            "A late full-report observer receives retained event context without a new packet or legacy conversion");
-        full.Dispose(); streams.FeedEvent(Damage(2, Start + 100)); Complete(streams.FlushPendingAsync()); compact.TryRead(out compactResult);
-        check(Count(compactResult?.Snapshot) == 2 && compactCalls == 2 && fullCalls == 1,
-            "Removing full-report demand stops that calculation while the compact event stream advances");
+        using var late = streams.Subscribe();
+        check(late.TryRead(out var cached) && Count(cached?.Snapshot) == 1 && compactCalls == 1,
+            "Late observers receive the existing publication");
+        late.Dispose();
+        streams.FeedEvent(Damage(2, Start + 100)); Complete(streams.FlushPendingAsync()); compact.TryRead(out compactResult);
+        check(Count(compactResult?.Snapshot) == 2 && compactCalls == 2,
+            "Only one calculation per revision");
     }
 
     private static void ResourceRefresh(Action<bool, string> check)
     {
         using ManualResetEventSlim entered = new(), release = new();
         var ingested = 0;
-        using var streams = new LiveAnalysisStreams((compact, read) => Session(() => (batch, _, _, _) =>
+        using var streams = new LiveAnalysisStreams(read => Session(() => (batch, _, _) =>
         {
             var mode = read();
             ingested += batch.Events.Count;
             if (mode is { IncludeReactionTrigger: false }) { entered.Set(); Wait(release); }
             return Value(batch.AfterEvidenceIndex + batch.Events.Count + (mode == null ? 0 : mode.IncludeSkillConverter ? 10 : 20));
-        }, new(Summary: compact)), null, TimeSpan.Zero, TimeSpan.Zero);
+        }), null, TimeSpan.Zero);
         using var sub = streams.Subscribe();
         sub.TryRead(out _);
         Complete(streams.FlushPendingAsync());
@@ -260,8 +281,8 @@ internal static class LiveEventSessionSpecs
         streams.SetResourceAttribution(new(true,false));
         Complete(streams.FlushPendingAsync());
         sub.TryRead(out var adjusted);
-        check(Count(adjusted?.Snapshot)==23 && streams.State(false).Calculations==0,
-            "Weight changes retain evidence while unsubscribed full analysis remains idle");
+        check(Count(adjusted?.Snapshot)==23,
+            "Weight changes retain evidence in the same session");
         streams.SetResourceAttribution(new(false,false));
         var oldWork = streams.FlushPendingAsync();
         Wait(entered);
@@ -280,7 +301,7 @@ internal static class LiveEventSessionSpecs
         Complete(streams.FlushPendingAsync());
         sub.TryRead(out var restored);
         check(Count(restored?.Snapshot) == 13 && restored!.Sequence > disabled!.Sequence
-            && ingested == 3 && streams.State(false).Calculations == 0 && streams.State().DiscardedResults == 1,
+            && ingested == 3 && streams.State().DiscardedResults == 1,
             "Returning to either completed policy publishes a fresh sequence without replay or full calculation");
         streams.FeedEvent(Event(4, Start + 500, "battle_result", "{}"));
         streams.SetResourceAttribution(null);
@@ -307,22 +328,20 @@ internal static class LiveEventSessionSpecs
 
     private static void SharedEventOwnership(Action<bool, string> check)
     {
-        var observed = new Dictionary<bool, IReadOnlyList<TraceEvent>>();
-        using var streams = new LiveAnalysisStreams(compact => Session(() => (batch, _, _, _) =>
+        IReadOnlyList<EndfieldLogs.Core.Events.BattleEvent> observed = [];
+        using var streams = new LiveAnalysisStreams(() => Session(() => (batch, _, _) =>
         {
-            observed[compact] = batch.Events;
+            observed = batch.Events;
             return Value(batch.AfterEvidenceIndex + batch.Events.Count);
-        }, new(Summary: compact)), TimeSpan.Zero, TimeSpan.Zero);
+        }), TimeSpan.Zero);
         using var compact = streams.Subscribe(); compact.TryRead(out _);
         var original = new TraceEvent(1, Start, "buff_start", Obj("""{"nested":{"value":7}}"""), Obj("""{"seq":1}"""));
         streams.FeedEvent(original);
         ((IDictionary<string, EvidenceValue>)((EvidenceObject)original.Data.Get("nested")).Fields)["value"] = new EvidenceInteger(-1);
         Complete(streams.FlushPendingAsync()); Complete(streams.FlushPendingAsync());
-        using var full = streams.Subscribe(compact: false); full.TryRead(out _);
-        Complete(streams.FlushPendingAsync()); Complete(streams.FlushPendingAsync());
-        check(ReferenceEquals(observed[true][0], observed[false][0])
-            && ((EvidenceObject)observed[false][0].Data.Get("nested")).Get("value") is EvidenceInteger { Value: var value } && value == 7,
-            "A late full subscriber shares the compact stream's immutable event while caller mutations remain isolated");
+        check(observed.Count == 1
+            && ((EvidenceObject)observed[0].Data.Get("nested")).Get("value") is EvidenceInteger { Value: var value } && value == 7,
+            "Retained event evidence is isolated from caller mutations");
 
         var backing = new Dictionary<string, EvidenceValue> { ["value"] = new EvidenceInteger(8) };
         var pairs = new List<KeyValuePair<string, EvidenceValue>> { new("duplicate", new EvidenceInteger(1)), new("duplicate", new EvidenceInteger(2)) };
@@ -330,14 +349,13 @@ internal static class LiveEventSessionSpecs
         var batch = new List<TraceEvent> { new(2, Start + 100, "buff_start", external, Obj("{}")), Damage(3, Start + 200) };
         streams.FeedEvents(batch); backing["value"] = new EvidenceInteger(-1); pairs.Clear(); batch.Clear();
         Complete(streams.FlushPendingAsync());
-        check(observed[true].Count == 2 && observed[false].Count == 2
-            && observed[true].Zip(observed[false]).All(pair => ReferenceEquals(pair.First, pair.Second))
-            && observed[false][0].Sequence == 2 && observed[false][1].Sequence == 3
-            && observed[false][0].Data.Get("value") is EvidenceInteger { Value: var saved } && saved == 8
-            && observed[false][0].Data.SourcePairs is { Count: 2 },
+        check(observed.Count == 2
+            && observed[0].Sequence == 2 && observed[1].Sequence == 3
+            && observed[0].Data.Get("value") is EvidenceInteger { Value: var saved } && saved == 8
+            && observed[0].Data.SourcePairs is { Count: 2 },
             "Grouped input detaches arbitrary read-only wrappers, duplicate source pairs and the caller's list once before sharing ordered events");
 
-        var trusted = observed[true][0];
+        var trusted = observed[0];
         var attached = new List<KeyValuePair<string, EvidenceValue>> { new("later", new EvidenceInteger(9)) };
         var recaptured = LiveBattleSession.CaptureEvent(trusted with { Data = trusted.Data with { SourcePairs = attached } });
         attached.Clear();
@@ -346,8 +364,8 @@ internal static class LiveEventSessionSpecs
 
         var parsed = (TraceEvent)TraceJsonl.Parse(TraceJsonl.Serialize(original with { Sequence = 4 }), false);
         streams.FeedEvent(parsed); Complete(streams.FlushPendingAsync()); Complete(streams.FlushPendingAsync());
-        check(ReferenceEquals(observed[true].Single(), parsed) && ReferenceEquals(observed[false].Single(), parsed),
-            "Parsed immutable events pass unchanged through both runtime streams and their independent session boundaries");
+        check(ReferenceEquals(observed.Single(), parsed),
+            "Parsed immutable events pass unchanged through the runtime session");
         var nested = (EvidenceObject)parsed.Data.Get("nested");
         var writable = (EvidenceObject)EvidenceJson.Clone(parsed.Data);
         ((IDictionary<string, EvidenceValue>)((EvidenceObject)writable.Get("nested")).Fields)["value"] = new EvidenceInteger(99);
@@ -361,11 +379,10 @@ internal static class LiveEventSessionSpecs
         try
         {
             SharedAllocations(new(directory.FullName), check);
-            foreach (var compact in new[] { true, false })
             {
                 ResourceFiles resources = new(directory.FullName);
-                using var direct = LiveBattleSession.Create(resources, new(2026, 10, 29), new(Summary: compact), TimeZoneInfo.Utc);
-                using var legacy = LiveBattleSession.Create(resources, new(2026, 10, 29), new(Summary: compact), TimeZoneInfo.Utc);
+                using var direct = LiveBattleSession.Create(resources, new(2026, 10, 29), timeZone: TimeZoneInfo.Utc);
+                using var legacy = LiveBattleSession.Create(resources, new(2026, 10, 29), timeZone: TimeZoneInfo.Utc);
                 var events = new[] { Timer(1, Start, "start"), Damage(2, Start + 100), Damage(3, Start + 1100) };
                 foreach (var item in events)
                 {
@@ -374,7 +391,7 @@ internal static class LiveEventSessionSpecs
                 }
                 check(EvidenceJson.PythonEquals(Get(direct.SnapshotAsync())!, Get(legacy.SnapshotAsync())!)
                     && EvidenceJson.PythonEquals(Get(direct.SnapshotAsync(Start + 2100))!, Get(legacy.SnapshotAsync(1100))!),
-                    "Production event sessions preserve legacy report/summary evidence and numeric observer timing across midnight");
+                    "Production event sessions preserve legacy summary evidence and numeric observer timing across midnight");
                 var end = Timer(4, Start + 3100, "end"); direct.FeedEvent(end); legacy.FeedLines(TimerLegacyExporter.Lines(end, 0));
                 check(EvidenceJson.PythonEquals(Get(direct.SnapshotAsync())!, Get(legacy.SnapshotAsync())!)
                     && direct.State is { ClosedByOfficialTimerEnd: true, OfficialTimerActive: false },
@@ -391,12 +408,12 @@ internal static class LiveEventSessionSpecs
     private static void SharedAllocations(ResourceFiles files, Action<bool, string> check)
     {
         LiveBattleEngine? engine = null;
-        using var streams = new LiveAnalysisStreams((compact, read) => Session(() =>
+        using var streams = new LiveAnalysisStreams(read => Session(() =>
         {
             engine = new(BattleIngestionResources.Load(files, true), BattleReportAnalysis.Load(files, TimeZoneInfo.Utc,
                 retainResourceEvidence: true), new(2026, 10, 29), TimeZoneInfo.Utc, read);
-            return engine.SnapshotEvents;
-        }, new(Summary: compact)), null, TimeSpan.Zero, TimeSpan.Zero);
+            return engine.SummaryEvents;
+        }), null, TimeSpan.Zero);
         using var common = streams.Subscribe();
         void Publish() => Complete(streams.FlushPendingAsync());
         EvidenceObject Snapshot() => streams.Current().Snapshot ?? throw new InvalidOperationException(streams.State().LastError);
@@ -406,14 +423,14 @@ internal static class LiveEventSessionSpecs
         var original = Snapshot().Get("participants");
         check(engine?.Diagnostics is { ReportBuilds: 1, ResourceCalculations: 0 } &&
             Snapshot().Get("resource_participants") is EvidenceNull, "No experimental consumer means no resource pass");
-        using var remote = streams.Subscribe(includeResources: true);
+        using var remote = streams.Subscribe(AttributionViews.Resource);
         Publish();
         var selected = Snapshot().Get("resource_participants");
         check(selected is EvidenceArray && EvidenceJson.PythonEquals(original, Snapshot().Get("participants")) &&
             engine!.Diagnostics is { ReportBuilds: 1, ResourceCalculations: 1, TraceReplays: 0 },
             "An experimental socket keeps ordinary totals and derives its own from the current ledger");
         streams.SetResourceAttribution(new());
-        using var second = streams.Subscribe(includeResources: true);
+        using var second = streams.Subscribe(AttributionViews.Resource);
         Publish(); remote.Dispose(); second.Dispose(); Publish();
         check(engine!.Diagnostics.ResourceCalculations == 1 && Snapshot().Get("resource_participants") is EvidenceArray,
             "Additional consumers share the same projection and leaving sockets do not cancel local demand");
@@ -429,8 +446,7 @@ internal static class LiveEventSessionSpecs
             "Further hits only run ordinary allocation after the last consumer leaves");
         streams.SetResourceAttribution(new()); Publish();
         streams.SetResourceAttribution(new(AttackerPercent: 25)); Publish();
-        check(engine.Diagnostics is { ResourceCalculations: 3, ReportBuilds: 2, IngestedLines: 4, TraceReplays: 0 } &&
-            streams.State(false).Calculations == 0, "New evidence and actual rule changes invalidate the projection, never the ordinary report");
+        check(engine.Diagnostics is { ResourceCalculations: 3, ReportBuilds: 2, IngestedLines: 4, TraceReplays: 0 }, "New evidence and actual rule changes invalidate the projection, never the ordinary report");
         var views = AttributionViews.Resource | AttributionViews.Support | AttributionViews.Combined;
         streams.SetResourceAttribution(new(AttackerPercent: 25) { Views = views }); Publish();
         check(Snapshot().Get("resource_participants") is EvidenceArray && Snapshot().Get("support_participants") is EvidenceArray
@@ -463,5 +479,24 @@ internal static class LiveEventSessionSpecs
         check(streams.State() is { HitCount: 1, OfficialTimerActive: true } &&
             engine.Diagnostics is { ReportBuilds: 1, ResourceCalculations: 1, IngestedLines: 2 },
             "The next timer starts independent ordinary evidence and experimental totals");
+        var held = Snapshot().Get("participants");
+        TraceEvent Leave(int sequence) => Event(sequence, Start + 16200 + sequence, "battle_timer",
+            """{"phase":"reset","source":"CS_SCENE_LOAD_FINISH"}""");
+        streams.FeedEvent(Leave(19)); Publish();
+        streams.SetResourceAttribution(new() { Views = AttributionViews.Self });
+        streams.FeedEvent(Event(20, Start + 16220, "clock_tick", """{"source":"GAME_CLOCK_TICK"}"""));
+        Publish();
+        check(Snapshot().Get(AttributionViews.Self.Participants()) is EvidenceArray &&
+            EvidenceJson.PythonEquals(held, Snapshot().Get("participants")) && streams.State().HitCount == 0,
+            "The held battle supports a previously undemanded self-buff view while lobby packets arrive");
+        streams.FeedEvent(Leave(21)); Publish();
+        streams.SetResourceAttribution(null); Publish();
+        check(Snapshot().Get(AttributionViews.Self.Participants()) is EvidenceNull &&
+            EvidenceJson.PythonEquals(held, Snapshot().Get("participants")), "Returning to ordinary after a second scene change retains the result");
+        streams.SetResourceAttribution(new(AttackerPercent: 75) { Views = all }); Publish();
+        check(AttributionView.Alternatives.All(view => Snapshot().Get(view.Participants()) is EvidenceArray) &&
+            engine.Diagnostics is { ReportBuilds: 1, TraceReplays: 0 }, "A held ledger supplies every overlay without another report or replay");
+        streams.Reset(); Publish();
+        check(streams.Current().Snapshot == null, "A capture reset releases the last battle and its views");
     }
 }

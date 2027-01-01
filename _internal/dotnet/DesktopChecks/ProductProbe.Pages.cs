@@ -158,10 +158,26 @@ internal static partial class ProductProbe
             HomePage home = new(temporary.FullName, () => calls[0]++, () => calls[1]++, () => calls[2]++, () => calls[3]++, () => calls[4]++, () => calls[5]++);
             List<bool> captures = [];
             using UpdatePanel updates = new(settings, _ => { });
-            var updateActions = updates.Children.OfType<WrapPanel>().Single().Children.OfType<Button>().ToArray();
+            var updateActions = updates.Children.OfType<WrapPanel>().SelectMany(row => row.Children.OfType<Button>()).ToArray();
             Check("update_button_and_progress", Equals(updateActions[0].Content, "检查更新") &&
                 Equals(updateActions[1].Content, "一键更新") && !updateActions[1].IsEnabled &&
                 updates.Children.OfType<ProgressBar>().Single().Visibility == Visibility.Collapsed);
+            Check("update_result_below_actions", updates.Children.IndexOf(updates.Children.OfType<TextBlock>().Single())
+                > updates.Children.IndexOf((WrapPanel)updateActions[0].Parent));
+            var source = Descendants<ComboBox>(updates).Single();
+            Check("update_automatic_first", Equals(source.Items[0], "自动检测") && Equals(source.Items[1], "GitHub 官方"));
+            Check("update_defaults_official_and_quiet", Equals(source.SelectedItem, "GitHub 官方") && updates.Status.Length == 0 &&
+                updates.Children.OfType<TextBlock>().All(t => t.Visibility == Visibility.Collapsed));
+            for (var i = 0; i < source.Items.Count; i++)
+            {
+                source.SelectedIndex = i;
+                Check("update_mirror_saved_" + i, codec.Decode(codec.Encode(settings.Current)).UpdateMirror ==
+                    (i switch { 0 => "auto", 1 => "", _ => (string)source.Items[i] }));
+                using var restored = new UpdatePanel(settings, _ => { });
+                Check("update_source_restored_" + i, Descendants<ComboBox>(restored).Single().SelectedIndex == i);
+            }
+            source.SelectedItem = "GitHub 官方";
+            Check("update_official_restored", settings.Current.UpdateMirror == "");
             var resourceChanges = 0;
             SettingsPage settingsPage = new(settings, () => { }, message => throw new InvalidOperationException(message),
                 updates, captures.Add, () => resourceChanges++);
@@ -252,7 +268,13 @@ internal static partial class ProductProbe
                 double Left(FrameworkElement item) => item.TranslatePoint(new Point(), settingsPage).X;
                 Check(mode + "_algorithm_alignment", titles.Length == 3 && buttons.Length == 3 &&
                     titles.Max(Left) - titles.Min(Left) < 1 && buttons.Max(Left) - buttons.Min(Left) < 1);
-                var algorithmCard = Descendants<PageCard>(settingsPage).Single(c => c.IsAncestorOf(buttons[2]));
+                var cards = Descendants<PageCard>(settingsPage).ToArray();
+                var algorithmCard = cards.Single(c => c.IsAncestorOf(buttons[2]));
+                Check(mode + "_settings_section_hierarchy", cards.Length == 5 && cards.All(card =>
+                    System.Windows.Automation.AutomationProperties.GetLabeledBy(card) is TextBlock heading &&
+                    heading.FontSize > titles[0].FontSize * 1.2 && heading.FontWeight > titles[0].FontWeight &&
+                    heading.TranslatePoint(new Point(0, heading.ActualHeight), card).Y <= -6));
+                Check(mode + "_settings_algorithm_indent", Left(titles[0]) > Left(algorithmCard) + 14);
                 Save(settingsPage, mode + "-algorithm-rows", 940, Math.Ceiling(algorithmCard.TranslatePoint(new Point(0, algorithmCard.ActualHeight), settingsPage).Y) + 5);
             }
             var algorithms = Descendants<Expander>(settingsPage).ToArray();
@@ -268,7 +290,7 @@ internal static partial class ProductProbe
             Check("self_help_independent", Open(selfHelp) && !Open(resourceHelp) && !Open(directHelp));
             static string[] Headings(TextBlock description) => ((Panel)description.Parent).Children.OfType<Border>()
                 .Select(b => ((StackPanel)b.Child).Children.OfType<TextBlock>().First().Text).ToArray();
-            Check("algorithm_help_sections", Headings(selfHelp).SequenceEqual(["示例", "搭配建议"])
+            Check("algorithm_help_sections", Headings(selfHelp).SequenceEqual(["示例 1　弥弗自拐与骏卫碎甲", "示例 2　骏卫碎甲与明河源石技艺拐", "搭配建议"])
                 && Headings(directHelp).SequenceEqual(["示例"]));
             foreach (var (mode, width, scale) in new[] { ("dark", 940, 115), ("light", 540, 150) })
             {
@@ -287,8 +309,11 @@ internal static partial class ProductProbe
             about[1].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             about[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Check("resource_help_independent", algorithms.All(x => !x.IsExpanded) && Open(resourceHelp) && !Open(directHelp));
-            algorithms[0].IsExpanded = true;
+            var parameters = Descendants<Button>(settingsPage).Where(b => Equals(b.Content, "参数设置")).ToArray();
+            Check("algorithm_parameter_actions", parameters.Length == 2 && resourceHelp.LineHeight > 1.5 * resourceHelp.FontSize);
+            parameters[0].RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Layout(settingsPage, "dark", 940, 1600);
+            Save(settingsPage, "dark-resource-options", 940, 1000);
             Check("algorithm_options_separate", !Open(resourceHelp) && !Open(directHelp));
             var weights = Descendants<CheckBox>(settingsPage).Where(c => c.Content is string label && label.EndsWith("权重 +1", StringComparison.Ordinal)).ToArray();
             var kaitian = Descendants<CheckBox>(settingsPage).Single(c => c.Content is string label && label.Contains("「开天」"));

@@ -32,4 +32,6 @@ internal sealed class LastRiteTalent
         if (Text(row, "event_key") == Key) parent = (time, result);
         return result;
     }
+
+    internal LastRiteTalent Fork() => (LastRiteTalent)MemberwiseClone();
 }

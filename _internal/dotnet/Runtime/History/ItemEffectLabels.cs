@@ -47,6 +47,7 @@ internal static class ItemEffectLabels
             "buff_wpn_lance_0012_noguard" => "对破防目标增伤",
             "buff_wpn_lance_0018_naturalup" => "自然爆发后自然增伤",
             "buff_wpn_lance_0018_spellup" => "全队法术增伤",
+            "buff_wpn_pistol_0013_up" => "全队物理和法术增伤",
             "buff_wpn_sword_0005_atk_up_up" => "物理异常后攻击力提升",
             "buff_wpn_sword_0012_atk_up" => "全队攻击力提升",
             "buff_wpn_sword_0014_magic_up_ex" => term.Effect == "arts_strength" ? "触发源石技艺强度提升" : "触发法术伤害提升",

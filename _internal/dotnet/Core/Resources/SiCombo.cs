@@ -9,12 +9,12 @@ internal sealed class SiCombo(ResourceClock clock = default)
     internal const string Cast = Actor + "_combo_skill", Area = Cast + "_abilityrange";
     internal const string Potential = "buff_" + Actor + "_combo_potential2", AttackCalc = Area + "_attack_calc";
     private sealed record LayersAtTrigger(EvidenceObject Marker, int Count, Origin? Source);
-    private readonly Dictionary<(string Target, double EndLine), Origin> pendingEnds = [];
-    private readonly Dictionary<(string Target, double End), Origin> fallback = [];
-    private readonly Dictionary<string, Origin> spent = [];
+    private Dictionary<(string Target, double EndLine), Origin> pendingEnds = [];
+    private Dictionary<(string Target, double End), Origin> fallback = [];
+    private Dictionary<string, Origin> spent = [];
     private double consumedAt;
     private LayersAtTrigger? pending, active;
-    private readonly Dictionary<(string Owner, string Instance), LayersAtTrigger?> dragons = [];
+    private Dictionary<(string Owner, string Instance), (LayersAtTrigger? Layers, EvidenceObject Launch)> dragons = [];
     private (string Instance, double Time, Origin Source)? settled;
     private (double Time, string Dragon, Origin? Source)? launch;
     private (double Time, bool Fifth, double Rate)? calculation;
@@ -26,7 +26,7 @@ internal sealed class SiCombo(ResourceClock clock = default)
         consumedAt = time;
         // One trigger may reduce several layers of the same target separately.
         spent[target] = spent.TryGetValue(target, out var first)
-            ? new([.. first.Owners, .. layers.Owners]) : layers;
+            ? first.Append(layers) : layers;
     }
 
     // A conversion or absorption may have removed the original stack before
@@ -95,8 +95,8 @@ internal sealed class SiCombo(ResourceClock clock = default)
                 {
                     // The dragon copies the counter at launch. Ending the six-second
                     // marker a frame before its final hit must not erase the copy.
-                    dragons[id] = active ?? Take(row);
-                    launch = (time, id.Item1, dragons[id]?.Source);
+                    dragons[id] = (active ?? Take(row), row);
+                    launch = (time, id.Item1, dragons[id].Layers?.Source);
                     active = null;
                 }
                 else
@@ -124,11 +124,10 @@ internal sealed class SiCombo(ResourceClock clock = default)
         if (real is < 0 or > 4 || owners.Length > real || total == 0) return null;
         if (!fifth && observed == null) return null;
         if (!fifth && owners.Length == real) return observed;
-        var layers = new string[total];
-        Array.Fill(layers, "");
-        owners.CopyTo(layers, 0);
-        if (fifth) layers[^1] = Actor;
-        return new(layers);
+        var extra = new string[total - owners.Length];
+        Array.Fill(extra, "");
+        if (fifth) extra[^1] = Actor;
+        return observed?.Append(new(extra)) ?? new(extra);
     }
 
     private void ApplyAttack(EvidenceObject row, double time)
@@ -174,7 +173,9 @@ internal sealed class SiCombo(ResourceClock clock = default)
             return null;
         var time = clock.Time(hit);
         var instance = Text(hit, "event_inst_id");
-        var bound = dragons.TryGetValue((Text(hit,"event_owner_id"), instance), out var saved);
+        var id = (Text(hit,"event_owner_id"), instance);
+        var bound = dragons.TryGetValue(id, out var dragon);
+        var saved = dragon.Layers;
         if (!bound)
         {
             if (dragons.Count > 0) return null;
@@ -194,8 +195,18 @@ internal sealed class SiCombo(ResourceClock clock = default)
         var total = Read(normal ? "103" : "91", "atk_scale_count");
         if (count == 0 || extra <= 0 || total <= extra) return null;
         if (Combined(saved?.Source, count, !normal) is not { } layers) return null;
-        var origin = layers with { Fraction = extra / total };
+        var origin = layers with { Fraction = extra / total, SpendId = dragon.Launch };
         if (!bound && instance.Length > 0) settled = (instance, time, origin);
         return origin;
+    }
+
+    internal SiCombo Fork()
+    {
+        var copy = (SiCombo)MemberwiseClone();
+        copy.pendingEnds = new(pendingEnds);
+        copy.fallback = new(fallback);
+        copy.spent = new(spent);
+        copy.dragons = new(dragons);
+        return copy;
     }
 }

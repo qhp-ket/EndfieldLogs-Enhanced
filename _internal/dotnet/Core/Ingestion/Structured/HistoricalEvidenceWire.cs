@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Numerics;
 using System.Text.RegularExpressions;
 using EndfieldLogs.Core.Compatibility;
@@ -74,7 +75,7 @@ public static class HistoricalEvidenceWire
         return result;
     }
 
-    public static void Accept(TraceEvent item, PacketObservationState packets, BuffInstanceState buffs)
+    public static void Accept(BattleEvent item, PacketObservationState packets, BuffInstanceState buffs)
     {
         if (item.Type is "legacy_attribute_modifier" or "legacy_damage_modifier")
         {

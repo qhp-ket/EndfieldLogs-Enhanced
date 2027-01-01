@@ -40,13 +40,13 @@ internal static class CompiledResource
     private static readonly EvidenceReal Zero = new(0), NegativeZero = new(-0.0), One = new(1);
     private static readonly EvidenceBoolean True = new(true), False = new(false);
 
-    internal static bool TryRead(string path, ReadOnlySpan<byte> source, [NotNullWhen(true)] out EvidenceValue? value)
+    internal static bool TryRead(string path, ReadOnlySpan<byte> source, [NotNullWhen(true)] out EvidenceValue? value, bool indexEntries = false)
     {
         value = null;
         try
         {
             if (!File.Exists(path)) return false;
-            value = Read(File.ReadAllBytes(path), source);
+            value = Read(File.ReadAllBytes(path), source, indexEntries);
             return true;
         }
         catch (Exception error) when (error is IOException or InvalidDataException or UnauthorizedAccessException or FormatException or OverflowException)
@@ -56,13 +56,13 @@ internal static class CompiledResource
         }
     }
 
-    internal static EvidenceValue Read(byte[] bytes, ReadOnlySpan<byte> source)
+    internal static EvidenceValue Read(byte[] bytes, ReadOnlySpan<byte> source, bool indexEntries = false)
     {
         if (bytes.Length < 72 || !bytes.AsSpan(0, 8).SequenceEqual("EGLRC002"u8)
             || !SHA256.HashData(source).AsSpan().SequenceEqual(bytes.AsSpan(8, 32))
             || !SHA256.HashData(bytes.AsSpan(72)).AsSpan().SequenceEqual(bytes.AsSpan(40, 32)))
             throw new InvalidDataException("Compiled resource signature mismatch");
-        return new Reader(bytes).Read();
+        return new Reader(bytes).Read(indexEntries);
     }
 
     private sealed class Reader(byte[] bytes)
@@ -87,7 +87,7 @@ internal static class CompiledResource
             if ((uint)id >= (uint)length) throw new InvalidDataException("Compiled resource index is invalid");
             return id;
         }
-        internal EvidenceValue Read()
+        internal EvidenceValue Read(bool indexEntries)
         {
             text = new EvidenceText[Count(4)];
             for (var index = 0; index < text.Length; index++)
@@ -117,11 +117,11 @@ internal static class CompiledResource
                 }
                 shapes[index] = new(names);
             }
-            var result = Value(0);
+            var result = Value(0, indexEntries);
             if (position != bytes.Length) throw new InvalidDataException("Compiled resource contains trailing data");
             return result;
         }
-        private EvidenceValue Integer()
+        private ulong Zigzag()
         {
             ulong zigzag = 0;
             for (var shift = 0; shift <= 63; shift += 7)
@@ -129,15 +129,49 @@ internal static class CompiledResource
                 var part = Take(1)[0];
                 if (shift == 63 && part > 1) throw new InvalidDataException("Compiled resource integer overflow");
                 zigzag |= (ulong)(part & 127) << shift;
-                if (part < 128)
-                {
-                    var number = unchecked((long)(zigzag >> 1) ^ -((long)zigzag & 1));
-                    return number is >= -1 and <= 255 ? Integers[(int)number + 1] : new EvidenceInteger(number);
-                }
+                if (part < 128) return zigzag;
             }
             throw new InvalidDataException("Compiled resource integer overflow");
         }
-        private EvidenceValue Value(int depth)
+        // Walk the existing binary format once. Validate skipped fields and indices
+        // just as on a normal read, without building the nested object graph.
+        private void Skip(int depth)
+        {
+            if (depth > 1000) throw new InvalidDataException("Compiled resource nesting limit exceeded");
+            switch (Take(1)[0])
+            {
+                case 0: case 1: case 2: break;
+                case 3: Zigzag(); break;
+                case 4: Take(Count()); break;
+                case 5: Take(8); break;
+                case 6: Id(text.Length); break;
+                case 7:
+                    for (var n = Count(); n > 0; n--) Skip(depth + 1);
+                    break;
+                case 8:
+                    var fields = shapes[Id(shapes.Length)].Names.Count;
+                    for (var n = 0; n < fields; n++) Skip(depth + 1);
+                    break;
+                default: throw new InvalidDataException("Compiled resource tag is invalid");
+            }
+        }
+
+        private EvidenceValue Entries(int depth)
+        {
+            if (Take(1)[0] != 8) throw new InvalidDataException("Expected an entry map");
+            var shape = shapes[Id(shapes.Length)];
+            var offsets = new int[shape.Names.Count];
+            for (var i = 0; i < offsets.Length; i++)
+            {
+                offsets[i] = position;
+                Skip(depth + 1);
+            }
+            // The only shared state is the verified byte buffer and immutable tables.
+            return new EvidenceObject(new DeferredEntries(shape.Names, key =>
+                new Reader(bytes) { position = offsets[shape.Indices[key]], text = text, shapes = shapes }.Value(depth + 1)));
+        }
+
+        private EvidenceValue Value(int depth, bool indexEntries = false)
         {
             if (depth > 1000) throw new InvalidDataException("Compiled resource nesting limit exceeded");
             switch (Take(1)[0])
@@ -145,7 +179,10 @@ internal static class CompiledResource
                 case 0: return EvidenceNull.Value;
                 case 1: return False;
                 case 2: return True;
-                case 3: return Integer();
+                case 3:
+                    var zigzag = Zigzag();
+                    var number = unchecked((long)(zigzag >> 1) ^ -((long)zigzag & 1));
+                    return number is >= -1 and <= 255 ? Integers[(int)number + 1] : new EvidenceInteger(number);
                 case 4: return new EvidenceInteger(new BigInteger(Take(Count())));
                 case 5:
                     var bits = BinaryPrimitives.ReadInt64LittleEndian(Take(8));
@@ -161,7 +198,9 @@ internal static class CompiledResource
                 case 8:
                     var shape = shapes[Id(shapes.Length)];
                     var values = new EvidenceValue[shape.Names.Count];
-                    for (var index = 0; index < values.Length; index++) values[index] = Value(depth + 1);
+                    for (var index = 0; index < values.Length; index++)
+                        values[index] = indexEntries && shape.Names[index] == "entries"
+                            ? Entries(depth + 1) : Value(depth + 1);
                     return new EvidenceObject(new Fields(shape, values));
                 default: throw new InvalidDataException("Compiled resource tag is invalid");
             }

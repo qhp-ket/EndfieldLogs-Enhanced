@@ -49,4 +49,6 @@ internal sealed class ConductionSignals(ResourceClock clock = default)
         }
         return null;
     }
+
+    internal ConductionSignals Fork() => (ConductionSignals)MemberwiseClone();
 }

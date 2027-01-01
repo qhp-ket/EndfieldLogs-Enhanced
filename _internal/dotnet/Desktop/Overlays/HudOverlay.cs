@@ -48,7 +48,7 @@ internal abstract class HudOverlay(string type, string streamType) : IOverlayMod
     public bool Connected { get; set; } = true;
     public virtual bool Animating => Pulses.Active(Stopwatch.GetTimestamp());
     public virtual void ResetAnimation() => Pulses.Reset();
-    public void Configure(EvidenceObject settings, EvidenceObject theme)
+    public virtual void Configure(EvidenceObject settings, EvidenceObject theme)
     {
         Settings = settings; Theme = theme; ResetAnimation();
     }

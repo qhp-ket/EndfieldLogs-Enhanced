@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -15,10 +15,10 @@ public static class TimerWire
         return new(data);
     }
 
-    public static (string Marker, IReadOnlyDictionary<string, string> Fields) Observation(TraceEvent item)
+    public static (string Marker, IReadOnlyDictionary<string, string> Fields) Observation(BattleEvent item)
     {
         if (item.Type is not ("battle_timer" or "official_timer" or "battle_phase" or "battle_timer_missing")) throw new InvalidDataException("Expected timer event");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         var phase = (data.Get("phase") as EvidenceText)?.Value;
         var missing = item.Type == "battle_timer_missing" || item.Type == "official_timer" && phase == "missing";
         var required = missing ? "boundary" : "source";

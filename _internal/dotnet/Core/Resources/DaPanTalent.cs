@@ -8,8 +8,8 @@ namespace EndfieldLogs.Core.Resources;
 internal sealed class DaPanTalent(ResourceClock clock)
 {
     internal const string Actor = "chr_0018_dapan", Key = "buff_" + Actor + "_talent_0_dmg_up";
-    private readonly List<Origin> stacks = [];
-    private readonly List<Origin?> batch = [];
+    private List<Origin> stacks = [];
+    private List<Origin?> batch = [];
     private double time = double.NaN, rate, until;
     private bool granted;
     private int line;
@@ -47,7 +47,7 @@ internal sealed class DaPanTalent(ResourceClock clock)
         }
         if (!granted || batch.Count == 0) return;
         var mix = Origin.Mix(batch.Select(x => (x, 1d / batch.Count)).ToArray());
-        LayerHistory.Refresh(stacks, 4, mix, batch.Count);
+        for (int i = 0; i < batch.Count; i++) LayerHistory.Refresh(stacks, 4, mix with { });
         batch.Clear();
     }
 
@@ -56,6 +56,14 @@ internal sealed class DaPanTalent(ResourceClock clock)
         var factor = Number(hit, "_resource_damage_factor");
         var total = rate * stacks.Count;
         if (total <= 0 || factor + 1e-6 < 1 + total || clock.Time(hit) >= until) return null;
-        return (total / factor, Origin.Pool(stacks, stacks.Count), line);
+        return (total / factor, Origin.Pool(stacks, stacks.Count) with { Spends = stacks.ToArray() }, line);
+    }
+
+    internal DaPanTalent Fork()
+    {
+        var copy = (DaPanTalent)MemberwiseClone();
+        copy.stacks = new(stacks);
+        copy.batch = new(batch);
+        return copy;
     }
 }

@@ -3,7 +3,12 @@ using EndfieldLogs.Core.Compatibility;
 namespace EndfieldLogs.Core.Allocation;
 
 public sealed record ContributionShares(double ProductExternal, double AttackerShare, double ExternalPool,
-    IReadOnlyDictionary<string, double> Contributions);
+    IReadOnlyDictionary<string, double> Contributions)
+{
+    internal Dictionary<string, Dictionary<string, double>>? Origins { get; init; }
+    public EvidenceObject? SupportTerms(string provider) =>
+        Origins?.TryGetValue(provider, out var terms) == true ? SkillGains.Export(terms) : null;
+}
 
 /// <summary>Log-marginal accounting in recorded zone/provider order; computation stays at full precision.</summary>
 public static class LogMarginalAllocation
@@ -17,6 +22,7 @@ public static class LogMarginalAllocation
     {
         Dictionary<string, double> credits = new(StringComparer.Ordinal);
         void Add(string key, double value) => credits[key] = credits.GetValueOrDefault(key) + value;
+        Dictionary<string, Dictionary<string, double>>? origins = null;
         double product = 1, attackerShare, pool;
         foreach (var value in multipliers.Values) product *= value;
         if (multipliers.Count == 0 || product <= 1)
@@ -45,10 +51,11 @@ public static class LogMarginalAllocation
                         if (includeDebug && row.Evidence is not null)
                             ((Dictionary<string, EvidenceValue>)row.Evidence.Fields)["rdps_credit"] = AllocationDebug.Round4(new EvidenceReal(credit));
                         if (row.Resource is { } resource) resource.Credit = credit;
+                        if (row.SkillSource is { } id) SkillGains.Credit(origins ??= [], row.Provider, id, credit);
                         Add(row.Provider, credit);
                     }
                 }
         }
-        return new(product, attackerShare, pool, credits.Where(pair => pair.Value > 0).ToDictionary(StringComparer.Ordinal));
+        return new(product, attackerShare, pool, credits.Where(pair => pair.Value > 0).ToDictionary(StringComparer.Ordinal)) { Origins = origins };
     }
 }

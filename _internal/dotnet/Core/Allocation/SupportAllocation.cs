@@ -56,6 +56,7 @@ internal static class SupportAllocation
                 credits[owner] = new EvidenceReal(credit);
             }
             var fields = new Dictionary<string, EvidenceValue>(hit.Fields) { ["rdps_contributions"] = new EvidenceObject(credits) };
+            if (hit.Get("_skill_gains") is EvidenceObject || statuses != null) fields["_support_ratio"] = new EvidenceReal(p);
             if (hit.Get("_self_support") is EvidenceReal self)
                 fields["_self_support"] = new EvidenceReal(self.Value * p + restoredSelf);
             if (hit.Get("_talent_support") is EvidenceReal talent)

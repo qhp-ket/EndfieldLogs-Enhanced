@@ -73,7 +73,9 @@ public sealed class ResourceFiles(string internalRoot)
                 if (cache.TryGetValue(path, out var saved) && saved.ModifiedTicks == modifiedTicks
                     && saved.Length == length) return saved.Value;
                 var bytes = File.ReadAllBytes(path);
-                var value = gzip ? CompiledResource.TryRead(path + ".egr", bytes, out var prepared) ? prepared : GzipMembers.ParseJson(bytes)
+                var indexEntries = gzip && Path.GetFileName(path) == "typed_roots.json.gz";
+                var value = gzip ? CompiledResource.TryRead(path + ".egr", bytes, out var prepared, indexEntries)
+                    ? prepared : GzipMembers.ParseJson(bytes, indexEntries)
                     : EvidenceJson.ParseReadOnlyUtf8(bytes);
                 FileInfo after = new(path);
                 if (modifiedTicks != after.LastWriteTimeUtc.Ticks || length != after.Length)
@@ -113,6 +115,9 @@ internal static class CatalogValues
         EvidenceObject obj => obj.Fields.Count != 0,
         _ => throw new InvalidDataException("Unsupported resource value"),
     };
+
+    public static EvidenceValue Or(EvidenceValue? value, EvidenceValue? fallback) =>
+        Truth(value) ? value! : fallback ?? EvidenceNull.Value;
 
     public static EvidenceValue Or(params EvidenceValue?[] values) => values.FirstOrDefault(Truth) ?? values.LastOrDefault() ?? EvidenceNull.Value;
 

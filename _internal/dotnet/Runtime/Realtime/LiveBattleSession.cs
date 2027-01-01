@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Diagnostics;
 using System.Globalization;
 using System.Text.RegularExpressions;
@@ -10,7 +11,7 @@ using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Runtime.Realtime;
 
-public sealed record LiveSessionOptions(long IdleSplitMs = 30_000, bool Summary = true,
+public sealed record LiveSessionOptions(long IdleSplitMs = 30_000,
     bool AlignToDataWatermark = true, double MinReparseIntervalMs = 0);
 
 public sealed record LiveSessionState(long Generation, long Revision, long SourceRevision, int LineCount,
@@ -18,7 +19,7 @@ public sealed record LiveSessionState(long Generation, long Revision, long Sourc
     long Calculations, long DiscardedResults, string? LastError, bool StructuredInput = false);
 
 public delegate EvidenceObject? LiveBattleCalculation(IReadOnlyList<string> lines, string? timerLine,
-    bool summary, CancellationToken cancellationToken);
+    CancellationToken cancellationToken);
 
 /// <summary>Owns one ordered battle and its completed publication; calculation never holds the state lock.</summary>
 public sealed partial class LiveBattleSession : IDisposable
@@ -37,6 +38,7 @@ public sealed partial class LiveBattleSession : IDisposable
     private LiveBattleCalculation? calculator;
     private long calculatorGeneration = -1;
     private EvidenceObject? snapshot;
+    private Func<EvidenceObject>? summaryProjection;
     private long generation, revision, sourceRevision, dayOffsetMs, hitCount, calculations, discardedResults;
     private long? lastClockMs, lastHitAbsMs, officialStartAbsMs, failedRevision;
     private string officialGameId = "";
@@ -70,9 +72,9 @@ public sealed partial class LiveBattleSession : IDisposable
         TimeZoneInfo? timeZone = null)
     {
         var resources = BattleIngestionResources.Load(files);
-        var analysis = BattleReportAnalysis.Load(files, timeZone);
-        return new(() => new LiveBattleEngine(resources, analysis, referenceDate, timeZone).Snapshot, options,
-            eventCalculatorFactory: () => new LiveBattleEngine(resources, analysis, referenceDate, timeZone).SnapshotEvents);
+        var analysis = BattleReportAnalysis.LoadLive(files, timeZone);
+        return new(() => new LiveBattleEngine(resources, analysis, referenceDate, timeZone).Summary, options,
+            eventCalculatorFactory: () => new LiveBattleEngine(resources, analysis, referenceDate, timeZone).SummaryEvents);
     }
 
     public LiveSessionState State
@@ -81,12 +83,16 @@ public sealed partial class LiveBattleSession : IDisposable
             officialActive, closed, officiallyClosed, calculations, discardedResults, lastError, structuredInput); }
     }
 
-    public bool Summary => options.Summary;
 
     /// <summary>Release allocation/ingestion caches while retaining trace context and the last completed snapshot.</summary>
     public async Task ReleaseCalculatorAsync(CancellationToken cancellationToken = default)
     {
         await calculatorGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+        ClearAndReleaseCalculator();
+    }
+
+    private void ClearAndReleaseCalculator()
+    {
         try { calculator = null; eventCalculator = null; calculatorGeneration = -1; consumedEvents = 0; }
         finally { calculatorGate.Release(); }
     }
@@ -111,12 +117,24 @@ public sealed partial class LiveBattleSession : IDisposable
         }
     }
 
-    public void Reset()
+    internal void ReportProjectionError(Exception? error)
+    {
+        lock (gate) lastError = error?.ToString();
+    }
+
+    public void Reset() => ResetForScene();
+
+    internal Func<EvidenceObject>? ResetForScene()
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
+            var final = summaryProjection;
             ResetState();
+            // Do not keep an entire ingestion engine alive just to switch a finished result.
+            // A busy worker will discard its old generation without blocking capture.
+            if (calculatorGate.Wait(0)) ClearAndReleaseCalculator();
+            return final;
         }
     }
 
@@ -131,6 +149,7 @@ public sealed partial class LiveBattleSession : IDisposable
         officialGameId = "";
         officialActive = closed = officiallyClosed = dirty = forceReparse = fromExplicitClock = false;
         snapshot = null;
+        summaryProjection = null;
         lastParseMs = null;
         failedRevision = null;
         lastError = null;
@@ -171,7 +190,7 @@ public sealed partial class LiveBattleSession : IDisposable
         bool TimerStart, bool TimerEnd, bool SkillStart, bool Heartbeat, string GameId);
 
     // Both adapters classify their observed fields; battle boundaries and publication state share this mutation path.
-    private void Feed(Observation observation, string? raw, TraceEvent? item)
+    private void Feed(Observation observation, string? raw, BattleEvent? item)
     {
             var clock = observation.Clock;
             long? absolute = null;
@@ -359,6 +378,9 @@ public sealed partial class LiveBattleSession : IDisposable
                         return Copy(snapshot);
                     }
                     snapshot = Copy(result);
+                    var owner = eventRequest == null ? calculator?.Target : eventCalculator?.Target;
+                    summaryProjection = result != null && owner is LiveBattleEngine engine
+                        ? engine.CaptureSummaryProjection() : null;
                     fromExplicitClock = failure is null && observerMs is not null;
                     lastError = failure?.ToString();
                     failedRevision = failure is null ? null : requestRevision;
@@ -379,14 +401,16 @@ public sealed partial class LiveBattleSession : IDisposable
             calculator = calculatorFactory();
             calculatorGeneration = requestGeneration;
         }
-        try { return calculator(captured, timer, options.Summary, token); }
+        try { return calculator(captured, timer, token); }
         catch (OperationCanceledException) when (token.IsCancellationRequested) { throw; }
         catch
         {
             // Retry with an independent stream, matching the reference facade's full replay fallback.
             calculator = null;
             var fallback = calculatorFactory();
-            return fallback(captured, timer, options.Summary, token);
+            var result = fallback(captured, timer, token);
+            calculator = fallback;
+            return result;
         }
     }
 
@@ -401,6 +425,7 @@ public sealed partial class LiveBattleSession : IDisposable
             disposed = true;
             generation++;
             snapshot = null;
+            summaryProjection = null;
             lines.Clear();
             events.Clear();
         }

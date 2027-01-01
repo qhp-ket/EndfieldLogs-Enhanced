@@ -11,12 +11,13 @@ public sealed record LiveEngineDiagnostics(long Generation, long IngestedLines, 
     LiveAllocationDiagnostics? Allocation = null, long ClockProjections = 0, long? SourceGeneration = null,
     long EventRevision = 0, int ConsumedEvents = 0, long ProjectedHits = 0, long ReusedHitProjections = 0,
     long ProjectedBuffs = 0, long ReusedBuffProjections = 0, long BuffProjectionStructureResets = 0,
-    long ResourceCalculations = 0);
+    long ResourceCalculations = 0, long ResourceResolutions = 0, long SupportPasses = 0);
 
 /// <summary>Serialized live ingestion and allocation owner. Changed prefixes replay independently of published snapshots.</summary>
 public sealed partial class LiveBattleEngine(BattleIngestionResources resources, BattleReportAnalysis analysis,
     DateOnly referenceDate, TimeZoneInfo? timeZone = null, Func<ResourceWeights?>? resourceDemand = null)
 {
+    private readonly LiveCalculator live = analysis.CreateLiveCalculator();
     private readonly object gate = new();
     private BattleIngestionStream? stream;
     private LiveAllocationCache allocation = new();
@@ -28,14 +29,16 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
     private bool cachedSummary, hasCache;
     private long generation, ingestedLines, replays, reportBuilds, cachedReads, clockProjections, resourceCalculations;
 
-    public static LiveBattleEngine Load(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null) =>
+    // Offline verification needs the full catalog for comparison. Capture uses LoadLive.
+    internal static LiveBattleEngine Load(ResourceFiles files, DateOnly referenceDate, TimeZoneInfo? timeZone = null) =>
         new(BattleIngestionResources.Load(files), BattleReportAnalysis.Load(files, timeZone), referenceDate, timeZone);
 
     public LiveEngineDiagnostics Diagnostics
     {
         get { lock (gate) return new(generation, ingestedLines, replays, reportBuilds, cachedReads, allocation.Diagnostics, clockProjections,
             sourceGeneration, eventRevision, consumedEvents, hitProjections.ProjectedHits, hitProjections.ReusedHits,
-            buffProjections.ProjectedRecords, buffProjections.ReusedRecords, buffProjections.StructureResets, resourceCalculations); }
+            buffProjections.ProjectedRecords, buffProjections.ReusedRecords, buffProjections.StructureResets, resourceCalculations,
+            allocation.ResourceResolutions, allocation.SupportPasses); }
     }
 
     public void Reset()
@@ -58,9 +61,15 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
         if (replay) replays++;
     }
 
+    public EvidenceObject? Summary(IReadOnlyList<string> lines, string? timerLine, CancellationToken token) =>
+        Snapshot(lines, timerLine, true, token);
+
+    public EvidenceObject? SummaryEvents(LiveEventBatch batch, LiveObserverClock? observer, CancellationToken token) =>
+        SnapshotEvents(batch, observer, true, token);
+
     /// <param name="lines">Cumulative original chunks, retaining their original separators.</param>
     /// <param name="timerLine">Ephemeral observer clock; never fed back into persistent evidence.</param>
-    public EvidenceObject? Snapshot(IReadOnlyList<string> lines, string? timerLine = null, bool summary = false,
+    internal EvidenceObject? Snapshot(IReadOnlyList<string> lines, string? timerLine = null, bool summary = false,
         CancellationToken cancellationToken = default)
     {
         lock (gate)
@@ -112,7 +121,8 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
                         GameEndMs = stamp, GameElapsedMs = elapsed, GameWindowElapsedMs = elapsed } };
                 }
                 reportBuilds++;
-                var result = analysis.BuildOwnedSnapshot(input, text + timerLine, summary, cancellationToken, allocation);
+                var result = summary ? live.Calculate(input, text + timerLine, cancellationToken, allocation)
+                    : analysis.BuildOfflineSnapshot(input, text + timerLine, cancellationToken, allocation);
                 cancellationToken.ThrowIfCancellationRequested();
                 cached = result;
                 cachedText = text;
@@ -130,6 +140,21 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
         }
     }
 
+    // Keep only the ordinary summary and its final ledger for post-battle view changes.
+    // The returned function must not capture the engine, ingestion stream or live caches.
+    public Func<EvidenceObject>? CaptureSummaryProjection()
+    {
+        if (!cachedSummary || cached is not { } ordinary || resourceDemand is not { } demand ||
+            allocation.ResourceEvidence is not { } evidence) return null;
+        return () =>
+        {
+            var view = ordinary;
+            if (demand() is { } weights)
+                view = evidence.ProjectSummaries(view, weights);
+            return (EvidenceObject)BuffEvidence.Clone(view);
+        };
+    }
+
     // Keep the engine's cache independent of its consumers. A policy change never re-ingests the battle.
     private EvidenceObject? CopySnapshot()
     {
@@ -139,7 +164,7 @@ public sealed partial class LiveBattleEngine(BattleIngestionResources resources,
         {
             foreach (var policy in weights.Requested())
             {
-                view = evidence.Summary(policy, out var calculated).Attach(view, policy.Views);
+                view = evidence.Summary(policy, out var calculated, allocation.Alternates, weights).Attach(view, policy.Views);
                 if (calculated) resourceCalculations++;
             }
         }

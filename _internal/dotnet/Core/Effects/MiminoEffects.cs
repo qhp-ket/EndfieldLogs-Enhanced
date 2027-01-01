@@ -22,11 +22,9 @@ internal static class MiminoEffects
             || stack.Get("stackingType") is not EvidenceText { Value: "HighPriority" }
             || !MatchesModifier(child, "PhysicalVulnerableDmgIncrease")) return roots;
 
-        return new Dictionary<string, EvidenceObject>(roots, StringComparer.Ordinal)
-        {
-            [Vulnerability] = new(new Dictionary<string, EvidenceValue>(child.Fields)
-                { ["_akedata_projection"] = new EvidenceBoolean(true) })
-        };
+        var projection = new EvidenceObject(new Dictionary<string, EvidenceValue>(child.Fields)
+            { ["_akedata_projection"] = new EvidenceBoolean(true) });
+        return new BuffRoots(roots, Vulnerability, projection);
     }
 
     // The field and the visual child are not extra multipliers. Use the common

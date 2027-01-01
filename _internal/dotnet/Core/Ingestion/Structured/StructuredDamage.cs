@@ -1,3 +1,4 @@
+using EndfieldLogs.Core.Events;
 using System.Globalization;
 using System.Numerics;
 using EndfieldLogs.Core.Compatibility;
@@ -42,18 +43,27 @@ public static class StructuredDamage
     private static string General(double value) => value.ToString("g6", CultureInfo.InvariantCulture);
     private static double Project(double value, string format) => double.Parse(value.ToString(format, CultureInfo.InvariantCulture), CultureInfo.InvariantCulture);
 
-    public static DamageObservation Observation(TraceEvent item)
+    private static DamageFact ReadDamage(BattleEvent item)
     {
-        if (item.Type != "damage") throw new InvalidDataException("Expected damage event");
+        if (!item.IsDamage) throw new InvalidDataException("Expected damage event");
         var data = item.Data; var actors = Object(data.Get("actors")); var action = Object(data.Get("action"));
         var amounts = Object(data.Get("amounts")); var blackboards = Object(data.Get("blackboards"));
-        _ = Object(data.Get("evidence"));
+        var evidence = Object(item.ReadFields().Get("evidence"));
         var sequence = Positive(data.Get("hit_seq")) ?? throw new InvalidDataException("Damage hit_seq must be positive");
         var raw = Math.Abs(Number(amounts.Get("value")) ?? throw new InvalidDataException("Missing damage amount"));
         if (new BigInteger(raw + 0.5) <= 0) throw new InvalidDataException("Damage detail must contain a positive hit");
         var hp = Number(amounts.Get("current_hp")) ?? 0; if (hp == 0) hp = 0;
         var critical = amounts.Get("is_crit") switch
         { EvidenceNull => false, EvidenceBoolean flag => flag.Value, _ => throw new InvalidDataException("Expected damage critical flag") };
+        return new(sequence, raw, hp, critical, Label(actors.Get("attacker")), Identity(actors.Get("attacker_id")),
+            Label(actors.Get("target")), Identity(actors.Get("target_id")), Label(action.Get("skill")), action, blackboards, evidence);
+    }
+
+    public static DamageObservation Observation(BattleEvent item) => Observation(item, ReadDamage(item));
+
+    private static DamageObservation Observation(BattleEvent item, DamageFact fact)
+    {
+        var (sequence, raw, hp, critical, attacker, sourceId, target, targetId, skill, action, blackboards, _) = fact;
         Dictionary<BigInteger, double> dynamic = [];
         Dictionary<BigInteger, Dictionary<string, EvidenceValue>> calculation = [];
         List<string> dynamicTokens = [], calculationTokens = [];
@@ -75,12 +85,11 @@ public static class StructuredDamage
         }
         var owner = Identity(item.Source.Get("owner_id"));
         if (owner is not null && (owner[0] == '0' || BigInteger.Parse(owner, CultureInfo.InvariantCulture) >= BigInteger.One << 64)) owner = null;
-        var attacker = Label(actors.Get("attacker"));
         return new()
         {
-            Sequence = sequence, Source = attacker, Attacker = attacker, Target = Label(actors.Get("target")),
-            SourceActor = Identity(actors.Get("attacker_id")), TargetActor = Identity(actors.Get("target_id")),
-            Skill = Label(action.Get("skill")), TemplateType = action.Get("template_type") is EvidenceText { Value.Length: > 0 } template ? template.Value : "unknown",
+            Sequence = sequence, Source = attacker, Attacker = attacker, Target = target,
+            SourceActor = sourceId, TargetActor = targetId,
+            Skill = skill, TemplateType = action.Get("template_type") is EvidenceText { Value.Length: > 0 } template ? template.Value : "unknown",
             Hit = new BigInteger(raw + 0.5), HitObserved = true, Raw = Project(raw, "F2"), Final = raw,
             EnemyHp = new BigInteger(Project(hp, "F0")), EnemyHpObserved = true, Critical = critical ? 1 : 0, CriticalObserved = true,
             SkillLevel = Positive(action.Get("skill_level")), TemplateInteger = Positive(action.Get("template_int_id")),
@@ -116,10 +125,11 @@ public static class StructuredDamage
         .Where(row => AttributeKind(row.Get("attr_type")) is not null).Select(row => AttributeKind(row.Get("attr_type")) + ":" + string.Join(',',
             row.Get("attrs") is EvidenceArray array ? array.Items.Select(AttributeText) : [])).ToArray();
 
-    public static void Accept(TraceEvent item, int evidenceIndex, HitBuffLifecycleObservations lifecycle, PacketObservationState packets)
+    public static void Accept(BattleEvent item, int evidenceIndex, HitBuffLifecycleObservations lifecycle, PacketObservationState packets)
     {
-        var observation = Observation(item);
-        var evidence = Object(TraceModel.Data(item).Get("evidence"));
+        var damage = ReadDamage(item);
+        var observation = Observation(item, damage);
+        var evidence = damage.Evidence;
         var mods = OptionalObject(evidence.Get("modifier_args")); var report = OptionalObject(evidence.Get("battle_report_info"));
         var presence = OptionalObject(evidence.Get("presence"));
         var attackerMods = ModifierIds(mods, "attacker"); var defenderMods = ModifierIds(mods, "defender");

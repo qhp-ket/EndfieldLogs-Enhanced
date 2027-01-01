@@ -1,11 +1,11 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
 public static class StructuredCharacterSkills
 {
-    public static void Accept(TraceEvent item, int evidenceIndex, LoadoutObservations state)
+    public static void Accept(BattleEvent item, int evidenceIndex, LoadoutObservations state)
     {
         if (item.Type != "character_skills" || item.Data.Get("template") is not EvidenceText || !item.Data.Fields.ContainsKey("entity_id"))
             throw new InvalidDataException("Expected character skill identity");
@@ -15,7 +15,7 @@ public static class StructuredCharacterSkills
         if (item.Data.Get("skills") is not EvidenceArray rows || rows.Items.Any(value => value is not EvidenceObject row
             || row.Get("skill") is not EvidenceText || !row.Fields.ContainsKey("level")))
             throw new InvalidDataException("Expected character skill observations");
-        var data = TraceModel.Data(item);
+        var data = item.ReadFields();
         state.ObserveCharacterSkills(((EvidenceText)data.Get("template")).Value,
             Catalog.CatalogValues.Truth(data.Get("entity_id")) ? PythonDisplay.String(data.Get("entity_id")) : "unknown",
             ((EvidenceArray)data.Get("skills")).Items.Cast<EvidenceObject>().Select(row =>

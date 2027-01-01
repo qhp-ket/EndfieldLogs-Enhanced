@@ -6,7 +6,7 @@ using EndfieldLogs.Core.Tracing;
 using EndfieldLogs.Runtime.History;
 using EndfieldLogs.Runtime.Tracing;
 
-internal static class TraceEventHistorySpecs
+internal static partial class TraceEventHistorySpecs
 {
     private static EvidenceObject Obj(string json) => (EvidenceObject)EvidenceJson.Parse(json);
     private static TraceEvent Event(long seq, long stamp, string type, string json)
@@ -105,6 +105,7 @@ internal static class TraceEventHistorySpecs
         var folder = Directory.CreateTempSubdirectory("endfield-event-history-");
         try
         {
+            IndexedSelections(check, Directory.CreateDirectory(Path.Combine(folder.FullName, "indexing")).FullName);
             MidnightSelections(check, folder.FullName);
             StageContext(check, folder.FullName);
             OpeningBalance(check, folder.FullName);

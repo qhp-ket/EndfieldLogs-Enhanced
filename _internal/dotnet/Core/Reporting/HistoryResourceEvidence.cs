@@ -13,9 +13,9 @@ internal static class HistoryResourceEvidence
 {
     private static readonly string[] HitFields = ["line_no", "ts_ms", "skill_key", "skill_level", "action_id",
         "damage_unit_index", "event_inst_id", "event_owner_id", "dynamic_bb_values", "calc_bb_values",
-        "_resource_damage_factor", "_resource_attack_basis", "_resource_effects", "_arts_support", "_nested_items", "_gain_plan"];
+        "_resource_damage_factor", "_resource_attack_basis", "_resource_effects", "_arts_support", "_nested_items", "_gain_plan", "_skill_gains"];
     private static readonly string[] RecordFields = ["line_no", "ts_ms", "uid", "event_key", "raw_event_key",
-        "target_actor_id", "source_character_key", "source_skill_key", "skill_inst_id", "bb_values", "end_line_no",
+        "target_actor_id", "source_character_key", "source_skill_key", "_origin_skill", "skill_inst_id", "bb_values", "end_line_no",
         "end_ts_ms", "end_is_observation_boundary", "snapshot_update", "raw_duration_ms", "snapshot_end_ts_ms", "snapshot_end_line_no"];
     private static readonly IReadOnlyDictionary<BigInteger, EvidenceValue> Empty = new Dictionary<BigInteger, EvidenceValue>();
 
@@ -38,6 +38,8 @@ internal static class HistoryResourceEvidence
             ((Dictionary<string, EvidenceValue>)item.Fields).Remove("_credit_index");
             var index = (int)ordinal.Value;
             var facts = Select(evidence.Ordinary.Hits[index].Evidence, HitFields);
+            // Only nested arts change the original support terms before the ordinary credit is exported.
+            if (item.Get("status_arts") is not EvidenceArray) facts.Remove("_skill_gains");
             facts["row"] = new EvidenceInteger(i);
             hits[index] = new EvidenceObject(facts);
         }
@@ -86,11 +88,13 @@ internal static class HistoryResourceEvidence
                 throw new InvalidDataException("附着贡献的逐击索引无效");
             rows[i] = (int)ordinal.Value;
             Dictionary<string, EvidenceValue> amounts = new(StringComparer.Ordinal);
-            Dictionary<string, EvidenceValue>? items = null;
+            Dictionary<string, EvidenceValue>? items = null, gains = null;
             foreach (var credit in credits.Items.OfType<EvidenceObject>())
             {
                 if (credit.Get("rdmg_sources") is not EvidenceObject sources) throw new InvalidDataException("缺少普通分配来源");
                 var owner = Text(credit, "character_key");
+                if (row.Get("status_arts") is not EvidenceArray && credit.Get("support_terms") is EvidenceObject terms)
+                    (gains ??= [])[owner] = terms;
                 if (sources.Get("items") is EvidenceObject item) (items ??= [])[owner] = item;
                 amounts[owner] = new EvidenceReal(Number(sources, "attacker") + Number(sources, "support"));
             }
@@ -99,6 +103,8 @@ internal static class HistoryResourceEvidence
                 ["character_key"] = row.Get("source_character_key"), ["target_actor_id"] = row.Get("target_actor_id"),
                 ["rdps_contributions"] = new EvidenceObject(amounts),
             };
+            if (row.Get("source_skill_key") is EvidenceText skill) fields["_origin_skill"] = skill;
+            if (gains != null) fields["_skill_gains"] = new EvidenceObject(gains);
             if (items != null) fields["_items"] = new EvidenceObject(items);
             if (row.Get("status_arts") is EvidenceArray arts) fields["status_arts"] = arts;
             hits[i] = new(new(fields), Empty, Empty, Empty);

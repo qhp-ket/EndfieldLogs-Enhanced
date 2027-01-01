@@ -1,6 +1,8 @@
+using EndfieldLogs.Runtime.Events;
 using EndfieldLogs.Core.Compatibility;
 using EndfieldLogs.Desktop.Overlays;
 using EndfieldLogs.Runtime.Capture;
+using EndfieldLogs.Runtime.Configuration;
 using EndfieldLogs.Runtime.Overlays;
 using EndfieldLogs.Runtime.Tracing;
 using EndfieldLogs.Runtime.Vision;
@@ -25,8 +27,8 @@ internal static class BuffLayerChecks
         var names = new Dictionary<string, string> { [sword] = "热熔切割器 · 攻击提升", ["buff_test"] = "个人效果" };
         var timers = new BuffDurations(roots, names);
         LiveBuffInstances live = new();
-        VisionMember[] team = [new(1, "chr_0005_chen", "陈千语"), new(2, "chr_0029_pograni", "骏卫"),
-            new(3, "chr_0031_mifu", "弥弗"), new(4, "chr_0037_minghe", "明河")];
+        VisionMember[] team = [new(0, "chr_0005_chen", "陈千语"), new(1, "chr_0029_pograni", "骏卫"),
+            new(2, "chr_0031_mifu", "弥弗"), new(3, "chr_0037_minghe", "明河")];
         void Apply(BuffChange change) { if (live.Observe(change) is { } current) timers.Observe(current); }
         void Start(int uid, int timestamp, string target, string code = sword, double duration = 20) =>
             Apply(new(timestamp, uid, code, target, team[1].CharacterKey,
@@ -76,12 +78,12 @@ internal static class BuffLayerChecks
         check("buff_enemy_independent_of_party", Rows(busy, "all", 2).All(x => x.Name == "个人效果") &&
             new[] { "team", "active", "none" }.All(scope => Rows(busy, scope, 3) is
                 [{ Name: "殷雷" }, { Name: "物理脆弱" }, { Name: "法术易伤" }]));
-        check("buff_hide_enemy_before_limit", BuffRows.Select(busy, "active", 1, false) is [{ Remaining: 17 }] &&
-            BuffRows.Select(busy, "none", 1, false).Length == 0);
+        check("buff_hide_enemy_before_limit", BuffRows.Select(busy, "active", 1, EnemyBuffFilter.None) is [{ Remaining: 17 }] &&
+            BuffRows.Select(busy, "none", 1, EnemyBuffFilter.None).Length == 0);
         var sparse = timers.Snapshot(8000, [team[2] with { Slot = 3 }, team[0] with { Slot = 0 }]);
-        check("buff_selected_indices", BuffRows.Select(sparse, "slot", 12, false, new([new EvidenceText("1")])) is
-            [{ Remaining: 17 }] && BuffRows.Select(sparse, "slot", 1, false, new([new EvidenceText("4")])) is
-            [{ Name: "个人效果" }] && BuffRows.Select(sparse, "slot", 1, false, new([new EvidenceText("3")])).Length == 0);
+        check("buff_selected_indices", BuffRows.Select(sparse, "slot", 12, EnemyBuffFilter.None, new([new EvidenceText("1")])) is
+            [{ Remaining: 17 }] && BuffRows.Select(sparse, "slot", 1, EnemyBuffFilter.None, new([new EvidenceText("4")])) is
+            [{ Name: "个人效果" }] && BuffRows.Select(sparse, "slot", 1, EnemyBuffFilter.None, new([new EvidenceText("3")])).Length == 0);
 
         live.Clear();
         timers.Clear();
@@ -104,12 +106,13 @@ internal static class BuffLayerChecks
         check("buff_conduct_replaced", Rows(Snapshot(29000), "team").Where(row => row.Target == "敌方").ToArray() is
             [{ Name: "碎甲" }, { Name: "腐蚀" }, { Name: "导电", Remaining: 11.6 }]);
         Attachments(check, team);
+        EnemyFilters(check, team, limited);
         const string layer = "buff_wpn_sword_0022_layer", full = "buff_wpn_sword_0022_final";
         for (int i = 0; i < 7; i++) Start(150 + i, 29000, team[1].CharacterKey, layer);
         Start(150, 29000, team[1].CharacterKey, layer);
         var stacking = Snapshot(29000);
         check("wolf_pinned_outside_limit", Rows(stacking, "none", 1) is [{ Stacks: 7, Counting: true }, { Name: "碎甲" }] &&
-            BuffRows.Select(stacking, "none", 1, false, wolfBlood: false).Length == 0);
+            BuffRows.Select(stacking, "none", 1, EnemyBuffFilter.None, wolfBlood: false).Length == 0);
         Apply(new(29100, 150, "", "", "", null));
         Start(165, 29100, team[2].CharacterKey, layer);
         check("wolf_per_wielder", Rows(Snapshot(29100), "none").Where(x => x.Counting).Select(x => x.Stacks).Order().SequenceEqual([1, 6]));
@@ -134,6 +137,51 @@ internal static class BuffLayerChecks
         check("wolf_identity_by_wielder", pinned.Length == 2 &&
             pinned.Single(row => row.Source == "陈千语") is { DisplayName: "狼之绯-狼血", Stacks: 1 } &&
             pinned.Single(row => row.Source == "洛茜") is { DisplayName: "狼之绯-狼血·满层", Remaining: 19 });
+    }
+
+    private static void EnemyFilters(Action<string, bool> check, VisionMember[] team, EvidenceObject limited)
+    {
+        const string enemy = "eny_0001_test", guard = "buff_physical_no_guard", burn = "buff_common_fire_cryst_triggered",
+            freeze = "buff_common_cryst_pulse_triggered", conduct = "buff_common_pulse_fire_triggered",
+            mark = "buff_chr_0037_minghe_thundertrigger", other = "buff_common_affixes_vulnerable_physical";
+        var codes = new[] { guard, burn, freeze, conduct, mark, other };
+        string[] actions = ["buff_physical_airborne", "buff_physical_do_crushed", "buff_physical_knockdown"];
+        var timers = new BuffDurations(codes.Concat(actions).ToDictionary(code => code, _ => limited),
+            actions.ToDictionary(code => code, code => code));
+        for (int i = 0; i < actions.Length; ++i)
+            timers.Observe(new(1000, 100 + i, actions[i], enemy, team[1].CharacterKey,
+                new Dictionary<string, double> { ["duration"] = 3 }));
+        for (int i = 0; i < codes.Length; ++i)
+            timers.Observe(new(1000, i + 1, codes[i], enemy, codes[i] == other ? enemy : team[3].CharacterKey,
+                new Dictionary<string, double> { ["duration"] = 2 + i }));
+        var snapshot = timers.Snapshot(1200, team);
+        var skin = NativeSkins.Builtin("buff_duration");
+        var entry = SettingsCodec.NewBuiltin("buff_duration");
+        EnemyBuffFilter Filter() => EnemyBuffFilter.From(NativeSkins.ResolveModules(entry, skin).Single().Settings);
+        void Set(string key, params string[] values) => entry = NativeSkins.WithValue(entry, skin, key, TraceData.Value(values));
+        var defaults = Filter();
+        BuffRow[] Rows(EnemyBuffFilter filter, int count = 12) => BuffRows.Select(snapshot, "none", count, filter);
+        check("enemy_default_before_row_limit", Rows(defaults, 1) is [{ Name: "导电" }] &&
+            Rows(defaults) is [{ Name: "导电" }, { Name: "殷雷" }]);
+        check("enemy_default_anomalies", defaults.Includes("buff_physical_do_fracture", true) &&
+            defaults.Includes("buff_common_natural_natural_corrupt_do", true));
+        check("enemy_no_action_timers", Rows(EnemyBuffFilter.All).Length == codes.Length);
+        Set("enemy_groups", "attachments");
+        check("enemy_attachment_children", Rows(Filter()) is [{ Name: "破防" }] &&
+            new[] { "fire", "cryst", "pulse", "natural" }.All(x => Filter().Includes("buff_common_energy_shard_attached_" + x, false)));
+        Set("enemy_attachments", "fire");
+        check("enemy_attachment_subset", Rows(Filter()).Length == 0);
+        Set("enemy_groups", "abnormalities");
+        Set("enemy_abnormalities", "burning", "frozen");
+        check("enemy_anomaly_subset", Rows(Filter()) is [{ Name: "燃烧" }, { Name: "冻结" }]);
+        Set("enemy_groups", "modifiers");
+        check("enemy_only_party_modifiers", Rows(Filter()) is [{ Name: "殷雷", Source: "明河" }]);
+        Set("enemy_modifiers", "other");
+        check("enemy_source_subset", Rows(Filter()) is [{ Name: "物理脆弱", Source: "敌方" }]);
+        Set("enemy_modifiers");
+        check("enemy_empty_children", !Filter().Any && Rows(Filter()).Length == 0);
+        Set("enemy_groups");
+        check("enemy_groups_off_per_window", !Filter().Any && Rows(Filter()).Length == 0 && Rows(defaults).Length == 2);
     }
 
     private static void Attachments(Action<string, bool> check, VisionMember[] team)

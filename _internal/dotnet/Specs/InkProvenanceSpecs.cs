@@ -48,6 +48,16 @@ internal static class InkProvenanceSpecs
         check(before == string.Join("", scenario.Hits.Concat(scenario.Records).Select(EvidenceJsonSignature.Sorted))
             && EvidenceJsonSignature.Sorted(result.Hits[0]) == EvidenceJsonSignature.Sorted(scenario.Hits[0]),
             "Source attribution and original report evidence remain unchanged");
+        var equipped = Change(scenario.Hits[0], "_items", Obj("""
+            {"support":{"support":{"weapon":60,"suit":10}},"attacker":{"direct":{"equipment":90}}}
+            """));
+        var inherited = InkProvenanceStream.Apply(string.Join('\n', scenario.Lines), [equipped, scenario.Hits[1]],
+            scenario.Records, roots).Hits[1];
+        var items = (EvidenceObject)inherited.Get("_items");
+        var paid = ItemAttribution.Read(items.Get("support")).Support;
+        check(Math.Abs(paid.Weapon - 30) < 1e-9 && Math.Abs(paid.Suit - 5) < 1e-9 && items.Fields.Count == 1 &&
+            EvidenceJson.PythonEquals(inherited.Get("rdps_contributions"), shares),
+            "Ink preserves external equipment shares at source time without inheriting personal damage or changing credit");
         var stream = new InkProvenanceStream(roots);
         var numbered = scenario.Lines.Select((line, index) => new InkTraceLine(index + 1, line)).ToArray();
         var first = stream.Advance(numbered.Take(4), [scenario.Hits[0]], scenario.Records);

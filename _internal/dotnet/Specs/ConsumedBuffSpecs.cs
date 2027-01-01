@@ -78,7 +78,7 @@ internal static partial class ResourceAttributionSpecs
             "Si P2 keeps 8% base and shares three equal 3% layers including her own fifth potential");
         var normal = rows[..3].Append(Row(SiCombo.Potential, actor, 8, 60, "3", "6", 150,
             """{"potential2_count":0.14}""")).ToArray();
-        var regular = ResourceAllocation.Apply(ordinary, normal, signals.Snapshot()[..2]);
+        var regular = ResourceAllocation.Apply(ordinary, normal, signals.Snapshot().Take(2).ToArray());
         check(Math.Abs(regular.Totals[Provider] - 1500 / 1.47) < 1e-6 &&
               ResourceAllocation.Apply(ordinary, normal, signals.Snapshot()) == ordinary &&
               ResourceAllocation.Apply(Ordinary(hit), rows, signals.Snapshot()).Totals.Count == 2,

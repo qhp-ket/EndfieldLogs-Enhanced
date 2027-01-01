@@ -46,6 +46,8 @@ internal static class SettingsCases
         var payload = upgraded["payload"]!.AsObject();
         var rows = payload["overlays"]!.AsArray();
         payload["overlay_defaults_version"] = 3;
+        // Python fixtures predate the selectable download mirror. Empty selects GitHub.
+        if (!payload.ContainsKey("update_mirror")) payload["update_mirror"] = "";
         foreach (var row in rows)
         {
             row!["hide_title_bar"] = row["source_value"]!.GetValue<string>() != "damage";

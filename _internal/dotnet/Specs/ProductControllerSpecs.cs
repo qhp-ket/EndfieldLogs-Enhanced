@@ -52,13 +52,26 @@ internal static class ProductControllerSpecs
             check(!controller.Running && backends[0].BackendCloses == 1 && backends[0].DeviceCloses == 1,
                 "Stopping waits for the real composition and releases native ownership");
             controller.Start(); Until(() => { lock (backends) return backends.Count == 2 && backends[1].Started.Task.IsCompleted; });
+            LiveAnalysisStreamsSpecs.QueuedContext ui = new();
+            var received = 0;
+            controller.DispatchSummaries(ui, _ => received++);
+            Until(() => { controller.Poll(); return ui.Count > 0; });
+            check(controller.Poll().Frames.Count == 0 && received == 0, "Status reads never steal a desktop summary");
+            ui.RunNext();
+            check(received == 1, "The owner receives the pending summary without another status poll");
             check(controller.Running && controller.Poll().Error is null, "Restart creates an independent one-shot service and clears old error state");
             check(controller.Poll().Recording && controller.Poll().TracePath is not null && controller.Poll().TracePath != firstTrace,
                 "Restarting capture starts a fresh recording after a manual recording stop");
             var rejected = false;
             Task.Run(() => { try { controller.Poll(); } catch (InvalidOperationException) { rejected = true; } }).GetAwaiter().GetResult();
             check(rejected, "Background code cannot drain an owner-thread capture controller");
-            controller.StopAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult(); fail = true; controller.Start(); Until(() => !controller.Running);
+            controller.SetStreams(new HashSet<string>());
+            controller.SetStreams(new HashSet<string> { "analysis_summary" });
+            Until(() => { controller.Poll(); return ui.Count > 0; });
+            controller.StopAsync().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            ui.RunNext();
+            check(received == 1, "An already queued UI callback cannot deliver from stopped capture");
+            fail = true; controller.Start(); Until(() => !controller.Running);
             check(controller.Poll().Error == "synthetic startup failure", "Resource and native startup failure reaches the application state");
             controller.DisposeAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
             var disposed = false; try { controller.Start(); } catch (ObjectDisposedException) { disposed = true; }

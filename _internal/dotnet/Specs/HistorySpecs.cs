@@ -303,6 +303,16 @@ internal static partial class HistorySpecs
             check(!first.Drain().Single().OpenDetails && HistoryContributions.Matches(first.ReadSummarySnapshot()!, weights)
                 && ReferenceEquals(first.ReadOnlySnapshot()!.Get("timeline_events"), ordinary.Get("timeline_events")),
                 "An experimental overlay shares the displayed timeline and never opens a new window");
+            var raw = new HistoryAnalyzer(files, TimeZoneInfo.Utc, retainResourceEvidence: true).Analyze(row);
+            var mixed = weights with { Views = AttributionViews.Resource | AttributionViews.SelfCombined };
+            var sparse = HistoryContributions.Project(raw, mixed, details: AttributionViews.Resource);
+            check(HistoryContributions.Matches(sparse, mixed, AttributionViews.Resource) &&
+                !HistoryContributions.Matches(sparse, mixed, AttributionViews.SelfCombined),
+                "A history overlay receives totals without allocating a second timeline");
+            var expanded = HistoryContributions.Project(sparse, mixed, details: AttributionViews.SelfCombined);
+            check(HistoryContributions.Matches(expanded, mixed, AttributionViews.SelfCombined) &&
+                ReferenceEquals(expanded.Get("timeline_events"), raw.Get("timeline_events")),
+                "Opening a summary-only view promotes its detail without replacing ordinary history");
             Wait(first.SetResourceDemand(null));
             Wait(first.SetResourceDemand(weights));
             check(first.Drain().Count == 0 && !first.Busy, "Re-enabling a cached overlay schedules no work");

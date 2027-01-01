@@ -10,12 +10,13 @@ namespace EndfieldLogs.Core.Allocation;
 public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObject> roots)
 {
     public AllocationResistance(BuffRootCatalog roots) : this(roots.Roots) { }
-    private static string Text(EvidenceValue value) => CatalogValues.Text(CatalogValues.Or(value, new EvidenceText("")));
-    private static BigInteger Coordinate(EvidenceValue value, BigInteger fallback) => EffectIdentity.Integer(CatalogValues.Or(value, new EvidenceInteger(fallback)));
+    private static string Text(EvidenceValue value) => CatalogValues.Truth(value) ? CatalogValues.Text(value) : "";
+    private static BigInteger Coordinate(EvidenceValue value, BigInteger fallback) => CatalogValues.Truth(value) ? EffectIdentity.Integer(value) : fallback;
     private static (BigInteger, BigInteger) Stamp(EvidenceObject row, string time, string line, BigInteger timeFallback = default, BigInteger lineFallback = default) =>
         (Coordinate(row.Get(time), timeFallback), Coordinate(row.Get(line), lineFallback));
-    private static IEnumerable<EvidenceObject> Objects(EvidenceValue value) => CatalogValues.Iterable(CatalogValues.Or(value, new EvidenceArray([]))).Cast<EvidenceObject>();
-    private static EvidenceObject Object(EvidenceValue value) => CatalogValues.Or(value, BuffEvidence.Object()) as EvidenceObject ?? throw new InvalidDataException("Resistance field must be an object");
+    private static IEnumerable<EvidenceObject> Objects(EvidenceValue value) => CatalogValues.Truth(value) ? CatalogValues.Iterable(value).Cast<EvidenceObject>() : [];
+    private static EvidenceValue Field(EvidenceValue value, string key) => !CatalogValues.Truth(value) ? EvidenceNull.Value
+        : value is EvidenceObject obj ? obj.Get(key) : throw new InvalidDataException("Resistance field must be an object");
     private static EffectSignature Instance(EvidenceObject row, string time, string line) => new([new EvidenceText(Text(row.Get("uid"))), row.Get(time), row.Get(line)]);
 
     public void Resolve(HitAllocation state)
@@ -24,29 +25,28 @@ public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObj
         if (state.EffectiveResistance is not null || state.ResistanceRows.Count != 0 || state.ResistanceAttribute is null
             || hit.Get("packet_attribute_report_present") is not EvidenceBoolean { Value: true }
             || CatalogValues.Truth(hit.Get("packet_attribute_report_unresolved")) || state.UnresolvedStackZones.Contains("res")) return;
-        var initial = BuffEvidence.OptionalFloat(Object(hit.Get("target_resistance_points")).Get(state.Element ?? "None"));
+        var initial = BuffEvidence.OptionalFloat(Field(hit.Get("target_resistance_points"), state.Element ?? "None"));
         var actor = Text(hit.Get("target_actor_id"));
         if (initial is null || hit.Get("target_stats_snapshot_ts_ms") is not EvidenceInteger time
             || hit.Get("target_stats_snapshot_line_no") is not EvidenceInteger line || actor.Length == 0
             || CatalogValues.Truth(hit.Get("rdps_unresolved_target_binding"))) return;
         var baseline = (time.Value, line.Value);
         var current = ((BigInteger)state.TimestampMs, (BigInteger)state.LineNumber);
-        var known = baseline.CompareTo(current) <= 0;
+        if (baseline.CompareTo(current) > 0) return;
         double points = 0;
         var persistent = false;
         var includesCreation = false;
-        HashSet<EffectSignature> covered = [];
+        HashSet<EffectSignature>? covered = null;
         for (var index = 0; index < state.Windows.Count; index++)
         {
             var window = state.Windows[index];
-            if (Text(window.Get("target_actor_id")) != actor || !EvidenceJson.PythonEquals(window.Get("target_character_key"), new EvidenceText(state.Target))) continue;
-            var specs = Objects(window.Get("dynamic_effects")).Where(spec => spec.Fields.ContainsKey("parameter_snapshots")
-                && spec.Get("zone") is EvidenceText { Value: "res" } && EffectConditions.AppliesToHit(spec, state.Element, state.School));
-            if (!specs.Any()) continue;
-            covered.Add(Instance(window, "start_ts_ms", "start_line_no"));
+            if (Text(window.Get("target_actor_id")) != actor || window.Get("target_character_key") is not EvidenceText target || target.Value != state.Target) continue;
+            if (!Objects(window.Get("dynamic_effects")).Any(spec => spec.Fields.ContainsKey("parameter_snapshots")
+                && spec.Get("zone") is EvidenceText { Value: "res" } && EffectConditions.AppliesToHit(spec, state.Element, state.School))) continue;
             var start = Stamp(window, "start_ts_ms", "start_line_no");
             var end = Stamp(window, "end_ts_ms", "end_line_no", lineFallback: long.MaxValue);
-            if (start.CompareTo(baseline) <= 0 && baseline.CompareTo(end) < 0 || CatalogValues.Truth(window.Get("_effect_state_unresolved_at_hit"))) known = false;
+            if (start.CompareTo(baseline) <= 0 && baseline.CompareTo(end) < 0 || CatalogValues.Truth(window.Get("_effect_state_unresolved_at_hit"))) return;
+            (covered ??= []).Add(Instance(window, "start_ts_ms", "start_line_no"));
             if (start.CompareTo(current) <= 0 && current.CompareTo(end) <= 0)
             {
                 persistent = true;
@@ -57,6 +57,8 @@ public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObj
                 points += PythonFloatSum.Sum(reductions.Select(effect => EffectIdentity.Float(effect.Fields["rate"])));
             }
         }
+        // Condition records can only invalidate a modeled reduction, never establish one.
+        if (!persistent || covered is null || !double.IsFinite(points)) return;
         var attributeName = state.Element switch { "physical" => "PhysicalResistance", "natural" => "NaturalResistance", "cryst" => "CrystResistance",
             "pulse" => "PulseResistance", "fire" => "FireResistance", "ether" => "EtherResistance", _ => throw new KeyNotFoundException("Resistance element") };
         var records = state.Input.ConditionsByActor is null ? state.Input.ConditionRecords : state.Input.ConditionsByActor.GetValueOrDefault(actor);
@@ -66,16 +68,13 @@ public sealed class AllocationResistance(IReadOnlyDictionary<string, EvidenceObj
             var start = Stamp(row, "ts_ms", "line_no");
             var end = Stamp(row, "end_ts_ms", "end_line_no", state.TimestampMs, long.MaxValue);
             if (!(start.CompareTo(baseline) <= 0 && baseline.CompareTo(end) < 0 || start.CompareTo(current) <= 0 && current.CompareTo(end) < 0)) continue;
-            var root = roots.GetValueOrDefault(Text(row.Get("event_key"))) ?? BuffEvidence.Object();
-            if (Objects(Object(root.Get("attributeModifier")).Get("attributeModifiers"))
-                .Any(modifier => modifier.Get("attributeType") is EvidenceText type && type.Value == attributeName)) known = false;
+            if (roots.TryGetValue(Text(row.Get("event_key")), out var root)
+                && Objects(Field(root.Get("attributeModifier"), "attributeModifiers"))
+                    .Any(modifier => modifier.Get("attributeType") is EvidenceText type && type.Value == attributeName)) return;
         }
-        if (known && persistent && double.IsFinite(points))
-        {
-            state.EffectiveResistance = initial.Value - points;
-            state.ResistanceNumerator = 100 - state.EffectiveResistance;
-            state.ResistanceSource = includesCreation ? "ENTITY_STATS+packet_bb_creation+complete_instant_report"
-                : "ENTITY_STATS+packet_bb_refresh+complete_instant_report";
-        }
+        state.EffectiveResistance = initial.Value - points;
+        state.ResistanceNumerator = 100 - state.EffectiveResistance;
+        state.ResistanceSource = includesCreation ? "ENTITY_STATS+packet_bb_creation+complete_instant_report"
+            : "ENTITY_STATS+packet_bb_refresh+complete_instant_report";
     }
 }

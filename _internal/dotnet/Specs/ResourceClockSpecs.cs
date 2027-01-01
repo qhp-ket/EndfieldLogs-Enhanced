@@ -40,7 +40,7 @@ internal static partial class ResourceAttributionSpecs
             Row(Crush, "chr_admin", 6, 80, uid:"77", bb:"""{"count":1}""")
         };
         var result = ResourceAllocation.Apply(ordinary, rows, stamps: stamps);
-        check(stamps.Length == 4 && result.Totals.GetValueOrDefault(Provider) == 50000 &&
+        check(stamps.Count == 4 && result.Totals.GetValueOrDefault(Provider) == 50000 &&
             result.Totals["chr_support"] == 28000 && ReferenceEquals(ResourceAllocation.Apply(ordinary, rows), ordinary),
             "A game tick can span packets. Tick zero is valid, old evidence without a clock keeps its original timing");
 

@@ -11,14 +11,17 @@ public sealed record ReportCalculationInput(ReportBaselineInput Baseline, IReadO
     IReadOnlyList<EvidenceObject> UnresolvedHits, IReadOnlyList<EvidenceObject> UnresolvedBuffActions)
 {
     internal IReadOnlyList<EvidenceObject> Signals { get; init; } = [];
-    internal ResourceStamp[] ResourceStamps { get; init; } = [];
+    internal IReadOnlyList<ResourceStamp> ResourceStamps { get; init; } = [];
     public InkObservationInput? Ink { get; init; }
 
     public static ReportCalculationInput Capture(BattleIngestionStream stream) => Capture(stream, ReportBaselineInput.Capture(stream));
 
     internal static ReportCalculationInput CaptureLive(BattleIngestionStream stream, LiveHitProjectionCache hits, LiveBuffProjectionCache buffs,
         bool immutableHits = false) =>
-        Capture(stream, ReportBaselineInput.Capture(stream, immutableHits ? hits.CaptureImmutable : hits.Capture), buffs.Capture(stream.Buffs));
+        Capture(stream, ReportBaselineInput.Capture(stream,
+            immutableHits ? hits.CaptureSummary(stream.Hits) : stream.Hits.Hits.Select(hits.Capture).ToArray(),
+            immutableHits ? hits.CaptureLoadout(stream) : null),
+            immutableHits ? buffs.CaptureSummary(stream.Buffs, stream.Packets) : buffs.Capture(stream.Buffs));
 
     private static ReportCalculationInput Capture(BattleIngestionStream stream, ReportBaselineInput baseline,
         IReadOnlyList<EvidenceObject>? records = null) => new(baseline,

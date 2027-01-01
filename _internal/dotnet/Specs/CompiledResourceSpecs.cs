@@ -17,6 +17,18 @@ internal static class CompiledResourceSpecs
             return stream.ToArray();
         }
         var source = Gzip(json);
+        const string raw = """{"entries":{"first":{"number":Infinity,"name":"Infinity"},"second":[-Infinity,42]}}""";
+        var indexed = (EvidenceObject)GzipMembers.ParseJson(Gzip(raw), indexEntries: true);
+        var entries = (DeferredEntries)((EvidenceObject)indexed.Get("entries")).Fields;
+        check(entries.Count == 2 && entries.LoadedCount == 0 && !entries.ContainsKey("absent")
+            && entries.Keys.SequenceEqual(["first", "second"]), "Looking up the BUFF index does not decode its definitions");
+        var readers = Enumerable.Range(0, 12).Select(_ => Task.Run(() => entries["first"])).ToArray();
+        Task.WaitAll(readers);
+        check(entries.LoadedCount == 1 && readers.All(task => ReferenceEquals(task.Result, readers[0].Result))
+            && FrozenEvidence.IsFrozenRoot((EvidenceObject)readers[0].Result),
+            "Concurrent consumers share one immutable definition without reading adjacent entries");
+        check(EvidenceJson.PythonEquals(indexed, EvidenceJson.ParseReadOnly(raw)),
+            "Lazy JSON preserves positive and negative infinite durations and identically named strings");
         using MemoryStream payload = new();
         using (BinaryWriter writer = new(payload, Encoding.UTF8, leaveOpen: true))
         {
@@ -36,6 +48,37 @@ internal static class CompiledResourceSpecs
             writer.Write((byte)8); writer.Write(1);
         }
         byte[] Wrap(byte[] body) => [.. "EGLRC002"u8, .. SHA256.HashData(source), .. SHA256.HashData(body), .. body];
+        using MemoryStream map = new();
+        using (BinaryWriter writer = new(map, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(3);
+            foreach (var text in new[] { "entries", "a", "b" })
+            {
+                writer.Write(text.Length);
+                foreach (var unit in text) writer.Write((ushort)unit);
+            }
+            writer.Write(2);
+            writer.Write(1); writer.Write(0);
+            writer.Write(2); writer.Write(1); writer.Write(2);
+            writer.Write((byte)8); writer.Write(0);
+            writer.Write((byte)8); writer.Write(1);
+            writer.Write((byte)7); writer.Write(3);
+            writer.Write((byte)3); writer.Write7BitEncodedInt64(600);
+            writer.Write((byte)5); writer.Write(0.75);
+            writer.Write((byte)6); writer.Write(1);
+            writer.Write((byte)2);
+        }
+        var packed = Wrap(map.ToArray());
+        var document = (EvidenceObject)CompiledResource.Read(packed, source, indexEntries: true);
+        var deferred = (DeferredEntries)((EvidenceObject)document.Get("entries")).Fields;
+        check(deferred.LoadedCount == 0 && deferred["b"] is EvidenceBoolean { Value: true } && deferred.LoadedCount == 1
+            && EvidenceJson.PythonEquals(document, CompiledResource.Read(packed, source)),
+            "Indexed binary entries skip nested values, retain shared shapes and can be read in reverse order");
+        var truncated = false;
+        try { CompiledResource.Read(Wrap(map.ToArray()[..^1]), source, indexEntries: true); }
+        catch (InvalidDataException) { truncated = true; }
+        check(truncated, "Index construction rejects a truncated definition before publishing the catalog");
+
         var encoded = Wrap(payload.ToArray());
         var expected = EvidenceJson.ParseReadOnly(json);
         var actual = CompiledResource.Read(encoded, source);

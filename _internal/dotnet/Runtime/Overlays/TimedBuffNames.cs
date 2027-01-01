@@ -29,14 +29,21 @@ internal static class TimedBuffNames
     };
 
     // Match the actual debuff, including reactions with a different attachment element.
-    private static string? Debuff(string code) => code switch
+    internal static (string Key, string Name)? Anomaly(string code) => code switch
     {
-        "buff_physical_do_fracture" => "碎甲",
+        "buff_physical_do_fracture" => ("fracture", "碎甲"),
         "buff_common_pulse_pulse_conduct_triggered_do" or "buff_common_pulse_triggered" or
         "buff_common_pulse_fire_triggered" or "buff_common_pulse_cryst_triggered" or
-        "buff_common_pulse_natural_triggered" => "导电",
-        "buff_common_natural_natural_corrupt_do" or "buff_common_natural_fire_triggered" or
-        "buff_common_natural_cryst_triggered" or "buff_common_natural_pulse_triggered" => "腐蚀",
+        "buff_common_pulse_natural_triggered" => ("conduct", "导电"),
+        "buff_common_natural_triggered" or "buff_common_natural_natural_corrupt_do" or "buff_common_natural_fire_triggered" or
+        "buff_common_natural_cryst_triggered" or "buff_common_natural_pulse_triggered" => ("corrosion", "腐蚀"),
+        "buff_common_fire_triggered" or "buff_common_fire_fire_burning_triggered" or
+        "buff_common_fire_cryst_triggered" or "buff_common_fire_pulse_triggered" or
+        "buff_common_fire_natural_triggered" => ("burning", "燃烧"),
+        "buff_common_cryst_triggered" or "buff_common_cryst_cryst_frozen_triggered_do" or
+        "buff_common_cryst_fire_triggered" or "buff_common_cryst_pulse_triggered" or
+        "buff_common_cryst_natural_triggered" or "buff_common_cryst_cryst_triggered_infinity_lv008" or
+        "buff_common_cryst_cryst_triggered_infinity_rdg003" or "buff_common_cryst_cryst_triggered_infinity_train" => ("frozen", "冻结"),
         _ => null,
     };
 
@@ -44,7 +51,7 @@ internal static class TimedBuffNames
     // An attachment, control effect or personal trigger on an enemy is not sufficient.
     public static bool AmplifiesIncomingDamage(string code, string? tags)
     {
-        if (Debuff(code) != null || code.StartsWith("buff_common_affixes_vulnerable_", StringComparison.Ordinal) ||
+        if (Anomaly(code)?.Key is "fracture" or "conduct" or "corrosion" || code.StartsWith("buff_common_affixes_vulnerable_", StringComparison.Ordinal) ||
             code is "buff_wpn_funnel_0016_will_atk" or "buff_chr_0031_mifu_vulnerablephysic_comboskill" or
                 "buff_chr_0039_mimino_ultimate_skill_vulnerable_physical_kid") return true;
         return tags?.Split('/', StringSplitOptions.TrimEntries).Any(tag =>
@@ -73,6 +80,6 @@ internal static class TimedBuffNames
         "buff_common_affixes_enhance_crystal" or "buff_common_affixes_enhance_crystal_default_child" => "寒冷增幅",
         "buff_common_affixes_enhance_pulse" or "buff_common_affixes_enhance_pulse_default_child" => "电磁增幅",
         "buff_common_affixes_enhance_natural" or "buff_common_affixes_enhance_natural_default_child" => "自然增幅",
-        _ => Attachment(key) ?? Debuff(key),
+        _ => Attachment(key) ?? Anomaly(key)?.Name,
     };
 }

@@ -22,14 +22,19 @@ public sealed record TimedReportCalculationResult(ReportLifecycleResult Lifecycl
 
 /// <summary>The report calculation sequence. Lifecycle selection and presentation are separate owners.</summary>
 public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWindowBuilder windows,
-    DamageShareLedger ledger, AllocationPreflight preflight, DebugHitDetails details, ReportCriticalEvidence? critical = null,
+    DamageShareLedger ledger, AllocationPreflight preflight, DebugHitDetails? details, ReportCriticalEvidence? critical = null,
     ReportBuffEvents? buffEvents = null, bool resourceAttribution = false, ResourceWeights? weights = null,
-    bool retainResourceEvidence = false)
+    bool retainResourceEvidence = false, SkillResourceCatalog? skillCatalog = null)
 {
     public static ReportCalculation Load(ResourceFiles files, bool resourceAttribution = false,
         ResourceWeights? weights = null, bool retainResourceEvidence = false) => new(StaticBaselineBuilder.Load(files), EffectWindowBuilder.Load(files),
         DamageShareLedger.Load(files, resourceAttribution || retainResourceEvidence), AllocationPreflight.Load(files), DebugHitDetails.Load(files), ReportCriticalEvidence.Load(files),
-        ReportBuffEvents.Load(files), resourceAttribution, weights, retainResourceEvidence);
+        ReportBuffEvents.Load(files), resourceAttribution, weights, retainResourceEvidence, new(files));
+
+    internal static ReportCalculation LoadLive(ResourceFiles files, bool retainResourceEvidence) =>
+        new(StaticBaselineBuilder.Load(files), EffectWindowBuilder.Load(files),
+            DamageShareLedger.Load(files, retainResourceEvidence), AllocationPreflight.Load(files), null,
+            retainResourceEvidence: retainResourceEvidence);
 
     public TimedReportCalculationResult Calculate(ReportLifecycleResult selection, string? traceText = null,
         bool includeDebug = false, CancellationToken cancellationToken = default, LiveAllocationCache? cache = null, bool summary = false)
@@ -48,6 +53,14 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         string? traceText = null, bool includeDebug = false, CancellationToken cancellationToken = default, LiveAllocationCache? cache = null, bool summary = false)
         => CalculateCore(input, startMs, endMs, traceText, includeDebug, cancellationToken, cache, summary, ownsHits: false);
 
+    private sealed class HitEvidence(IReadOnlyList<ReportHitInput> hits) : IReadOnlyList<EvidenceObject>
+    {
+        public int Count => hits.Count;
+        public EvidenceObject this[int index] => hits[index].Evidence;
+        public IEnumerator<EvidenceObject> GetEnumerator() => hits.Select(hit => hit.Evidence).GetEnumerator();
+        System.Collections.IEnumerator System.Collections.IEnumerable.GetEnumerator() => GetEnumerator();
+    }
+
     private ReportCalculationResult CalculateCore(ReportCalculationInput input, BigInteger startMs, BigInteger endMs,
         string? traceText, bool includeDebug, CancellationToken cancellationToken, LiveAllocationCache? cache, bool summary, bool ownsHits)
     {
@@ -56,14 +69,15 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
         var prepared = ownsHits ? baseline.PrepareOwned(input.Baseline, startMs, summary ? cache?.HitPreparation : null, input.Records, itemDetails)
             : baseline.Prepare(input.Baseline, startMs, input.Records, itemDetails);
         cancellationToken.ThrowIfCancellationRequested();
-        var hitEvidence = prepared.Hits.Select(hit => hit.Evidence).ToArray();
+        var hitEvidence = new HitEvidence(prepared.Hits);
         var assembled = ownsHits ? windows.BuildOwned(input.Records, hitEvidence, endMs,
             prepared.StaticArtsStrength, prepared.ActiveSuits, prepared.ActiveWeapons, cache?.RecordAnalyses, readOnlyRecords: summary,
             retainAnalyses: !summary && buffEvents is not null)
             : windows.Build(input.Records, hitEvidence, endMs,
                 prepared.StaticArtsStrength, prepared.ActiveSuits, prepared.ActiveWeapons, cache?.RecordAnalyses);
-        var hits = prepared.Hits.Select((hit, index) => ownsHits && summary && ReferenceEquals(hit.Evidence, assembled.Hits[index])
-            ? hit : hit with { Evidence = assembled.Hits[index] }).ToArray();
+        var hits = ownsHits && summary && cache != null ? cache.AssembleSummary(prepared.Hits, assembled.Hits)
+            : prepared.Hits.Select((hit, index) => ownsHits && summary && ReferenceEquals(hit.Evidence, assembled.Hits[index])
+                ? hit : hit with { Evidence = assembled.Hits[index] }).ToArray();
         var described = summary ? null : ownsHits ? buffEvents?.BuildOwned(assembled.Records, assembled.Windows, startMs, endMs, assembled.Analyses)
             : buffEvents?.Build(assembled.Records, assembled.Windows, startMs, endMs);
         var records = described?.Records ?? assembled.Records;
@@ -74,15 +88,25 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
             allocationWindows = StatusItems.WithSources(allocationWindows, prepared.ArtsItems);
             allocationWindows = AbilitySources.WithSources(allocationWindows, input.Baseline.AbilityPanels, prepared);
         }
+        var resourceRecords = records;
+        var resourceSignals = input.Signals;
+        if (itemDetails)
+        {
+            var origins = new SkillEffectOrigins(records, skillCatalog, input.ResourceStamps);
+            origins.BindHits(hits);
+            allocationWindows = origins.Bind(allocationWindows, windows: true);
+            resourceRecords = origins.Bind(records, windows: false);
+            resourceSignals = origins.Bind(input.Signals, windows: false);
+        }
         var allocated = ownsHits ? ledger.ComputeOwned(hits, allocationWindows, records, traceText, cache, input.Ink, summary)
             : ledger.Compute(hits, allocationWindows, records, traceText, cache, input.Ink, summary);
         cancellationToken.ThrowIfCancellationRequested();
         var sources = new ContributionSources(allocated.Hits, resourceAttribution, summary,
             ownsHits && summary ? cache?.HitAccounting.Direct : null, ownsHits && summary ? cache?.HitAccounting.Items : null);
         ResourceEvidence? evidence = null;
-        if (resourceAttribution) allocated = ResourceAllocation.Apply(allocated, records, input.Signals, weights, sources, stamps: input.ResourceStamps);
+        if (resourceAttribution) allocated = ResourceAllocation.Apply(allocated, resourceRecords, resourceSignals, weights, sources, stamps: input.ResourceStamps);
         else if (retainResourceEvidence)
-            evidence = new(allocated with { Windows = [] }, sources, records, input.Signals, input.ResourceStamps);
+            evidence = new(allocated with { Windows = [] }, sources, resourceRecords, resourceSignals, input.ResourceStamps);
         var explained = summary || critical is null ? new ReportCriticalResult(allocated.Hits, allocated.Windows)
             : ownsHits ? critical.AttachOwned(allocated.Hits, records, allocated.Windows) : critical.Attach(allocated.Hits, records, allocated.Windows);
         var readiness = ownsHits && summary ? preflight.BuildSummaryOwned(records, explained.Windows, startMs, endMs,
@@ -121,6 +145,7 @@ public sealed class ReportCalculation(StaticBaselineBuilder baseline, EffectWind
 
     public ReportCalculationResult WithDebug(ReportCalculationResult report)
     {
+        if (details == null) throw new InvalidOperationException("Debug details require the report calculator");
         var debug = details.Build(report.Hits, report.Windows, report.Records);
         return report with { DebugHits = debug.Hits, Windows = debug.Windows };
     }

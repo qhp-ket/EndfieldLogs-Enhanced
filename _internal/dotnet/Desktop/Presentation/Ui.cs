@@ -72,6 +72,13 @@ internal static class Ui
         { RelativeSource = new(RelativeSourceMode.FindAncestor, typeof(Window), 1), Converter = new FontSizeRatio(value / 13), FallbackValue = value });
         return label;
     }
+    internal static void SpaceLines(TextBlock block)
+    {
+        block.LineStackingStrategy = LineStackingStrategy.BlockLineHeight;
+        block.SetBinding(TextBlock.LineHeightProperty, new Binding(nameof(TextBlock.FontSize))
+        { Source = block, Converter = new FontSizeRatio(1.6) });
+    }
+
     internal static void EditIcon(Button button) => Icon(button, "M4,16 L16,4 Q18,2 20,4 Q22,6 20,8 L8,20 3,21 Z M14,6 L18,10");
     internal static void RemoveIcon(Button button)
     {

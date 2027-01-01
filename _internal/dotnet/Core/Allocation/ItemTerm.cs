@@ -20,7 +20,7 @@ public readonly record struct ItemTerm(ItemComponent Component, string Effect, s
     // Compact keys in the private history ledger. A part or an instance ID
     // never enters the key, so equal attributes on two pieces coalesce.
     internal string Key => (char)('0' + (int)Component) + Effect + (TriggerId == null ? "" : "|" + TriggerId);
-    internal static ItemTerm Parse(string key)
+    public static ItemTerm Parse(string key)
     {
         if (key.Length < 2 || key[0] is < '1' or > '7') return default;
         var separator = key.IndexOf('|');

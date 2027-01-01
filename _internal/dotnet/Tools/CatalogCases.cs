@@ -133,7 +133,8 @@ internal static class CatalogCases
                 var catalog = new BuffRootCatalog(resources);
                 result = new Dictionary<string, object?>
                 {
-                    ["roots"] = catalog.Roots,
+                    // Only the full-catalog comparison exports every lazy definition.
+                    ["roots"] = catalog.Roots.ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal),
                     ["action_types"] = catalog.ActionTypes.ToDictionary(pair => pair.Key,
                         pair => pair.Value.Order(StringComparer.Ordinal).ToArray()),
                 };

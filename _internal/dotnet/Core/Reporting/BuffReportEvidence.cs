@@ -40,6 +40,7 @@ public static class BuffReportEvidence
         if(row.LiveIdentityConflict) fields["rdps_live_identity_conflict"]=new EvidenceBoolean(true);
         if(row.DynamicIdentityConflict) fields["rdps_dynamic_identity_conflict"]=new EvidenceBoolean(true);
         if(row.ConflictingEnableState) fields["rdps_conflicting_enable_state"]=new EvidenceBoolean(true);
+        if(row.GrantOrigin is { } grant) fields["_grant_origin"]=grant;
         if(row.OriginObservations is not null) fields["origin_observations"]=Rows(row.OriginObservations);
         if(row.RepeatedCreationObservations is not null) fields["repeated_creation_observations"]=Rows(row.RepeatedCreationObservations);
         if(row.PacketCreationContexts is not null) fields["packet_creation_contexts"]=Rows(row.PacketCreationContexts);

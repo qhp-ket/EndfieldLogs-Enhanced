@@ -1,5 +1,5 @@
+using EndfieldLogs.Core.Events;
 using EndfieldLogs.Core.Compatibility;
-using EndfieldLogs.Core.Tracing;
 
 namespace EndfieldLogs.Core.Ingestion;
 
@@ -39,7 +39,7 @@ public static class BuffApplication
             ? id.Get(key == "buff_num_id" ? "int_id" : "str_id") : EvidenceNull.Value;
     }
 
-    public static EvidenceObject Creation(TraceEvent item)
+    public static EvidenceObject Creation(BattleEvent item)
     {
         var data = item.Data;
         var action = data.Get("origin") as EvidenceObject;
@@ -64,7 +64,7 @@ public static class BuffApplication
         return new(fields);
     }
 
-    public static EvidenceObject? Origin(TraceEvent item)
+    public static EvidenceObject? Origin(BattleEvent item)
     {
         var data = item.Data;
         if (data.Get("origin") is not EvidenceObject origin) return null;
@@ -77,7 +77,7 @@ public static class BuffApplication
             ("operationSeq", item.Source.Get("operation_seq")), ("triggerType", origin.Get("trigger_type")));
     }
 
-    internal static void Reduce(TraceEvent item, BuffInstanceState buffs)
+    internal static void Reduce(BattleEvent item, BuffInstanceState buffs)
     {
         StructuredBuff.Validate(item);
         if (item.Data.Get("remaining_layers") is not EvidenceInteger { Value: var count } || count < 1 ||
@@ -107,25 +107,37 @@ public static class BuffApplication
         return numbers == null || !numbers.TryGetValue(PythonDisplay.String(number), out var known) || known == template.Value;
     }
 
-    internal static void Accept(TraceEvent item, int line, BuffInstanceState buffs, BuffPacketObservations packets,
+    internal static EvidenceObject? GrantOrigin(EvidenceObject data) =>
+        data.Get("origin") is EvidenceObject origin ? BuffEvidence.Object(
+            ("environmentType", origin.Get("environment_type")), ("environmentInstId", origin.Get("environment_inst_id")),
+            ("templateIntId", origin.Get("template_int_id")), ("templateStrId", origin.Get("template_str_id"))) : null;
+
+    internal static void Accept(BattleEvent item, int line, BuffInstanceState buffs, BuffPacketObservations packets,
         IReadOnlyDictionary<string, string> squad)
     {
         StructuredBuff.Validate(item);
         var data = item.Data;
         buffs.PendingRecord = null;
-        if (item.Data.Get("buff_seq") is EvidenceInteger)
+        var grantInfo = item.Grant;
+        if (grantInfo.StartsInstance)
         {
             // The actor's instance can be known before a human-readable label is emitted.
             // Resolve only from an explicit squad mapping, never the operation owner.
-            var source = data.Get("source_actor_id") is EvidenceText actor &&
-                (data.Get("source") is EvidenceNull || data.Get("source") is EvidenceText label && label.Value == "id_" + actor.Value)
-                ? squad.GetValueOrDefault(actor.Value) : null;
+            var source = grantInfo.Actor is { } actor &&
+                (data.Get("source") is EvidenceNull || data.Get("source") is EvidenceText label && label.Value == "id_" + actor)
+                ? squad.GetValueOrDefault(actor) : null;
             StructuredBuff.Lifecycle(item, line, buffs, data, source);
             var values = Blackboard(data);
             if (values.Count != 0)
                 buffs.ObserveBlackboard(values.ToDictionary(pair => pair.Key, pair => SkillWire.ProjectedNumber(new EvidenceReal(pair.Value))));
         }
-        if (NamedPlaceholder(data, buffs.Numbers) && BuffInstanceState.ValidPacketId(data.Get("source_actor_id"))) return;
+        if (NamedPlaceholder(data, buffs.Numbers) && BuffInstanceState.ValidPacketId(data.Get("source_actor_id")))
+        {
+            // A placeholder is evidence for this grant only. Never bind it to the active UID table.
+            if (buffs.PendingRecord is { ObservationOnly: true } grant && grant.LineNumber == line)
+                grant.GrantOrigin = GrantOrigin(data);
+            return;
+        }
         packets.Observe("buff_creation", Creation(item), line, item.CapturedAtMs);
         if (Origin(item) is { } origin) packets.Observe("buff_origin", origin, line, item.CapturedAtMs);
     }

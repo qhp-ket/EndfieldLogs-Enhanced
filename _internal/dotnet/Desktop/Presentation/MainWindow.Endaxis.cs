@@ -51,8 +51,13 @@ internal sealed partial class MainWindow
         // Use the main window only for initial placement. Native ownership would
         // keep the timeline above it and minimize both together.
         BattleAnalysisWindow window = new(report, settings, record, Notify, resources, placementAnchor: this);
+        TrackAnalysis(window);
+        window.Show();
+    }
+
+    internal void TrackAnalysis(BattleAnalysisWindow window)
+    {
         analysisWindows.Add(window);
         window.Closed += (_, _) => analysisWindows.Remove(window);
-        window.Show();
     }
 }

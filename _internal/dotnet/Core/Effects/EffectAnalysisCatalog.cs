@@ -22,6 +22,8 @@ internal sealed class EffectAnalysisCatalog
         Official = new(files);
         Skills = new(files);
         Roots = MiminoEffects.ForAnalysis(files, Official.Roots);
+        if (Roots.Count > 0 && !Roots.ContainsKey(MorningStar.Key))
+            Roots = new BuffRoots(Roots, MorningStar.Key, MorningStar.Projection);
         Packets = PacketBuffCatalog.Load(files, Skills);
         Approval = new(EffectApprovalCatalog.Load(files), Roots, Skills.Buffs, Skills.Skills);
         Semantics = new(Roots, DamageZoneCatalog.Load(files), Approval);

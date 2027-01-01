@@ -19,6 +19,7 @@ public sealed partial class LiveAllocationCache
         internal readonly bool InputReflexive = SameMap(Input.Baseline, Input.Baseline)
             && SameMap(Input.BasicAttributes, Input.BasicAttributes) && SameMap(Input.Attributes, Input.Attributes);
         internal readonly bool IntegerTime = Time(Input) is EvidenceInteger;
+        internal EvidenceValue MaxTime = Zero;
         internal EvidenceObject? OwnedInput, OwnedOutput;
         internal ReportHitInput? OwnedReport;
     }
@@ -32,9 +33,10 @@ public sealed partial class LiveAllocationCache
     private InkProvenanceStream? ink;
     private InkTraceLine[] inkLines = [];
     private InkObservationInput? inkInput;
-    private Dictionary<BigInteger, EvidenceObject> normalShares = [], inkOutputs = [];
+    private Dictionary<BigInteger, (EvidenceObject Shares, EvidenceValue Items)> normalShares = [];
+    private Dictionary<BigInteger, EvidenceObject> inkOutputs = [];
     private Dictionary<EffectSignature, EvidenceObject> inkBindings = [];
-    private List<EvidenceObject> contributionRows = [];
+    private readonly List<EvidenceObject> contributionRows = [];
     private readonly record struct ContributionUndo(string Key, bool Existed, double Total, double Maximum);
     private readonly List<ContributionUndo> contributionUndo = [];
     private readonly List<int> contributionEnds = [];
@@ -42,10 +44,24 @@ public sealed partial class LiveAllocationCache
     private readonly Dictionary<string, double> contributionTotals = new(StringComparer.Ordinal), contributionMaxima = new(StringComparer.Ordinal);
     public EffectRecordCache RecordAnalyses { get; } = new();
     public EffectRecordCache PreflightAnalyses { get; } = new();
+    internal LiveConditionIndex Conditions { get; } = new();
     internal LiveHitPreparationCache HitPreparation { get; } = new();
     internal LiveSourcePreparationCache SourcePreparation { get; } = new();
     internal LiveHitAccountingCache HitAccounting { get; } = new();
-    internal ResourceEvidence? ResourceEvidence { get; set; }
+    private LiveAlternateCache? liveAlternates;
+    internal long ResourceResolutions => liveAlternates?.ResolvedHits ?? 0;
+    internal long SupportPasses => liveAlternates?.SupportPasses ?? 0;
+    internal LiveAlternateCache Alternates => liveAlternates ??= new();
+    internal ResourceEvidence? ResourceEvidence
+    {
+        get;
+        set
+        {
+            if (value is null) liveAlternates = null;
+            else liveAlternates?.Invalidate(HitAccounting.UnchangedPrefix);
+            field = value;
+        }
+    }
     internal LiveParticipantCache ParticipantCounters { get; } = new();
     private bool ownedContributions;
     private bool previousOnlyIntegerTimes, currentOnlyIntegerTimes;
@@ -81,6 +97,9 @@ public sealed partial class LiveAllocationCache
         contributionEnds.RemoveRange(first, contributionEnds.Count - first);
     }
     private static EvidenceObject Copy(EvidenceObject value) => (EvidenceObject)BuffEvidence.Clone(value);
+    private object? recordToken;
+    internal long SkippedDependencyRows { get; private set; }
+
     private EvidenceObject[] ChangedRecords(IReadOnlyList<EvidenceObject>? previous, IReadOnlyList<EvidenceObject> rows) =>
         rows.Select((row, index) => previous is not null && index < previous.Count
             && (ReferenceEquals(previous[index], row) || EvidenceJson.PythonEquals(previous[index], row))
@@ -173,7 +192,22 @@ public sealed partial class LiveAllocationCache
         IReadOnlyList<EvidenceObject> records, bool retainUnchangedPrefix)
     {
         allocated = reused = 0;
-        EvidenceObject[][] next = [ChangedRecords(dependencies?[0].Rows, records), ChangedRecords(dependencies?[1].Rows, windows)];
+        independentLimit = 0;
+        impact.Reset();
+        var batch = retainUnchangedPrefix ? records as LiveRows<EvidenceObject> : null;
+        var incremental = batch?.Follows(recordToken) == true && dependencies != null;
+        EvidenceObject[] nextRecords;
+        if (incremental)
+        {
+            var old = dependencies![0].Rows;
+            nextRecords = new EvidenceObject[records.Count];
+            old.CopyTo(nextRecords, 0);
+            foreach (var i in batch!.Updates())
+                nextRecords[i] = i < old.Length && EvidenceJson.PythonEquals(old[i], records[i]) ? old[i] : records[i];
+            SkippedDependencyRows += old.Length - batch.Changed.Count;
+        }
+        else nextRecords = ChangedRecords(dependencies?[0].Rows, records);
+        EvidenceObject[][] next = [nextRecords, ChangedRecords(dependencies?[1].Rows, windows)];
         DependencyChange[]? changes = null;
         var cutoff = PositiveInfinity;
         string? reason = null;
@@ -181,10 +215,12 @@ public sealed partial class LiveAllocationCache
         {
             if (finalized > 0 && hits.Skip(previous.Count).Any(hit => EffectIdentity.CompareKeys(Time(hit), Time(previous[finalized - 1].Input)) < 0))
                 reason = "late damage arrived behind the finalized frontier";
-            changes = dependencies.Select((old, group) => CompareDependencies(old, next[group])).ToArray();
+            changes = dependencies.Select((old, group) => CompareDependencies(old, next[group], group == 1,
+                group == 0 && incremental ? batch!.Changed : null)).ToArray();
             foreach (var change in changes) cutoff = Min(cutoff, change.Cutoff);
-            if (reason is null && !(retainUnchangedPrefix && previousOnlyIntegerTimes && ReferenceEquals(cutoff, PositiveInfinity))
-                && previous.Take(finalized).Any(row => EffectIdentity.CompareKeys(Time(row.Input), cutoff) >= 0))
+            if (reason is null && finalized > 0 && (previousOnlyIntegerTimes && retainUnchangedPrefix
+                ? !ReferenceEquals(cutoff, PositiveInfinity) && EffectIdentity.CompareKeys(previous[finalized - 1].MaxTime, cutoff) >= 0
+                : previous.Take(finalized).Any(row => EffectIdentity.CompareKeys(Time(row.Input), cutoff) >= 0)))
                 reason = "semantic evidence changed behind the finalized frontier";
         }
         reuseLimit = 0;
@@ -195,10 +231,22 @@ public sealed partial class LiveAllocationCache
         // A dependency cutoff can cross the finalized frontier without invalidating earlier hits.
         // Revalidate that prefix before rewinding only the affected suffix. Out-of-order damage
         // keeps the conservative reset; public callers retain their existing replay contract.
+        var proof = ReferenceEquals(assembledInputs, hits) && retainUnchangedPrefix && previousOnlyIntegerTimes
+            ? identicalInputs : 0;
+        assembledInputs = null;
         if (reason is null || retainUnchangedPrefix && reason == "semantic evidence changed behind the finalized frontier")
-            foreach (var row in previous)
+        {
+            independentLimit = proof;
+            if (proof > 0 && !ReferenceEquals(cutoff, PositiveInfinity))
             {
-                if (reuseLimit >= hits.Count || !unboundedIntegerPrefix && EffectIdentity.CompareKeys(Time(hits[reuseLimit]), cutoff) >= 0) break;
+                impact.IncludeStatusTargets(dependencies![1].Rows);
+                impact.IncludeStatusTargets(next[1]);
+            }
+            reuseLimit = unboundedIntegerPrefix ? proof : BeforeCutoff(proof, cutoff);
+            while (reuseLimit < previous.Count && reuseLimit < hits.Count)
+            {
+                if (!unboundedIntegerPrefix && EffectIdentity.CompareKeys(Time(hits[reuseLimit]), cutoff) >= 0) break;
+                var row = previous[reuseLimit];
                 ComparedHitInputs++;
                 // Only our recursively protected input can keep its identity. Scalar NaN maps
                 // remain nonreflexive and must retain the original invalidation contract.
@@ -206,6 +254,8 @@ public sealed partial class LiveAllocationCache
                     && !SameInput(row.Input, hits[reuseLimit])) break;
                 reuseLimit++;
             }
+        }
+        stableReports = Math.Min(proof, reuseLimit);
         if (reason is null && reuseLimit < finalized) reason = "finalized hit identity or hit-time context changed";
         if (reason is not null)
         {
@@ -216,7 +266,8 @@ public sealed partial class LiveAllocationCache
         }
         dependencies = changes is null ? next.Select(rows => new DependencySnapshot(rows)).ToArray()
             : changes.Select(change => change.Commit()).ToArray();
-        current = [];
+        recordToken = batch?.Token;
+        current = new(hits.Count);
         currentOnlyIntegerTimes = true;
     }
 
@@ -241,7 +292,14 @@ public sealed partial class LiveAllocationCache
 
     private EvidenceObject? ReuseCore(ReportHitInput hit, bool ownsHit)
     {
-        if (current.Count >= reuseLimit) return null;
+        if (current.Count >= reuseLimit)
+        {
+            // The totals, ink and resource ledgers still rewind to the contiguous
+            // frontier. Only reuse an independently proven per-hit result here.
+            if (!ownsHit || current.Count >= independentLimit || !ReferenceEquals(previous[current.Count].Input, hit)
+                || impact.Affects(hit.Evidence)) return null;
+            IndependentReuses++;
+        }
         var entry = previous[current.Count];
         current.Add(entry);
         currentOnlyIntegerTimes &= entry.IntegerTime;
@@ -265,22 +323,35 @@ public sealed partial class LiveAllocationCache
     {
         var entry = new Entry(Capture(input), (EvidenceObject)snapshots.Capture(new EvidenceObject(output.Fields.Where(pair => !input.Evidence.Fields.TryGetValue(pair.Key, out var original)
             || !EvidenceJson.PythonEquals(original, pair.Value)).ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal))));
+        var time = Time(entry.Input);
+        if (entry.IntegerTime && currentOnlyIntegerTimes)
+            entry.MaxTime = current.Count == 0 || EffectIdentity.CompareKeys(time, current[^1].MaxTime) > 0 ? time : current[^1].MaxTime;
         current.Add(entry);
         currentOnlyIntegerTimes &= entry.IntegerTime;
         allocated++; totalAllocated++;
     }
 
-    internal EvidenceObject RememberOwned(ReportHitInput input, EvidenceObject output)
+    internal ReportHitInput RememberOwned(ReportHitInput input, EvidenceObject output)
     {
         Remember(input, output);
-        // The first result preserves the allocator's exact scalar types. Subsequent reuse retains
-        // the existing Python-equality patch contract and acquires a stable merged identity there.
-        return (EvidenceObject)snapshots.Capture(output);
+        var entry = current[^1];
+        // Equal Python numbers can have different scalar types. Only seed the
+        // immutable reuse path if the original patch also reproduces those types.
+        if (ReferenceEquals(entry.Input, input) && input.Evidence.Fields.All(pair =>
+            entry.Output.Fields.ContainsKey(pair.Key) || output.Fields.TryGetValue(pair.Key, out var same)
+                && EffectRecordCache.Same(pair.Value, same)))
+        {
+            entry.OwnedInput = input.Evidence;
+            entry.OwnedOutput = FrozenEvidence.MergeRoot(input.Evidence, entry.Output);
+            return entry.OwnedReport = input with { Evidence = entry.OwnedOutput };
+        }
+        return input with { Evidence = (EvidenceObject)snapshots.Capture(output) };
     }
 
-    internal void FinishOwned(IReadOnlyList<ReportHitInput> hits)
+    internal void FinishOwned(IReadOnlyList<ReportHitInput> hits, int unchanged = 0)
     {
-        HitAccounting.Update(hits);
+        HitAccounting.Update(hits, unchanged);
+        ownedReports = hits as List<ReportHitInput> ?? [];
         if (HitAccounting.FinalizedCount is not { } count) { FinishCore(hits); return; }
         finalized = count; previous = current; previousOnlyIntegerTimes = currentOnlyIntegerTimes;
         pendingLine = finalized < hits.Count ? EffectIdentity.Integer(hits[finalized].Evidence.Get("line_no")) : null;
@@ -288,7 +359,7 @@ public sealed partial class LiveAllocationCache
 
     public void Finish(IReadOnlyList<ReportHitInput> hits)
     {
-        HitAccounting.Clear(); ownedContributions = false;
+        HitAccounting.Clear(); ownedContributions = false; ownedReports = [];
         FinishCore(hits);
     }
 
@@ -316,14 +387,17 @@ public sealed partial class LiveAllocationCache
 
     private IReadOnlyDictionary<string, double> ContributionTotalsCore(IReadOnlyList<ReportHitInput> hits, bool ownsHits)
     {
-        var rows = ownsHits ? HitAccounting.Contributions.ToList()
-            : hits.Select(hit => (EvidenceObject)FrozenEvidence.Capture(hit.Evidence.Get("rdps_contributions") as EvidenceObject ?? BuffEvidence.Object())).ToList();
         var first = ownsHits && ownedContributions ? Math.Min(HitAccounting.UnchangedPrefix, contributionRows.Count) : 0;
-        while (first < Math.Min(rows.Count, contributionRows.Count) && EvidenceJson.PythonEquals(rows[first], contributionRows[first])) first++;
+        var rows = new List<EvidenceObject>(hits.Count - first);
+        for (var i = first; i < hits.Count; i++)
+            rows.Add(ownsHits ? HitAccounting.ContributionAt(i) :
+                (EvidenceObject)FrozenEvidence.Capture(hits[i].Evidence.Get("rdps_contributions") as EvidenceObject ?? BuffEvidence.Object()));
+        var start = first;
+        while (first < Math.Min(hits.Count, contributionRows.Count) && EvidenceJson.PythonEquals(rows[first - start], contributionRows[first])) first++;
         // Save only the values changed by each hit. Rewinding restores their exact
         // prior bits, never subtracts floating-point credits, and keeps key order.
         RewindContributions(first);
-        foreach (var row in rows.Skip(first))
+        foreach (var row in rows.Skip(first - start))
         {
             foreach (var (key, value) in row.Fields)
             {
@@ -339,7 +413,8 @@ public sealed partial class LiveAllocationCache
             }
             contributionEnds.Add(contributionUndo.Count);
         }
-        contributionRows = rows;
+        contributionRows.RemoveRange(start, contributionRows.Count - start);
+        contributionRows.AddRange(rows);
         ownedContributions = ownsHits;
         return ContributionSnapshot(contributionTotals);
     }
@@ -393,14 +468,17 @@ public sealed partial class LiveAllocationCache
             && hits.All(hit => FrozenEvidence.IsFrozenRoot(hit.Evidence)
                 && hit.Evidence.Get("skill_key") is not EvidenceText { Value: InkProvenanceStream.Explosion }))
             return new(hits.Select(hit => hit.Evidence).ToArray(), BuffEvidence.Object());
-        Dictionary<BigInteger, EvidenceObject> normal = [];
+        Dictionary<BigInteger, (EvidenceObject Shares, EvidenceValue Items)> normal = [];
         foreach (var hit in hits.Where(hit => hit.Evidence.Get("skill_key") is not EvidenceText { Value: InkProvenanceStream.Explosion }))
-            normal[EffectIdentity.Integer(hit.Evidence.Get("line_no"))] = (EvidenceObject)FrozenEvidence.Capture(hit.Evidence.Get("rdps_contributions") as EvidenceObject ?? BuffEvidence.Object());
+            normal[EffectIdentity.Integer(hit.Evidence.Get("line_no"))] = (
+                (EvidenceObject)FrozenEvidence.Capture(hit.Evidence.Get("rdps_contributions") as EvidenceObject ?? BuffEvidence.Object()),
+                FrozenEvidence.Capture(hit.Evidence.Get("_items")));
         var bindingFields = new[] { "packet_creation_contexts", "source_actor_id", "source_character_key", "target_actor_id", "rdps_live_identity_conflict", "end_line_no" };
         Dictionary<EffectSignature, EvidenceObject> bindings = [];
         foreach (var row in records.Where(row => row.Get("event_key") is EvidenceText { Value: InkProvenanceStream.Buff }))
             bindings[Identity(row)] = new(bindingFields.ToDictionary(key => key, row.Get, StringComparer.Ordinal));
-        var changed = normalShares.Any(pair => !normal.TryGetValue(pair.Key, out var value) || !EvidenceJson.PythonEquals(pair.Value, value));
+        var changed = normalShares.Any(pair => !normal.TryGetValue(pair.Key, out var value)
+            || !EvidenceJson.PythonEquals(pair.Value.Shares, value.Shares) || !EvidenceJson.PythonEquals(pair.Value.Items, value.Items));
         var rebound = inkBindings.Any(pair => !bindings.TryGetValue(pair.Key, out var value) || !EvidenceJson.PythonEquals(pair.Value, value));
         var reset = ink is null || changed || rebound || prefixChanged;
         if (reset)
@@ -424,7 +502,7 @@ public sealed partial class LiveAllocationCache
             if (hit.Get("skill_key") is not EvidenceText { Value: InkProvenanceStream.Explosion }) continue;
             var line = EffectIdentity.Integer(hit.Get("line_no"));
             if (hit.Get("_ink_allocation") is not EvidenceNull)
-                inkOutputs[line] = (EvidenceObject)FrozenEvidence.Capture(new EvidenceObject(new[] { "_ink_allocation", "ink_provenance", "rdps_contributions", "rdps_unresolved_effect_conditions" }
+                inkOutputs[line] = (EvidenceObject)FrozenEvidence.Capture(new EvidenceObject(new[] { "_ink_allocation", "_items", "ink_provenance", "rdps_contributions", "rdps_unresolved_effect_conditions" }
                     .Where(hit.Fields.ContainsKey).ToDictionary(key => key, hit.Get, StringComparer.Ordinal)));
             else if (inkOutputs.TryGetValue(line, out var saved))
                 foreach (var (key, value) in saved.Fields) ((Dictionary<string, EvidenceValue>)hit.Fields)[key] = ownsHits ? value : BuffEvidence.Clone(value);

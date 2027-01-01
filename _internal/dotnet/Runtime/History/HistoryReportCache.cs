@@ -37,8 +37,10 @@ internal sealed class HistoryReportCache(string directory)
         Resources = resources.GetValue(profile.Files, ResourceStamp),
         Zone = profile.Zone.ToSerializedString(), profile.Weights, profile.RetainResourceEvidence,
         row.Key, row.IsTrace, row.ReferenceDate, row.SourceStartLine, row.SourceEndLine,
-        row.SourceByteStart, row.SourceByteEnd, row.SourceSignature, row.SourcePrefixSha256,
-        row.StructuredSource, row.SessionSource
+        row.SourceByteStart, row.SourceByteEnd, row.SourcePrefixSha256, row.StructuredSource,
+        SourceSignature = row.HasSessionPrefix ? null : row.SourceSignature,
+        SessionSource = row.HasSessionPrefix ? null : row.SessionSource,
+        Header = row.HasSessionPrefix ? row.SessionSource!.Volumes[0].Header : null
     }));
 
     private static bool Optional(Exception error) => error is IOException or UnauthorizedAccessException
@@ -74,23 +76,62 @@ internal sealed class HistoryReportCache(string directory)
         catch (Exception error) when (Optional(error)) { return null; }
     }
 
-    public void Store(HistoryRecord row, HistoryProfile profile, EvidenceObject summary, EvidenceObject report, CancellationToken token)
+    // Stage compressed reports, not live object graphs. A broken tail or cancellation
+    // invalidates the whole source before any new entry can be observed.
+    internal sealed class Writes(HistoryReportCache owner) : IDisposable
     {
-        string? temporary = null;
-        try
+        private readonly Queue<(string Temporary, string Path, long Size)> files = new();
+        private long bytes;
+
+        internal void Stage(HistoryRecord row, HistoryProfile profile, EvidenceObject summary, EvidenceObject report, CancellationToken token)
         {
-            var key = Key(row, profile);
-            Directory.CreateDirectory(directory);
-            var path = Path.Combine(directory, key + ".report");
-            temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
-            HistoryReportFormat.Create(temporary, key, summary, report, token);
-            token.ThrowIfCancellationRequested();
-            File.Move(temporary, path, overwrite: true);
-            temporary = null;
-            Trim();
+            string? temporary = null;
+            try
+            {
+                var key = owner.Key(row, profile);
+                var path = owner.PathFor(key);
+                temporary = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                HistoryReportFormat.Create(temporary, key, summary, report, token);
+                token.ThrowIfCancellationRequested();
+                var size = new FileInfo(temporary).Length;
+                if (size > Budget) return;
+                // A selection can exceed the disk cache limits before its tail
+                // has been checked. Bound temporary storage by the same limits.
+                while (files.Count >= Capacity || bytes + size > Budget)
+                {
+                    var discarded = files.Dequeue();
+                    Delete(discarded.Temporary);
+                    bytes -= discarded.Size;
+                }
+                files.Enqueue((temporary, path, size));
+                bytes += size;
+                temporary = null;
+            }
+            catch (Exception error) when (Optional(error)) { /* A cache failure never fails an analysis. */ }
+            finally { if (temporary is not null) Delete(temporary); }
         }
-        catch (Exception error) when (Optional(error)) { /* A cache failure never fails an analysis. */ }
-        finally { if (temporary is not null) Delete(temporary); }
+
+        internal void Commit()
+        {
+            if (files.Count == 0) return;
+            foreach (var (temporary, path, _) in files)
+            {
+                try { File.Move(temporary, path, overwrite: true); }
+                catch (Exception error) when (Optional(error)) { Delete(temporary); }
+            }
+            files.Clear();
+            bytes = 0;
+            try { owner.Trim(); }
+            catch (Exception error) when (Optional(error)) { }
+        }
+
+        public void Dispose() { foreach (var entry in files) Delete(entry.Temporary); }
+    }
+
+    private string PathFor(string key)
+    {
+        Directory.CreateDirectory(directory);
+        return Path.Combine(directory, key + ".report");
     }
 
     private void Trim()

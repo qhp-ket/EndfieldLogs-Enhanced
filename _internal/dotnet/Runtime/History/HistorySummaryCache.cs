@@ -20,13 +20,17 @@ internal sealed class HistorySummaryCache
 
     // A refreshed index can have the same battle key and first volume but different later volumes.
     public static bool SameSource(HistoryRecord left, HistoryRecord right) =>
-        left.SourceSignature == right.SourceSignature && left.SourceStartLine == right.SourceStartLine
+        left.SourceStartLine == right.SourceStartLine
         && left.SourceEndLine == right.SourceEndLine && left.SourcePrefixSha256 == right.SourcePrefixSha256
         && left.ReferenceDate == right.ReferenceDate && left.IsTrace == right.IsTrace
         && (left.StructuredSource is { } trace ? right.StructuredSource is { } other && TraceVolumes.SameSources(trace, other)
             : right.StructuredSource is null)
-        && (left.SessionSource is { } session ? right.SessionSource is { } next && SessionVolumes.SameSources(session, next)
-            : right.SessionSource is null);
+        && (left.HasSessionPrefix && right.HasSessionPrefix
+            ? left.SessionSource!.Volumes[0].Header == right.SessionSource!.Volumes[0].Header &&
+                string.Equals(left.FilePath, right.FilePath, StringComparison.OrdinalIgnoreCase)
+            : left.SourceSignature == right.SourceSignature &&
+                (left.SessionSource is { } session ? right.SessionSource is { } next && SessionVolumes.SameSources(session, next)
+                    : right.SessionSource is null));
 
     public EvidenceObject? Find(HistoryRecord record, HistoryProfile profile)
     {

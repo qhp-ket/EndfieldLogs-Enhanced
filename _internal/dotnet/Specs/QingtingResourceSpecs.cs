@@ -27,6 +27,7 @@ internal static partial class ResourceAttributionSpecs
             Row(Conduct,z,5,30,uid:"32",end:50,bb:"""{"count":2,"consumed_layer":0}""")
         };
         EvidenceObject Range(int action) => Hit(Qingting.Area,z,$$""" "action_id":{{action}}, """);
+        CheckResourceFork(check, Ordinary(Range(19)), rows, 6, 35, signals.Snapshot());
         foreach (var action in new[] {17,19,28})
         {
             var hit = Ordinary(Range(action));

@@ -1,8 +1,8 @@
+using EndfieldLogs.Core.Events;
 using System.Collections.ObjectModel;
 using System.Security.Cryptography;
 using EndfieldLogs.Core.Catalog;
 using EndfieldLogs.Core.Tracing;
-using EndfieldLogs.Runtime.Realtime;
 
 namespace EndfieldLogs.Runtime.Tracing;
 
@@ -25,18 +25,27 @@ public sealed partial class TraceRecording
             (int)stamp.Offset.TotalMinutes, hashes);
     }
 
+    private readonly Action<IReadOnlyList<BattleEvent>>? liveEvents;
+    private readonly List<BattleEvent> pendingBattle = [];
+
+    internal static TraceRecording CreateLive(Action<IReadOnlyList<BattleEvent>> sink, TraceHeader header,
+        SkillResourceCatalog? identities = null) => new(sink, header, identities);
+
+    private TraceRecording(Action<IReadOnlyList<BattleEvent>> sink, TraceHeader header, SkillResourceCatalog? identities)
+    {
+        catalog = identities;
+        currentHeader = header;
+        liveEvents = sink;
+        builder = new(pendingBattle.Add, identities);
+    }
+
     private readonly Action<IReadOnlyList<TraceEvent>>? eventSink;
-    private readonly List<TraceEvent> pendingEvents = [];
     private readonly string? eventDirectory;
     private TraceJsonlWriter? eventWriter;
     private TraceHeader? currentHeader;
     private bool failed;
     public TraceHeader? CurrentHeader { get { lock (gate) return currentHeader; } }
     public long EventsWritten { get; private set; }
-
-    public static TraceRecording CreateStructured(LiveBattleSession live, TraceHeader header, string? logDirectory = null,
-        SkillResourceCatalog? identities = null, DateTime? archiveTime = null, Action? onChanged = null) =>
-        CreateStructured(live.FeedEvents, header, logDirectory, identities, archiveTime, onChanged);
 
     public static TraceRecording CreateStructured(Action<IReadOnlyList<TraceEvent>> liveSink, TraceHeader header,
         string? logDirectory = null, SkillResourceCatalog? identities = null, DateTime? archiveTime = null,
@@ -53,8 +62,7 @@ public sealed partial class TraceRecording
         eventSink = liveSink; this.onChanged = onChanged; currentHeader = header;
         catalog = identities;
         eventDirectory = logDirectory is null ? null : Path.GetFullPath(logDirectory);
-        bridge = new(_ => throw new InvalidOperationException("Structured recording emitted legacy text"),
-            identities, eventSink: pendingEvents.Add, traceVersion: header.Version);
+        builder = new(pendingBattle.Add, identities, extendedEvidence: header.Version >= 3);
         if (eventDirectory is not null)
             (filePath, eventWriter) = OpenVolume(header, archiveTime ?? DateTime.Now);
     }
@@ -105,7 +113,7 @@ public sealed partial class TraceRecording
             try { produce(); CommitEvents(); }
             catch
             {
-                if (eventSink is not null) { failed = true; pendingEvents.Clear(); }
+                if (eventSink is not null || liveEvents is not null) { failed = true; pendingBattle.Clear(); }
                 throw;
             }
         }
@@ -113,20 +121,31 @@ public sealed partial class TraceRecording
 
     private void CommitEvents()
     {
-        if (eventSink is null || pendingEvents.Count == 0) return;
-        AppendEvents(pendingEvents);
-        // One synchronous flush per completed business group. Visible to readers, not per-event fsync.
-        // Disk/encoding errors propagate before publishing any of this group to the live calculator.
-        var batch = pendingEvents.ToArray(); pendingEvents.Clear();
-        eventSink(batch); EventsWritten += batch.Length; onChanged?.Invoke();
+        if (pendingBattle.Count == 0) return;
+        if (liveEvents != null)
+        {
+            var batch = pendingBattle.ToArray();
+            pendingBattle.Clear();
+            liveEvents(batch);
+            EventsWritten += batch.Length;
+            return;
+        }
+        // Standalone recording and replay tools retain synchronous file visibility.
+        var encoded = pendingBattle.Select(TraceModel.Encode).ToArray();
+        pendingBattle.Clear();
+        AppendEvents(encoded);
+        eventSink!(encoded);
+        EventsWritten += encoded.Length;
+        onChanged?.Invoke();
     }
-    public void AppendEvents(IReadOnlyList<TraceEvent> source)
+
+    public void AppendEvents(IReadOnlyList<BattleEvent> source)
     {
         lock (gate)
         {
             ObjectDisposedException.ThrowIf(disposed, this);
             if (eventWriter is null) return;
-            foreach (var item in source) eventWriter.Write(item with { Sequence = ++fileSequence });
+            foreach (var item in source) eventWriter.Write(TraceModel.Encode(item) with { Sequence = ++fileSequence });
             eventWriter.Flush();
         }
     }

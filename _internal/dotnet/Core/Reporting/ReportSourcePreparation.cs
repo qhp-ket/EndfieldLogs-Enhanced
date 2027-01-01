@@ -34,27 +34,25 @@ public static class ReportSourcePreparation
     public static PreparedReportSources Prepare(ReportCalculationInput input, ReportSourceInput sources)
         => PrepareCore(input, sources, ownsInput: false);
 
-    // Consume a freshly captured, private snapshot. Never pass caller-owned or reused input here.
-    internal static PreparedReportSources PrepareOwned(ReportCalculationInput input, ReportSourceInput sources, bool preserveHits = false,
+    // Summary snapshots come from CaptureLive(..., summary: true). CaptureImmutable
+    // has already annotated each hit; poise and refresh rows are full-report only.
+    internal static PreparedReportSources PrepareOwned(ReportCalculationInput input, ReportSourceInput sources,
         LiveSourcePreparationCache? summaryCache = null)
-        => PrepareCore(input, sources, ownsInput: true, preserveHits, summaryCache);
+        => PrepareCore(input, sources, ownsInput: true, summaryCache);
 
-    private static PreparedReportSources PrepareCore(ReportCalculationInput input, ReportSourceInput sources, bool ownsInput, bool preserveHits = false,
+    private static PreparedReportSources PrepareCore(ReportCalculationInput input, ReportSourceInput sources, bool ownsInput,
         LiveSourcePreparationCache? summaryCache = null)
     {
-        if (ownsInput && preserveHits && summaryCache is not null && sources.DynamicEvents.Count == 0
-            && sources.RefreshEvents.Count == 0 && sources.PoiseEvents.Count == 0)
+        if (summaryCache is not null && sources.DynamicEvents.Count == 0)
         {
             // No binding can change an earlier record. Preserve its protected identity
             // instead of rebuilding every root and comparing its fields in the effect cache.
-            var preparedRecords = input.Records.Select(row => summaryCache.Prepare(row,
-                sources.ModifierLastSeen.TryGetValue(Text(row.Get("uid")), out var stamp) ? stamp : null)).ToArray();
+            var preparedRecords = summaryCache.PrepareRows(input.Records, sources.ModifierLastSeen);
             foreach (var cast in sources.Casts) Fields(cast)["dynamic_bb_events"] = new EvidenceArray([]);
-            foreach (var hit in input.Baseline.Hits)
-                if (!FrozenEvidence.IsFrozenRoot(hit.Evidence)) Fields(hit.Evidence)["dynamic_bb_observations"] = new EvidenceArray([]);
             return new(input with { Records = preparedRecords }, sources);
         }
-        var records = ownsInput ? input.Records.Select(FrozenEvidence.OwnedMutableRoot).ToArray() : input.Records.Select(Copy).ToArray();
+        var records = summaryCache != null ? input.Records
+            : ownsInput ? input.Records.Select(FrozenEvidence.OwnedMutableRoot).ToArray() : input.Records.Select(Copy).ToArray();
         var hits = ownsInput ? input.Baseline.Hits : input.Baseline.Hits.Select(hit => hit with { Evidence = Copy(hit.Evidence) }).ToArray();
         var casts = ownsInput ? sources.Casts : sources.Casts.Select(Copy).ToArray();
         var events = ownsInput ? sources.DynamicEvents : sources.DynamicEvents.Select(Copy).ToArray();
@@ -62,9 +60,13 @@ public static class ReportSourcePreparation
         foreach (var row in refreshes)
             if (row.Get("snapshot") is EvidenceObject snapshot) Fields(row)["snapshot_status"] = snapshot.Get("status");
 
-        var byInstance = records.Where(row => CatalogValues.Truth(row.Get("uid")))
+        // Dynamic evidence often touches very few instances. Re-check ambiguous
+        // bindings but do not make the entire protected history mutable for them.
+        var referenced = summaryCache == null ? null : events.Select(row => Text(row.Get("instance_id"))).ToHashSet(StringComparer.Ordinal);
+        var byInstance = records.Where(row => CatalogValues.Truth(row.Get("uid")) &&
+                (referenced == null || referenced.Contains(Text(row.Get("uid")))))
             .GroupBy(row => Text(row.Get("uid"))).ToDictionary(group => group.Key, group => group.ToArray(), StringComparer.Ordinal);
-        var buffEvents = records.ToDictionary(row => row, _ => new List<EvidenceValue>(), (IEqualityComparer<EvidenceObject>)ReferenceEqualityComparer.Instance);
+        Dictionary<EvidenceObject, List<EvidenceValue>> buffEvents = new(ReferenceEqualityComparer.Instance);
         var castEvents = casts.ToDictionary(row => row, _ => new List<EvidenceValue>(), (IEqualityComparer<EvidenceObject>)ReferenceEqualityComparer.Instance);
         var byCast = casts.GroupBy(row => (Text(row.Get("owner_id")), Text(row.Get("skill_inst_id")), Text(row.Get("skill"))))
             .ToDictionary(group => group.Key, group => group.ToArray());
@@ -75,7 +77,12 @@ public static class ReportSourcePreparation
                 CatalogValues.Truth(row.Get("owner_id")) && CatalogValues.Truth(record.Get("target_actor_id"))
                 && Text(row.Get("owner_id")) == Text(record.Get("target_actor_id"))
                 && EvidenceJson.PythonEquals(row.Get("skill_key"), record.Get("event_key")) && Within(record, stamp, false)).ToArray();
-            if (candidates.Length == 1) buffEvents[candidates[0]].Add(row);
+            if (candidates.Length == 1)
+            {
+                var owner = candidates[0];
+                if (!buffEvents.TryGetValue(owner, out var entries)) buffEvents.Add(owner, entries = []);
+                entries.Add(row);
+            }
             else if (candidates.Length > 1) Fields(row)["binding_error"] = new EvidenceText("ambiguous_buff_instance");
         }
         foreach (var row in events)
@@ -87,19 +94,21 @@ public static class ReportSourcePreparation
             if (candidates.Length == 1) castEvents[candidates[0]].Add(row);
             else if (candidates.Length > 1) Fields(row)["binding_error"] = new EvidenceText("ambiguous_skill_instance");
         }
+        foreach (var row in casts) Fields(row)["dynamic_bb_events"] = new EvidenceArray(castEvents[row]);
+        if (summaryCache != null)
+            return new(input with { Records = summaryCache.PrepareRows(input.Records, sources.ModifierLastSeen, buffEvents) }, sources);
         foreach (var row in records)
         {
-            Fields(row)["dynamic_bb_events"] = new EvidenceArray(buffEvents[row]);
-            if (sources.ModifierLastSeen.TryGetValue(Text(row.Get("uid")), out var time))
-                Fields(row)["packet_modifier_last_seen_ts_ms"] = new EvidenceInteger(time);
+            var observed = sources.ModifierLastSeen.TryGetValue(Text(row.Get("uid")), out var time);
+            var bound = buffEvents.GetValueOrDefault(row);
+            Fields(row)["dynamic_bb_events"] = new EvidenceArray(bound ?? []);
+            if (observed) Fields(row)["packet_modifier_last_seen_ts_ms"] = new EvidenceInteger(time);
         }
-        foreach (var row in casts) Fields(row)["dynamic_bb_events"] = new EvidenceArray(castEvents[row]);
+
         var poiseByTime = sources.PoiseEvents.GroupBy(row => Integer(row.Get("ts_ms")))
             .ToDictionary(group => group.Key, group => group.ToArray());
         foreach (var hit in hits)
         {
-            // Summary preparation attaches the empty observation field once with its immutable baseline.
-            if (preserveHits && FrozenEvidence.IsFrozenRoot(hit.Evidence)) continue;
             var row = hit.Evidence;
             Fields(row)["dynamic_bb_observations"] = new EvidenceArray([]);
             foreach (var poise in poiseByTime.GetValueOrDefault(Integer(row.Get("ts_ms"))) ?? [])

@@ -44,6 +44,7 @@ public sealed class LoadoutObservations
     private LoadoutGroup Begin(long time, int line, string reason)
     {
         CurrentGroup = new(time, line, reason, Groups.Count);
+        Party.LoadoutRevision++;
         Groups.Add(CurrentGroup);
         return CurrentGroup;
     }
@@ -77,6 +78,7 @@ public sealed class LoadoutObservations
         EvidenceObject Initial() => new(stats ? new Dictionary<string, EvidenceValue> { ["character_key"] = new EvidenceText(character) } : new Dictionary<string, EvidenceValue>());
         var merged = LoadoutMerging.MergeTracked(Party.Loadouts.GetValueOrDefault(character) ?? Initial(), row);
         if (WeaponOverrides.TryGetValue(character, out var authoritative)) merged = LoadoutMerging.WithWeapon(merged, authoritative);
+        Party.LoadoutRevision++;
         Party.Loadouts[character] = merged;
         var group = CurrentGroup?.TimestampMs == timestampMs ? CurrentGroup : Begin(timestampMs, lineNumber, "");
         var groupRow = LoadoutMerging.Merge(group.Rows.GetValueOrDefault(character) ?? Initial(), row);

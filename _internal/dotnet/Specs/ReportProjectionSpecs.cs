@@ -114,6 +114,34 @@ internal static class ReportProjectionSpecs
                 "Dynamic cast or BUFF proximity never supplies missing per-hit blackboard evidence");
             check(ambiguous.Sources.DynamicEvents[0].Get("binding_error") is EvidenceNull,
                 "Binding diagnostics stay in the report copy rather than changing captured evidence");
+
+            EvidenceObject Frozen(string json) => (EvidenceObject)FrozenEvidence.Capture(Obj(json));
+            var bound = Frozen("""{"uid":"i","target_actor_id":"o","event_key":"s","ts_ms":0,"line_no":0}""");
+            var staticBuff = Frozen("""{"uid":"j","target_actor_id":"o","event_key":"s","ts_ms":0,"line_no":0}""");
+            var liveInput = input.Calculation with { Records = [bound, staticBuff] };
+            LiveSourcePreparationCache annotations = new();
+            PreparedReportSources Capture(string owner, long seen)
+            {
+                var observation = Obj($$"""{"owner_id":"{{owner}}","instance_id":"i","skill_key":"s","ts_ms":100,"line_no":1}""");
+                var sources = input.Sources with
+                {
+                    Casts = [], DynamicEvents = [observation], RefreshEvents = [], PoiseEvents = [],
+                    ModifierLastSeen = new Dictionary<string, long> { ["j"] = seen },
+                };
+                var cold = ReportSourcePreparation.Prepare(liveInput, sources);
+                var live = ReportSourcePreparation.PrepareOwned(liveInput, sources, annotations);
+                check(live.Calculation.Records.Zip(cold.Calculation.Records).All(pair => EvidenceJson.PythonEquals(pair.First, pair.Second)),
+                    "Summary dynamic bindings agree with full preparation after source and watermark changes");
+                return live;
+            }
+            var matched = Capture("o", 100).Calculation.Records;
+            var detached = Capture("other", 100).Calculation.Records;
+            var rebound = Capture("o", 200).Calculation.Records;
+            check(ReferenceEquals(matched[1], detached[1]) && !ReferenceEquals(detached[1], rebound[1])
+                && matched[0].Get("dynamic_bb_events") is EvidenceArray { Items.Count: 1 }
+                && detached[0].Get("dynamic_bb_events") is EvidenceArray { Items.Count: 0 }
+                && !bound.Fields.ContainsKey("dynamic_bb_events") && !staticBuff.Fields.ContainsKey("packet_modifier_last_seen_ts_ms"),
+                "Only affected annotations change while earlier captures and ingestion projections stay independent");
         }
         finally { Directory.Delete(root, recursive: true); }
     }
