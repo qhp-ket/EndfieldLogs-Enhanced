@@ -13,6 +13,14 @@ public sealed record ReportBuffEventProjection(IReadOnlyList<EvidenceObject> Rec
 public sealed class ReportBuffEvents(IReadOnlyDictionary<string, EvidenceObject> roots, BuffLabelCatalog labels,
     EffectSpecificationCatalog specifications, DynamicEffectSpecificationCatalog dynamics)
 {
+    // Older reports do not carry session boundaries. Do not walk a reused parent UID.
+    public static Func<EvidenceObject, string> DisplayOrigin(IReadOnlyList<EvidenceObject> records, SkillResourceCatalog? catalog)
+    {
+        var unique = records.GroupBy(row => (Text(row.Get("source_character_key")), Text(row.Get("uid"))))
+            .Where(group => group.Count() == 1).Select(group => group.First()).ToArray();
+        return new SkillEffectOrigins(unique, catalog).Resolve;
+    }
+
     public static ReportBuffEvents Load(ResourceFiles files)
     {
         EffectAnalysisCatalog catalog = new(files);

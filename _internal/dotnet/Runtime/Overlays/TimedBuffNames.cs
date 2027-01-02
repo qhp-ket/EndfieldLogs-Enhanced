@@ -58,7 +58,7 @@ internal static class TimedBuffNames
             tag is "脆弱" or "物理脆弱" or "易伤" or "承伤易伤" or "减抗" or "碎甲" or "导电" or "腐蚀") == true;
     }
 
-    public static string? Known(string key) => key switch
+    public static string? Known(string key) => SkillDisplayNames.ResistanceIgnore(key)?.Name ?? key switch
     {
         "buff_equipsuit_critsuitatk_01" => "攻击提升",
         "buff_equipsuit_cpinflict_01_elecdamageadd" => "电磁增伤",

@@ -14,11 +14,14 @@ namespace EndfieldLogs.Desktop.Presentation;
 
 internal sealed class SkillCompositionPage : DockPanel
 {
-    internal sealed record SkillRow(string Owner, string Character, string Category, string Skill, string Code, double? Count, double? Damage, double? Percent, double? Average, double? Maximum)
+    internal sealed record SkillRow(string Owner, string Character, string Category, string Skill, double? Count, double? Damage, double? Percent, double? Average, double? Maximum)
     {
         public double? Weight { get; init; }
         public string Section { get; init; } = "";
-        public string Tooltip => $"{Character} · {Category} · {Skill}\n{Code}";
+        public string? MergedNames { get; init; }
+        public string Tooltip => string.Join(" · ", new[] { Character, Category, Skill }
+            .Where(name => name.Length > 0 && !name.Contains('_') && !name.Contains("::")).Distinct())
+            + (MergedNames is { Length: > 0 } ? "\n" + MergedNames : "");
         public Brush Accent { get; init; } = Brushes.Transparent;
         public Brush Tint { get; init; } = Brushes.Transparent;
         public BitmapSource? Portrait { get; init; }
@@ -63,14 +66,14 @@ internal sealed class SkillCompositionPage : DockPanel
         amountColumn = contribution ? 4 : 3;
         empty = Ui.Text(contribution ? "没有该范围的技能贡献" : "没有技能伤害统计");
         static string Text(EvidenceObject row, string key) => EvidenceView.Text(row.Get(key));
-        var players = EvidenceView.Rows(snapshot.Get("participants")).ToArray();
+        var players = BattleEvidence.Squad(snapshot);
         totals = players.ToDictionary(row => Text(row, "character_key"), row => BattleEvidence.Number(row.Get(contribution ? "total_rd" : "total_damage")) ?? 0);
         team = !contribution && snapshot.Get("battle") is EvidenceObject battle && BattleEvidence.Number(battle.Get("total_damage")) is > 0 and var total
             ? total : totals.Values.Sum();
         SkillRow[] Credits(bool combine) => SkillContributionComposition.Build(snapshot, resources, combine)
-            .Select(row => new SkillRow(row.Owner, row.Character, row.Category, row.Skill, row.Code,
+            .Select(row => new SkillRow(row.Owner, row.Character, row.Category, row.Skill,
                 row.Count, row.Total, null, row.Total / row.Count, row.Maximum) { Section = row.Section, Weight = row.Weight }).ToArray();
-        rows = new(() => contribution ? Credits(false) : SkillComposition.Build(snapshot).Select(row => new SkillRow(Text(row, "character_key"), Text(row, "display_character"), Text(row, "category"), Text(row, "display_skill"), Text(row, "skill_key"),
+        rows = new(() => contribution ? Credits(false) : SkillComposition.Build(snapshot).Select(row => new SkillRow(Text(row, "character_key"), Text(row, "display_character"), Text(row, "category"), Text(row, "display_skill"),
                 BattleEvidence.Number(row.Get("cast_count")), BattleEvidence.Number(row.Get("total_damage")), null, BattleEvidence.Number(row.Get("avg_damage")), BattleEvidence.Number(row.Get("max_damage")))).ToArray());
         merged = new(() => contribution ? Credits(true) :
             rows.Value.GroupBy(r => (r.Owner, r.Section, r.Category)).Select(Combine).ToArray());
@@ -181,7 +184,8 @@ internal sealed class SkillCompositionPage : DockPanel
         var amount = group.Sum(r => r.Damage);
         var count = group.Sum(r => r.Count);
         return group.First() with { Skill = group.Count() == 1 ? group.First().Skill : $"合计（{group.Count()} 项）",
-            Code = string.Join("\n", group.Select(r => r.Skill).Distinct()), Damage = amount, Count = count,
+            MergedNames = group.Count() == 1 ? null : string.Join("\n", group.Select(r => r.Skill)
+                .Where(name => !name.Contains('_') && !name.Contains("::")).Distinct()), Damage = amount, Count = count,
             Average = count > 0 ? amount / count : null, Maximum = group.Max(r => r.Maximum) };
     }
 

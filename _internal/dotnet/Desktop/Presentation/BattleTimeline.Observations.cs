@@ -25,6 +25,19 @@ internal sealed partial class BattleTimeline
             14 * fontScale, Ink, CanvasBackground, viewportX + Labels, viewportWidth > 0 ? viewportX + viewportWidth : ActualWidth,
             VisualTreeHelper.GetDpi(this).PixelsPerDip);
     }
+    internal static IEnumerable<int> EnergyTicks(double maximum)
+    {
+        // Bound tick count even for malformed imported logs.
+        for (int value = 0; value <= Math.Min(10000, maximum); value += 100) yield return value;
+    }
+
+    private void AxisLabel(DrawingContext dc, string value, double y)
+    {
+        var label = new FormattedText(value, System.Globalization.CultureInfo.CurrentCulture,
+            FlowDirection.LeftToRight, typeface, 11 * fontScale, Ink, VisualTreeHelper.GetDpi(this).PixelsPerDip);
+        Text(dc, value, new(Labels - 8 - label.Width, y - label.Height / 2), Ink, 11);
+    }
+
     private void DrawObservations(DrawingContext dc, double top, double rowHeight, Func<double, double> x)
     {
         energyArea = Rect.Empty; var ink = Ink;
@@ -32,7 +45,7 @@ internal sealed partial class BattleTimeline
         {
             if (VisibleY(top, top + rowHeight))
             {
-            Text(dc, "主控观测", new(6, top + 7), ink);
+            Text(dc, "主控观测", new(12, top + 7), ink);
             var range = VisibleSamples(Control, static segment => segment.Start, neighbors: true);
             for (var index = range.First; index < range.End; index++)
             {
@@ -42,7 +55,7 @@ internal sealed partial class BattleTimeline
                 var ownerIndex = ownerOrder.GetValueOrDefault(segment.Character, -1);
                 dc.DrawRectangle(ownerIndex < 0 ? Brushes.LightGray : controlColors[ownerIndex % controlColors.Length], null, rect);
                 if (rect.Width > 30) Text(dc, names.GetValueOrDefault(segment.Character, segment.Name), new(rect.X + 4, rect.Y + 3), Brushes.Black, width: rect.Width - 8);
-                inputHitAreas.Add((rect, $"主控：{names.GetValueOrDefault(segment.Character, segment.Name)}\n{segment.Start / 1000:N3}–{segment.End / 1000:N3} 秒\n{segment.Evidence}"));
+                inputHitAreas.Add((rect, $"主控：{names.GetValueOrDefault(segment.Character, segment.Name)}\n{segment.Start / 1000:N3}–{segment.End / 1000:N3} 秒"));
             }
             }
             top += rowHeight;
@@ -50,15 +63,18 @@ internal sealed partial class BattleTimeline
         if (Energy.Samples.Count == 0 && energyChanges.Length == 0) return;
         var height = rowHeight * EnergyTrackRows; energyArea = new(Labels, top, Math.Max(1, ActualWidth - Labels - 10), height);
         if (!VisibleY(top, top + height)) return;
-        Text(dc, "全队共享技力", new(6, top + 6), ink); Text(dc, Energy.Capacity is null ? "上限未知" : $"上限 {Energy.Capacity:N0}", new(6, top + 26 * fontScale), ink, 11);
-        if (height >= 62 * fontScale) Text(dc, "100 点 = 1 格", new(6, top + 45 * fontScale), ink, 10);
+        Text(dc, "全队共享技力", new(12, top + 6), ink); Text(dc, Energy.Capacity is null ? "上限未知" : $"上限 {Energy.Capacity:N0}", new(12, top + 26 * fontScale), ink, 11);
+        if (height >= 62 * fontScale) Text(dc, "100 点 = 1 格", new(12, top + 45 * fontScale), ink, 10);
         var maximum = energyMaximum ??= Energy.Samples.Select(row => EvidenceView.Number(row.Get("value")) ?? 0)
             .Concat(Energy.Segments.SelectMany(row => new[] { row.StartValue, row.EndValue }))
             .Concat(energyChanges.SelectMany(row => new[] { row.Before ?? 0, row.After ?? 0 })).Append(Energy.Capacity ?? 1).Max();
         double Y(double value) => top + height - 12 - value / maximum * Math.Max(1, height - 12 - 22 * fontScale);
         var grid = axisGridPen;
-        for (var tick = 0; Energy.Samples.Count > 0 && tick <= 2; tick++)
-        { var value = maximum * tick / 2; dc.DrawLine(grid, new(Labels, Y(value)), new(ActualWidth - 10, Y(value))); Text(dc, $"{value:N0}", new(Labels - 44, Y(value) - 6), ink, 10); }
+        foreach (var value in EnergyTicks(maximum))
+        {
+            dc.DrawLine(grid, new(Labels, Y(value)), new(ActualWidth - 10, Y(value)));
+            AxisLabel(dc, $"{value:N0}", Y(value));
+        }
         dc.PushClip(new RectangleGeometry(energyArea));
         var estimated = palette.EnergyCurve;
         var segments = VisibleSamples(Energy.Segments, static segment => segment.Start, neighbors: true);

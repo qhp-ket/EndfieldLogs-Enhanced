@@ -52,8 +52,10 @@ internal static partial class ProductProbe
                     .Concat(window.InputPanel.Children.OfType<FrameworkElement>())
                     .Select(Center).ToArray();
                 double Center(FrameworkElement child) => child.TranslatePoint(new(0, child.ActualHeight / 2), toolbar).Y;
-                check(theme + "_timeline_toolbar_center", centers.Length >= 11 && centers.Max() - centers.Min() < 1);
-                save(content, theme + "-toolbar", 1160, 148);
+                check(theme + "_timeline_toolbar_center", centers.Length >= 9 && centers.Max() - centers.Min() < 1);
+                check(theme + "_curve_selector_in_plot", !Descendants<ComboBox>(toolbar).Any(b => b.Items.Contains("累计 rDMG"))
+                    && Descendants<ComboBox>(content).Single(b => b.Items.Contains("累计 rDMG")).Parent == window.Plot.Parent);
+                save(content, theme + "-toolbar", 1160, 360);
                 content.Resources["AnalysisFontSize"] = 19.5;
                 layout(content, theme, 800, 760, 150);
                 var sliders = Descendants<Slider>(toolbar);

@@ -12,7 +12,7 @@ internal sealed partial class BattleTimeline
     private double resizeStartX, resizeStartWidth;
     private readonly List<(string Value, Point At, Brush Brush, double Size, double Width)> labelText = [];
     private double ContentWidth => fittedWidth ?? Labels + Math.Max(120, (viewportWidth > 0 ? viewportWidth : 760) - Labels - 10) * zoom + 10;
-    private double CharacterWidth => Math.Clamp(Labels * 17 / 30, 90, 240);
+    private double CharacterWidth => Math.Clamp(Labels - 112, Labels * .60, Labels * .72);
     internal double LabelWidth => Labels;
     internal double PinnedLabelLeft => viewportX;
     internal double StickyHeaderTop => Math.Clamp(viewportY, 0, Math.Max(0, ActualHeight - Header));
@@ -59,23 +59,47 @@ internal sealed partial class BattleTimeline
     {
         var ink = Ink; var border = labelPen;
         dc.DrawRectangle(CanvasBackground, null, new(viewportX, 0, Labels, ActualHeight));
-        DrawPortraits(dc, tracks, rowHeight);
-        foreach (var label in labelText) Text(dc, label.Value, new(label.At.X + viewportX, label.At.Y), label.Brush, label.Size, label.Width);
+        DrawGroupLabels(dc, tracks, rowHeight);
         var row = 0;
         foreach (var track in tracks)
         {
             var y = Header + row * rowHeight; var end = y + track.Rows * rowHeight;
-            dc.DrawLine(border, new(viewportX + CharacterWidth, end), new(viewportX + Labels, end));
+            bool skill = !track.Buff && track.Owner != EnemyGroup;
+            var left = viewportX + (skill ? CharacterWidth : 0);
+            if (skill) dc.DrawLine(border, new(left, y), new(left, end));
+            dc.DrawLine(border, new(left, end), new(viewportX + Labels, end));
             row += track.Rows;
         }
-        dc.DrawLine(border, new(viewportX + CharacterWidth, Header), new(viewportX + CharacterWidth, Header + row * rowHeight));
+        var bottom = Header + row * rowHeight;
+        void Section(double y, double height, bool major, Brush tint)
+        {
+            if (!VisibleY(y, y + height)) return;
+            var pen = major ? sectionPen : groupPen;
+            dc.DrawRectangle(tint, null, new(viewportX, y, Labels, height));
+            dc.DrawRectangle(pen.Brush, null, new(viewportX, y, 4, height));
+            dc.DrawLine(pen, new(viewportX, y), new(ActualWidth, y));
+        }
+        if (Control.Count > 0) Section(bottom, rowHeight, true, sectionTint);
+        if (!energyArea.IsEmpty) Section(energyArea.Top, energyArea.Height, Control.Count == 0, sectionTint);
+        for (int i = 0; i < poiseAreas.Count; i++)
+        {
+            var area = poiseAreas[i].Area;
+            Section(area.Top, area.Height, i == 0, i % 2 == 0 ? trackTint : CanvasBackground);
+        }
+        if (InputLayout.ExtraRow) Section(bottom + ObservationRows * rowHeight, rowHeight, true, sectionTint);
+        foreach (var label in labelText) Text(dc, label.Value, new(label.At.X + viewportX, label.At.Y), label.Brush, label.Size, label.Width);
         var handle = dividerHovered || resizingLabels ? labelHandlePen : labelDividerPen;
         dc.DrawLine(handle, new(viewportX + Labels, 0), new(viewportX + Labels, ActualHeight));
         var top = StickyHeaderTop; var width = Math.Max(1, viewportWidth > 0 ? viewportWidth : ActualWidth);
         dc.DrawRectangle(CanvasBackground, null, new(viewportX, top, width, Header));
+        dc.DrawRectangle(sectionTint, null, new(viewportX, top, width, Header));
         foreach (var (stamp, x) in ticks.Where(tick => tick.X >= viewportX + Labels && tick.X <= viewportX + width))
-            Text(dc, frames ? $"{stamp / 1000 * 30:N0}F" : $"{stamp / 1000:N1}s", new(x + 3, top + 6), ink);
+        {
+            var label = frames ? $"{stamp / 1000 * 30:N0}F" : $"{stamp / 1000:N1}s";
+            if (x + label.Length * 8 * fontScale < viewportX + width)
+                Text(dc, label, new(x + 3, top + 6), ink);
+        }
         Text(dc, frames ? "时间／30F" : "时间／秒", new(viewportX + 6, top + 6), ink);
-        dc.DrawLine(border, new(viewportX, top + Header), new(viewportX + width, top + Header));
+        dc.DrawLine(sectionPen, new(viewportX, top + Header), new(viewportX + width, top + Header));
     }
 }

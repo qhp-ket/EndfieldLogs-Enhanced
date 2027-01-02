@@ -172,12 +172,18 @@ internal static partial class ProductProbe
                 observedFields["timeline_events"] = new EvidenceArray([EnemyHit("1", 100, 80, false), EnemyHit("2", 100, 80, true), EnemyHit("1", 300, 0, false), .. buffs]);
                 var observedBefore = PythonSortedJson.Serialize(new EvidenceObject(observedFields));
                 BattleAnalysisWindow observed = new(new EvidenceObject(observedFields), settings) { Owner = window }; observed.Show(); observed.UpdateLayout();
-                var buffToggle = Descendants<CheckBox>(observed).Single(box => Equals(box.Content, "BUFF"));
-                Check("buff_tracks_default_hidden", buffToggle.IsChecked == false && observed.Timeline.VisibleRows.All(row => !row.Lane.StartsWith("buff:", StringComparison.Ordinal)));
-                buffToggle.IsChecked = true;
+                Check("buff_tracks_default_hidden", !Descendants<CheckBox>(observed).Any(box => Equals(box.Content, "BUFF"))
+                    && observed.Timeline.VisibleRows.All(row => !row.Lane.StartsWith("buff:", StringComparison.Ordinal)));
+                observed.Timeline.ToggleBuffs(owner);
                 await observed.Dispatcher.InvokeAsync(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle); observed.UpdateLayout();
                 Check("buff_tracks_keep_actor_identity_and_merge_windows", observed.Timeline.Marks.Count(mark => mark.Buff is not null) == 2
                     && observed.Timeline.VisibleRows.Count(row => row.Lane.StartsWith("buff:", StringComparison.Ordinal)) == 2 && observed.Timeline.BuffChangeMarkers == 4);
+                var hidden = observed.Timeline.VisibleRows.First(row => row.Lane.StartsWith("buff:", StringComparison.Ordinal));
+                observed.Timeline.SetBuffRowVisible(hidden.Lane, false);
+                observed.Timeline.ToggleBuffs(owner);
+                observed.Timeline.ToggleBuffs(owner);
+                Check("buff_selection_survives_collapse", !observed.Timeline.VisibleRows.Contains(hidden));
+                observed.Timeline.SetBuffRowVisible(hidden.Lane, true);
                 var buff = observed.Timeline.Marks.First(mark => mark.Buff is not null && mark.Buff.States.Count > 1);
                 Check("buff_hover_keeps_source_layers_and_expiry", BattleDetails.Description(buff, false).Contains("峰值 2 层", StringComparison.Ordinal)
                     && BattleDetails.Description(buff, false).Contains("观测增益", StringComparison.Ordinal) && buff.Evidence.Count == 2);
@@ -241,7 +247,7 @@ internal static partial class ProductProbe
                 BattleAnalysisWindow longView = new(new EvidenceObject(longFields), settings) { Owner = window }; longView.Show(); longView.UpdateLayout();
                 longView.Timeline.Configure("", true, 2, 2, false); longView.UpdateLayout();
                 var longCoordinates = longView.Timeline.Marks.Select(mark => (mark.Start, mark.End)).ToArray();
-                longView.DiagramScroll.ScrollToHorizontalOffset(500); longView.DiagramScroll.ScrollToVerticalOffset(230); longView.UpdateLayout();
+                longView.DiagramScroll.ScrollToHorizontalOffset(500); longView.DiagramScroll.ScrollToVerticalOffset(longView.Plot.ActualHeight + 40); longView.UpdateLayout();
                 await Until(() => longView.DiagramScroll.HorizontalOffset == 500 && longView.Timeline.PinnedLabelLeft == 500
                     && longView.Timeline.SettingsAreas.All(area => area.Bounds.X >= 500));
                 Check("timeline_labels_and_ruler_follow_scrolled_viewport", longView.Timeline.StickyHeaderTop > 0

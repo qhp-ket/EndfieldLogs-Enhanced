@@ -35,7 +35,7 @@ internal static class BattleDetails
     internal static string Description(TimelineMark mark, bool frames, bool compact = false)
     {
         var first = mark.Evidence[0]; var summary = BattleEvidence.Summary(mark.Evidence);
-        List<string> lines = [mark.Name, $"{Time(mark.Start, frames)}–{Time(mark.End, frames)}" + (frames ? "（30F/s）" : ""), "来源：" + (mark.Buff is not null ? BuffDisplay.Source(first)
+        List<string> lines = [mark.Name, $"{Time(mark.Start, frames)}–{Time(mark.End, frames)}" + (frames ? "（30F/s）" : ""), "来源：" + (mark.Buff is not null ? mark.Effect?.Description ?? BuffDisplay.Source(first)
             : TimelineSkills.CharacterName(EvidenceView.Text(first.Get("source_character_key"), mark.Owner), EvidenceView.Text(first.Get("source_character_name"))))];
         var targets = mark.Evidence.Select(row => EvidenceView.Text(row.Get("target_character_name"), EvidenceView.Text(row.Get("target_character_key")))).Where(name => name.Length > 0).Distinct().Order(PythonDisplay.CodePointComparer).ToArray();
         if (targets.Length > 0) lines.Add("目标：" + string.Join("、", targets));
@@ -67,14 +67,14 @@ internal static class BattleDetails
             if (!compact) lines.Add($"rD 基数：{Number(summary.Basis)}；已分配：{summary.Allocated:N2}；有分配证据 {summary.Covered}/{summary.Hits} 击");
             lines.Add("rDMG 分配：" + string.Join("；", summary.Contributions.Select(share => $"{share.Name} {share.Value:N2}")));
         }
-        if (mark.Buff is { } buff)
+        if (!compact && mark.Buff is { } buff)
         {
             lines.Add(BuffDisplay.StateText(buff.States)); lines.Add($"{buff.Evidence.Count} 次状态观测");
             foreach (var state in buff.States) lines.Add($"{Time(state.Start, frames)}–{Time(state.End, frames)}：" + BuffDisplay.StateText([state], state.Start));
             if (BattleEvidence.Number(first.Get("actual_duration_ms")) is { } duration) lines.Add($"实际持续时间：{Time(duration, frames)}（图中显示战斗内区间）");
             if (first.Get("effects") is EvidenceArray { Items.Count: > 0 } effects) lines.Add("效果：" + PythonSortedJson.Serialize(effects));
         }
-        lines.Add("代码：" + EvidenceView.Text(first.Get("event_key"), mark.Skill?.RawSkill ?? ""));
+        if (!compact) lines.Add("代码：" + EvidenceView.Text(first.Get("event_key"), mark.Skill?.RawSkill ?? ""));
         return string.Join("\n", lines);
     }
 }

@@ -20,9 +20,10 @@ public sealed class ItemContributionDetails(EvidenceObject snapshot, ResourceFil
 
     public IReadOnlyList<ItemContributionRow> ForOperator(int slot)
     {
-        if (snapshot.Get("participants") is not EvidenceArray players ||
-            (uint)slot >= (uint)players.Items.Count || players.Items[slot] is not EvidenceObject player ||
-            player.Get("character_key") is not EvidenceText key || BattleEvidence.Sources(player) is not { } sources)
+        var players = BattleEvidence.Squad(snapshot);
+        if ((uint)slot >= (uint)players.Length) return [];
+        var player = players[slot];
+        if (player.Get("character_key") is not EvidenceText key || BattleEvidence.Sources(player) is not { } sources)
             return [];
         return Build(key.Value, sources);
     }

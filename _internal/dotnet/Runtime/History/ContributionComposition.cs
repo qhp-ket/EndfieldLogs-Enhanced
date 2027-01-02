@@ -14,14 +14,14 @@ public static class ContributionComposition
 {
     public static IReadOnlyList<OperatorComposition> Build(EvidenceObject snapshot)
     {
-        if (snapshot.Get("participants") is not EvidenceArray players) return [];
+        var players = BattleEvidence.Squad(snapshot);
         var result = new List<OperatorComposition>();
-        var team = players.Items.OfType<EvidenceObject>().Sum(row => BattleEvidence.Number(row.Get("total_rd")) ?? 0);
+        var team = players.Sum(row => BattleEvidence.Number(row.Get("total_rd")) ?? 0);
         if (team <= 0) return [];
-        for (var index = 0; index < players.Items.Count; index++)
+        for (var index = 0; index < players.Length; index++)
         {
-            if (players.Items[index] is not EvidenceObject player ||
-                player.Get("character_key") is not EvidenceText key) continue;
+            var player = players[index];
+            if (player.Get("character_key") is not EvidenceText key) continue;
             var name = TimelineSkills.CharacterName(key.Value, (player.Get("character_name") as EvidenceText)?.Value ?? key.Value);
             var amount = BattleEvidence.Number(player.Get("total_rd")) ?? 0;
             List<ContributionZone> zones = [];

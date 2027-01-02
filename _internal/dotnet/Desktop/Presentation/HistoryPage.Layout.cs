@@ -3,7 +3,6 @@ using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Data;
 using System.Windows.Input;
-using System.Windows.Media;
 
 namespace EndfieldLogs.Desktop.Presentation;
 
@@ -11,40 +10,33 @@ internal sealed partial class HistoryPage
 {
     private readonly TextBlock fileName = Ui.Text("");
 
-    private static readonly Brush ActiveSourceBorder = new SolidColorBrush(Color.FromRgb(0, 151, 183));
-    private static readonly Brush ActiveSourceFill = new SolidColorBrush(Color.FromArgb(44, 0, 151, 183));
-    private static void SetSourceActive(Button button, bool active)
-    {
-        if (active == ReferenceEquals(button.Background, ActiveSourceFill)) return;
-        if (active)
-        {
-            button.Background = ActiveSourceFill;
-            button.BorderBrush = ActiveSourceBorder;
-            button.FontWeight = FontWeights.SemiBold;
-        }
-        else
-        {
-            button.ClearValue(Control.BackgroundProperty);
-            button.ClearValue(Control.BorderBrushProperty);
-            button.ClearValue(Control.FontWeightProperty);
-        }
-    }
-
     private void BuildLayout(Button refresh, Button all, Button folder, Button axis)
     {
         StackPanel body = new() { Margin = new(0, 8, 8, 8) };
         analysisButton.FontWeight = FontWeights.SemiBold;
-        analysisButton.Padding = new(22, 7, 22, 7);
-        analysisButton.Margin = new(0, 0, 16, 6);
-        sourceState.VerticalAlignment = VerticalAlignment.Center;
+        analysisButton.Padding = loadButton.Padding = new(18, 5, 18, 5);
+        analysisButton.Margin = loadButton.Margin = new(0, 0, 16, 6);
+        foreach (var button in new[] { loadButton, liveButton })
+            button.SetBinding(HeightProperty, new Binding(nameof(ActualHeight)) { Source = analysisButton });
+        loadButton.SetBinding(WidthProperty, new Binding(nameof(ActualWidth)) { Source = analysisButton });
+        var options = Ui.Text("本次加载选项：");
+        options.VerticalAlignment = sourceState.VerticalAlignment = VerticalAlignment.Center;
+        options.Margin = new(0, 0, 4, 6);
+        sourceState.Margin = new(8, 0, 0, 6);
         sourceState.TextWrapping = TextWrapping.NoWrap;
         sourceState.TextTrimming = TextTrimming.CharacterEllipsis;
         sourceState.Opacity = .85;
-        var displayLabel = Ui.Text("伤害浮窗当前显示：");
-        displayLabel.VerticalAlignment = VerticalAlignment.Center;
-        displayLabel.Margin = new(0, 0, 2, 6);
-        var primary = new ActionRow(Group(analysisButton, resourceDetails, supportDetails, selfDetails), Group(displayLabel, Group(loadButton, liveButton), sourceState))
-            { Margin = new(0, 14, 0, 6) };
+        var overlayActions = Group(loadButton, liveButton, sourceState);
+        overlayActions.Margin = new(0, 6, 0, 0);
+        var primary = new StackPanel
+        {
+            UseLayoutRounding = true, Margin = new(0, 12, 0, 6),
+            Children =
+            {
+                Group(analysisButton, Group(options, resourceDetails), supportDetails, selfDetails),
+                overlayActions
+            }
+        };
         body.Children.Add(summary);
         body.Children.Add(primary);
 
@@ -82,7 +74,7 @@ internal sealed partial class HistoryPage
         var tools = new ActionRow(Group(display, refresh, all), fileTools);
         var toolbar = new Border { Child = tools, Padding = new(14, 8, 6, 2), BorderThickness = new(0, 1, 0, 0) };
         toolbar.SetResourceReference(Border.BorderBrushProperty, "PageCardBorder");
-        files.Margin = new(16, 10, 6, 4);
+        files.Margin = new(16, 8, 6, 2);
         StackPanel listHeader = new() { Children = { files, toolbar } };
         DockPanel records = new();
         SetDock(listHeader, Dock.Top);
@@ -135,7 +127,7 @@ internal sealed partial class HistoryPage
         foreach (var button in new[] { analysisButton, loadButton, exportButton, folder, renameButton, removeButton })
         {
             if (button == exportButton || button == removeButton) menu.Items.Add(new Separator());
-            var item = new MenuItem { Header = button == loadButton ? "在伤害浮窗显示选中记录" : button.Content, InputGestureText = button == renameButton ? "F2" : "" };
+            var item = new MenuItem { Header = button.Content, InputGestureText = button == renameButton ? "F2" : "" };
             if (button == removeButton) item.SetBinding(Control.ForegroundProperty, new Binding(nameof(Control.Foreground)) { Source = button });
             item.SetBinding(IsEnabledProperty, new Binding(nameof(IsEnabled)) { Source = button });
             item.Click += (_, _) => Invoke(button);

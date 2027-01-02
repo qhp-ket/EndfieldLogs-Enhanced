@@ -112,7 +112,6 @@ public static class SkillContributionComposition
             }
             var mechanism = key switch
             {
-                "buff_chr_0016_laevat_ignore_fire_resist" => "无视灼热抗性",
                 "buff_common_affixes_combo_trigger" => "连击增伤",
                 "buff_common_poise_break_damage_taken_scale" => "失衡易伤",
                 "buff_chr_0031_mifu_vulnerablephysic_comboskill" => "连携 · 物理脆弱",

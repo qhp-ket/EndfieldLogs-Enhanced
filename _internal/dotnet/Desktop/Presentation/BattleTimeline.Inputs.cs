@@ -45,12 +45,29 @@ internal sealed partial class BattleTimeline
         inputPointIndex = new(points, point => (point.Time, point.Time));
         indexedInput = layout;
     }
+    private static string KeyName(string key)
+    {
+        if (key.StartsWith("P:", StringComparison.Ordinal)) return "手柄 " + key[2..];
+        if (!key.StartsWith("K:", StringComparison.Ordinal)) return "";
+        return key[2..] switch
+        {
+            "ALT" => "Alt", "SHIFT" => "Shift", "CTRL" => "Ctrl",
+            var number when int.TryParse(number, out var vk) => vk switch
+            {
+                >= 48 and <= 57 or >= 65 and <= 90 => ((char)vk).ToString(),
+                >= 112 and <= 135 => $"F{vk - 111}",
+                32 => "空格", 9 => "Tab", 13 => "回车", _ => ""
+            },
+            _ => ""
+        };
+    }
+
     private void DrawInputs(DrawingContext dc, TimelineInputLayout layout, int laneCount, double rowHeight, Func<double, double> x)
     {
         IndexInput(layout);
         var factor = Duration / Math.Max(1, ActualWidth - Labels - 10);
         // Include minimum-width blocks, stroke/hover bounds, and rounded sample centers.
-        var start = viewportWidth > 0 ? (viewportX - 5) * factor : double.NegativeInfinity;
+        var start = viewportWidth > 0 ? (viewportX - 6) * factor : double.NegativeInfinity;
         var end = viewportWidth > 0 ? (viewportX + viewportWidth - Labels + 5) * factor : double.PositiveInfinity;
         inputRangeIndex!.Query(start, end, visibleInputRanges);
         foreach (var range in visibleInputRanges)
@@ -66,7 +83,13 @@ internal sealed partial class BattleTimeline
             var pen = action == "combo" || interrupted ? style.Dashed : style.Line;
             dc.DrawRectangle(style.Fill, null, rectangle);
             dc.DrawLine(pen, rectangle.TopLeft, rectangle.BottomLeft); if (interrupted) dc.DrawLine(pen, rectangle.TopRight, rectangle.BottomRight);
-            var tooltip = EvidenceView.Text(span.Evidence.Get("tooltip"), "输入意图");
+            var kind = action switch { "skill" => "战技输入", "ultimate" => "终结技输入", "combo" => "连携输入", "switch" => "切换输入", _ => "其他输入" };
+            var keys = span.Evidence.Get("keys") is EvidenceArray bindings
+                ? bindings.Items.OfType<EvidenceText>().Select(item => KeyName(item.Value)) : [];
+            var header = string.Join(" · ", new[] { EvidenceView.Text(span.Evidence.Get("slot_label")), kind,
+                string.Join(" + ", keys.Where(key => key.Length > 0)) }.Where(value => value.Length > 0));
+            var tooltip = $"{header}\n{BattleDetails.Time(range.Start, frames)}–{BattleDetails.Time(range.End, frames)}"
+                + (interrupted ? " · 已中断" : "");
             inputHitAreas.Add((new(rectangle.X - 2, rectangle.Y, Math.Max(5, rectangle.Width + 4), rectangle.Height), tooltip)); inputSpans.Add((rectangle, span));
         }
         inputPixels.Clear(); visibleInputPoints.Clear();
@@ -81,7 +104,7 @@ internal sealed partial class BattleTimeline
             var value = EvidenceView.Number(row.Get("value")); var ratio = value is { } number ? Math.Clamp(number, -32768, 32767) / 32768 : 0;
             var y = rawTop + rowHeight / 2 - ratio * rowHeight * .35;
             dc.DrawEllipse(Brushes.SlateGray, null, new Point(at, y), 1.2, 1.2);
-            inputHitAreas.Add((new Rect(at - 3, y - 3, 6, 6), $"{EvidenceView.Format(row.Get("time_ms"), "N3")} ms · {device} · {code}\n{EvidenceView.Exact(row.Get("value"))}"));
+            inputHitAreas.Add((new Rect(at - 3, y - 3, 6, 6), $"{EvidenceView.Format(row.Get("time_ms"), "N3")} ms · {(device == "mouse" ? "鼠标" : "按键")}\n{EvidenceView.Exact(row.Get("value"))}"));
         }
     }
 }

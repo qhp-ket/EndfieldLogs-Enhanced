@@ -19,7 +19,8 @@ internal static class TimelineInputs
             var owner = EvidenceView.Text(action.Get("character_key"));
             if (type == "combo")
             {
-                if (lanes.Count > 0) spans.Add(new(action, 0, lanes.Count));
+                var count = lanes.TakeWhile(lane => lane.Owner != BattleTimeline.EnemyGroup).Count();
+                if (count > 0) spans.Add(new(action, 0, count));
                 continue;
             }
             var rows = Enumerable.Range(0, lanes.Count).Where(index => lanes[index].Owner == owner && owner.Length > 0).ToArray();

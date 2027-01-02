@@ -14,7 +14,7 @@ public sealed record HistoryAnalysisItem(string Key, EvidenceObject? Snapshot, s
 public sealed record HistoryNotification(string Kind, IReadOnlyList<string> Errors, bool OpenDetails = false,
     bool ResourceDetails = false, bool SupportDetails = false, bool SelfDetails = false);
 
-/// <summary>Owner-thread state and disposable worker requests; stale tasks can never commit into a new selection.</summary>
+/// <summary>Owner-thread state. Selection is independent of explicitly requested analysis batches.</summary>
 public sealed partial class HistoryController(SettingsStore settings, HistoryIndex index, Func<HistoryRecord, CancellationToken, Task<EvidenceObject>> analyze,
     Func<string, bool>? isWriting = null) : IDisposable
 {
@@ -36,14 +36,16 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     private readonly CancellationTokenSource lifetime = new();
     private CancellationTokenSource? analysisCancel;
     private long generation, listingGeneration, importGeneration;
-    private bool closed, pendingDetails;
-    private string? pendingLastKey;
+    private bool closed;
     private string? logDirectory;
     private HistoryRecord? displayedSource;
     private EvidenceObject? displayedSummary, detailSnapshot;
     private List<HistoryRecord> rawRecords = [];
     private readonly Dictionary<string, IReadOnlyList<HistoryRecord>> traces = new(StringComparer.OrdinalIgnoreCase);
-    private readonly HashSet<string> pending = new(StringComparer.Ordinal);
+    private sealed record LoadRequest(string[] Keys, bool OpenDetails, bool Resource, bool Support, bool Self);
+    private readonly Queue<LoadRequest> pending = new();
+    private Task analysisTail = Task.CompletedTask;
+    public int PendingLoads => pending.Count;
     private readonly HistoryListSelection selection = new();
     public IReadOnlyList<HistoryRecord> Records { get => selection.Records; private set => selection.Refresh(value); }
     public HistoryRecord? Record { get; private set; }
@@ -52,7 +54,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     public bool ImportPending { get; private set; }
     public bool Busy => RecordsPending || ImportPending || pending.Count > 0;
     public IReadOnlyList<HistoryRecord> SelectedRecords => selection.Rows;
-    public IReadOnlyList<string> PendingKeys => pending.ToArray();
+    public IReadOnlyList<string> PendingKeys => pending.SelectMany(load => load.Keys).Distinct(StringComparer.Ordinal).ToArray();
     private void Owner()
     { if (Environment.CurrentManagedThreadId != owner) throw new InvalidOperationException("历史记录只能在所属线程提交"); }
     private void RefreshList()
@@ -65,7 +67,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     public void Select(IEnumerable<string> keys, string? current = null)
     {
         Owner();
-        if (selection.Select(keys, current) && pending.Count > 0) InvalidateAnalysis();
+        selection.Select(keys, current);
     }
     private IEnumerable<HistoryRecord> RestoreStatistics(IReadOnlyList<HistoryRecord> rows, HistoryProfile? policy, CancellationToken token)
     {
@@ -171,7 +173,14 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
             if (value.Kind == "analysis")
             {
                 if (value.Generation != generation) continue;
-                pending.Clear(); pendingLastKey = null; var results = value.Analysis!;
+                pending.Dequeue();
+                if (pending.Count == 0)
+                {
+                    analysisCancel?.Dispose();
+                    analysisCancel = null;
+                    analysisTail = Task.CompletedTask;
+                }
+                var results = value.Analysis!;
                 var updates = results.Where(row => row.Snapshot is not null).ToDictionary(row => row.Key, row => row.Snapshot!);
                 rawRecords = rawRecords.Select(row => updates.TryGetValue(row.Key, out var snapshot) ? HistoryAnalyzer.ApplySummary(row, snapshot) : row).ToList();
                 foreach (var path in traces.Keys.ToArray()) traces[path] = traces[path].Select(row => updates.TryGetValue(row.Key, out var snapshot) ? HistoryAnalyzer.ApplySummary(row, snapshot) : row).ToArray();
@@ -196,7 +205,9 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
                 notifications.Add(new(display == null ? "analysis-failed" : "analysis",
                     results.Select(row => row.Error).OfType<string>().ToArray(), display != null && value.OpenDetails,
                     value.ResourceDetails, value.SupportDetails, value.SelfDetails));
-                continue;
+                // The desktop reads Record and the snapshot after Drain returns.
+                // Publish one load per tick, even if several cache hits finished together.
+                break;
             }
             else if (value.Kind == "recording")
             {
@@ -252,7 +263,7 @@ public sealed partial class HistoryController(SettingsStore settings, HistoryInd
     public void Remove(IEnumerable<string> keys)
     {
         Owner(); var removed = keys.ToHashSet(StringComparer.Ordinal);
-        if (removed.Contains(DisplayedKey ?? "") || Record is not null && removed.Contains(Record.Key) || pending.Overlaps(removed)) ReturnLive();
+        if (removed.Contains(DisplayedKey ?? "") || Record is not null && removed.Contains(Record.Key) || pending.Any(load => removed.Overlaps(load.Keys))) ReturnLive();
         summaries.Remove(removed);
         if (displayedSource is not null && removed.Contains(displayedSource.Key)) ReleaseDisplay();
         settings.Update(current => current with { HiddenHistoryRecords = current.HiddenHistoryRecords.Concat(removed.Order(StringComparer.Ordinal)).Distinct(StringComparer.Ordinal).ToArray() }); RefreshList();

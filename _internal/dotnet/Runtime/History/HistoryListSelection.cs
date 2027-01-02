@@ -21,17 +21,16 @@ internal sealed class HistoryListSelection
     internal void Relocate(string path, string destination) =>
         keys = keys.Select(key => HistoryFiles.RelocateKey(key, path, destination)).ToList();
 
-    internal bool Select(IEnumerable<string> requested, string? current)
+    internal void Select(IEnumerable<string> requested, string? current)
     {
         var incoming = requested.Where(index.ContainsKey).ToArray();
         var remaining = incoming.ToHashSet(StringComparer.Ordinal);
         var order = keys.Where(remaining.Remove).ToList();
         order.AddRange(incoming.Where(remaining.Remove));
         if (current is not null && order.Remove(current)) order.Add(current);
-        if (keys.SequenceEqual(order)) return false;
+        if (keys.SequenceEqual(order)) return;
         keys = order;
         Resolve();
-        return true;
     }
 
     private void Resolve() => Rows = Array.AsReadOnly(keys.Select(key => index[key]).ToArray());

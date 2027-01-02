@@ -19,6 +19,18 @@ public static class BattleEvidence
     private static IEnumerable<EvidenceObject> Rows(EvidenceValue value) => value is EvidenceArray array ? array.Items.OfType<EvidenceObject>() : [];
     private static string Text(EvidenceValue value) => SettingsData.Truth(value) ? PythonDisplay.String(value) : "";
     public static double? Number(EvidenceValue value) => value is EvidenceBoolean flag ? flag.Value ? 1 : 0 : SettingsData.Number(value, double.NaN) is var number && double.IsFinite(number) ? number : null;
+
+    // Reports rank participants by damage. Keep that order as the stable fallback for missing slots.
+    public static EvidenceObject[] Squad(EvidenceObject snapshot)
+    {
+        Dictionary<string, double> slots = [];
+        foreach (var row in Rows(snapshot.Get("loadout")))
+            if (Number(row.Get("slot")) is >= 0 and var slot)
+                slots.TryAdd(Text(row.Get("character_key")), slot);
+        return Rows(snapshot.Get("participants")).OrderBy(row =>
+            slots.GetValueOrDefault(Text(row.Get("character_key")), double.MaxValue)).ToArray();
+    }
+
     private static RDamageSources? Sources(EvidenceObject row, bool includeItems)
     {
         if (row.Get("rdmg_sources") is not EvidenceObject fields ||

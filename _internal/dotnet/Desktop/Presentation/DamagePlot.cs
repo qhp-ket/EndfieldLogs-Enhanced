@@ -75,7 +75,7 @@ internal sealed class DamagePlot : FrameworkElement
         dc.DrawRectangle(palette.Background, null, new Rect(RenderSize));
         void Text(string value, double x, double y, Brush? brush = null) => dc.DrawText(new FormattedText(value, CultureInfo.CurrentCulture,
             FlowDirection.LeftToRight, new Typeface("Microsoft YaHei UI"), 11 * fontScale, brush ?? palette.Ink, VisualTreeHelper.GetDpi(this).PixelsPerDip), new Point(x, y));
-        if (series.Points.Count == 0) { Text("伤害曲线：缺少有效贡献或时间证据", 10, 8); return; }
+        if (series.Points.Count == 0) { Text("伤害曲线：缺少有效贡献或时间证据", Labels + 8, 8); return; }
         var width = Math.Max(1, ActualWidth - Labels - 10); var height = Math.Max(1, ActualHeight - Top - 16);
         for (var index = 0; index <= 4; index++)
         {
@@ -103,24 +103,28 @@ internal sealed class DamagePlot : FrameworkElement
         foreach (var owner in owners.OrderBy(owner => roleOrder.GetValueOrDefault(owner, int.MaxValue)))
         {
             var color = palette.Character(roleOrder.GetValueOrDefault(owner, -1));
-            var label = new FormattedText(names.GetValueOrDefault(owner, owner), CultureInfo.CurrentCulture,
+            var label = new FormattedText(names.GetValueOrDefault(owner, "未识别角色"), CultureInfo.CurrentCulture,
                 FlowDirection.LeftToRight, bold, 12 * fontScale, color, dpi);
             dc.DrawRoundedRectangle(color, null, new(legendX, Top / 2 - 2, 17, 4), 2, 2);
             dc.DrawText(label, new(legendX + 23, (Top - label.Height) / 2));
             legendX += label.Width + 44;
         }
+        dc.DrawLine(new Pen(palette.Ink, 1), new(Labels, Top), new(Labels, Top + height));
         for (var index = 0; index <= 4; index++)
-            dc.DrawText(new FormattedText((maximum * (4 - index) / 4).ToString("N0", CultureInfo.CurrentCulture), CultureInfo.CurrentCulture,
-                FlowDirection.LeftToRight, typeface, 11 * fontScale, palette.Ink, dpi), new(2, Top + height * index / 4 - 5));
+        {
+            var label = new FormattedText((maximum * (4 - index) / 4).ToString("N0", CultureInfo.CurrentCulture),
+                CultureInfo.CurrentCulture, FlowDirection.LeftToRight, typeface, 11 * fontScale, palette.Ink, dpi);
+            dc.DrawText(label, new(Labels - 8 - label.Width, Top + height * index / 4 - label.Height / 2));
+        }
     }
     private void Hover(object sender, MouseEventArgs args)
     {
         if (series.Points.Count == 0) return;
-        if (args.GetPosition(this).X < viewportX + Labels) { ToolTip = series.Metric; return; }
+        if (args.GetPosition(this).X < viewportX + Labels) { ToolTip = null; SetReference(null); ReferenceChanged?.Invoke(null); return; }
         var stamp = Math.Clamp((args.GetPosition(this).X - Labels) / Math.Max(1, ActualWidth - Labels - 10), 0, 1) * series.DurationMs;
         SetReference(stamp); ReferenceChanged?.Invoke(stamp);
         var point = Nearest(stamp);
-        var text = $"{point.TimeMs / 1000:N3} 秒\n" + string.Join("\n", point.Values.Select(pair => names.GetValueOrDefault(pair.Key, pair.Key) + "：" + pair.Value.ToString("N4", CultureInfo.CurrentCulture)));
+        var text = $"{point.TimeMs / 1000:N3} 秒\n" + string.Join("\n", point.Values.Select(pair => names.GetValueOrDefault(pair.Key, "未识别角色") + "：" + pair.Value.ToString("N4", CultureInfo.CurrentCulture)));
         if (!Equals(ToolTip, text)) ToolTip = text;
     }
     internal DamageSeriesPoint Nearest(double stamp)

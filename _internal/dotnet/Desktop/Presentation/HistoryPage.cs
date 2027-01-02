@@ -102,9 +102,9 @@ internal sealed partial class HistoryPage : DockPanel
         void Load(bool details) => track(history.LoadAsync(history.SelectedRecords.Select(row => row.Key), openDetails: details,
             resourceDetails: details && resourceDetails.IsChecked == true,
             supportDetails: details && supportDetails.IsChecked == true, selfDetails: details && selfDetails.IsChecked == true));
-        analysisButton = Command("战斗时间轴", () => Load(true), "查看时间轴、技能伤害与贡献、武器装备明细和敌方数据。也可双击一条战斗记录。", true);
-        loadButton = Command("选中记录", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
-        liveButton = Command("实时日志", returnLive, "将悬浮窗切回实时数据，保留列表选择。");
+        analysisButton = Command("加载战斗时间轴", () => Load(true), "查看时间轴、技能伤害与贡献、武器装备明细和敌方数据。也可双击一条战斗记录。", true);
+        loadButton = Command("加载到伤害浮窗", () => Load(false), "分析选中的战斗，并在悬浮窗显示最后选中的一场。");
+        liveButton = Command("返回实时", returnLive, "将悬浮窗切回实时数据，保留列表选择。");
         var refresh = Command("刷新记录", () => track(history.RefreshAsync()), "重新扫描战斗日志目录");
         var all = Command("全选", table.SelectAll, "全选记录，也可用 Ctrl 或 Shift 多选。");
         renameButton = Command("重命名文件…", Rename, "重命名源文件及配套输入记录 (F2)");
@@ -158,17 +158,24 @@ internal sealed partial class HistoryPage : DockPanel
         if (table.SelectedItems.Count == 0 && table.Items.Count > 0) table.SelectedIndex = 0;
         UpdateState();
     }
-    private (bool Busy, bool Importing) lastActivity;
+    private (int Loads, bool Listing, bool Importing) lastActivity;
     public void RefreshActivity()
     {
-        if (lastActivity != (history.Busy, history.ImportPending)) UpdateState();
+        if (lastActivity != (history.PendingLoads, history.RecordsPending, history.ImportPending)) UpdateState();
     }
     public void UpdateState()
     {
-        lastActivity = (history.Busy, history.ImportPending);
+        lastActivity = (history.PendingLoads, history.RecordsPending, history.ImportPending);
         var selected = history.SelectedRecords; var last = selected.LastOrDefault();
-        state.Text = $"共 {history.Records.Count} 条 · 已选 {selected.Count} 条" + (history.Busy ? " · 正在索引或分析…" : "");
-        loadButton.IsEnabled = analysisButton.IsEnabled = removeButton.IsEnabled = exportButton.IsEnabled = last is not null && !history.Busy;
+        var activity = history.PendingLoads switch
+        {
+            > 1 => $" · 正在分析，另有 {history.PendingLoads - 1} 项排队",
+            1 => " · 正在分析…",
+            _ => history.Busy ? " · 正在索引…" : ""
+        };
+        state.Text = $"共 {history.Records.Count} 条 · 已选 {selected.Count} 条" + activity;
+        loadButton.IsEnabled = analysisButton.IsEnabled = last is not null && !history.RecordsPending && !history.ImportPending;
+        removeButton.IsEnabled = exportButton.IsEnabled = last is not null && !history.Busy;
         var exportable = history.Busy ? null : last;
         if (!ReferenceEquals(EndaxisSelection, exportable))
         {
@@ -177,10 +184,9 @@ internal sealed partial class HistoryPage : DockPanel
         }
         renameButton.IsEnabled = last is not null && !history.Busy && selected.Select(row => row.FilePath).Distinct(StringComparer.OrdinalIgnoreCase).Count() == 1;
         importButton.IsEnabled = !history.ImportPending;
-        SetSourceActive(loadButton, !AxisOverlay && history.DisplayedKey != null);
-        SetSourceActive(liveButton, !AxisOverlay && history.DisplayedKey == null);
-        sourceState.Text = AxisOverlay ? "Endaxis 理论模拟" : history.DisplayedKey != null && history.Record is { } record
-            ? DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAtMs).ToLocalTime().ToString("MM-dd HH:mm:ss") : "";
+        sourceState.Text = AxisOverlay ? "当前显示：Endaxis 理论模拟" : history.DisplayedKey != null && history.Record is { } record
+            ? $"当前显示：历史记录 · {DateTimeOffset.FromUnixTimeMilliseconds(record.StartedAtMs).ToLocalTime():MM-dd HH:mm:ss}"
+            : "当前显示：实时日志";
         sourceState.ToolTip = AxisOverlay || history.DisplayedKey is null ? null : history.Record?.Label;
         if (!ReferenceEquals(selectedRecord, last))
         {

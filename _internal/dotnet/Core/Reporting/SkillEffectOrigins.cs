@@ -99,7 +99,7 @@ internal sealed class SkillEffectOrigins
         return result ?? rows;
     }
 
-    private string Resolve(EvidenceObject current)
+    internal string Resolve(EvidenceObject current)
     {
         var provider = Text(current, "source_character_key");
         if (provider.Length == 0) return "";

@@ -7,7 +7,16 @@ namespace EndfieldLogs.Runtime.History;
 // Keep the raw key, group and category used by the timeline and the parser separate.
 internal static partial class SkillDisplayNames
 {
-    internal static string? Mechanism(string key) => key switch
+    // Personal resistance ignore and a target debuff share the same resistance zone.
+    // Only the active effect id identifies the passive; a trigger or blackboard key can be shared.
+    internal static (string Source, string Name)? ResistanceIgnore(string key) => key switch
+    {
+        "buff_chr_0016_laevat_ignore_fire_resist" => ("天赋 · 灼心", "灼热抗性无视"),
+        "buff_chr_0030_zhuangfy_potential5" => ("潜能 · 风云之变", "电磁抗性无视"),
+        _ => null
+    };
+
+    internal static string? Mechanism(string key) => ResistanceIgnore(key)?.Name ?? key switch
     {
         "buff_physical_airborne" => "击飞",
         "buff_common_airborne_with_lightning" => "击飞 · 雷击",

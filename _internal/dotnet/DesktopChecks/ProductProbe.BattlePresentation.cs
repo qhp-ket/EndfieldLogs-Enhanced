@@ -109,7 +109,7 @@ internal static partial class ProductProbe
             var table = window.SkillsPage.Table;
             check("skill_composition_eight_columns_and_numeric_default_sort", table.Columns.Count == 8 && table.Items.OfType<SkillCompositionPage.SkillRow>().Select(row => row.Damage).SequenceEqual([90d, 10d, 2d])
                 && table.Items.OfType<SkillCompositionPage.SkillRow>().First() is { Category: "战技", Count: 3, Percent: > 88.23 and < 88.24, Average: 30, Maximum: 60 });
-            check("skill_composition_cached_portrait_and_full_tooltip", table.Items.OfType<SkillCompositionPage.SkillRow>().First() is { Portrait: not null } row && row.Tooltip.Contains("chr_0001_test_normal_skill", StringComparison.Ordinal));
+            check("skill_composition_cached_portrait_and_full_tooltip", table.Items.OfType<SkillCompositionPage.SkillRow>().First() is { Portrait: not null } row && row.Tooltip.Contains("完整战技名称", StringComparison.Ordinal) && !row.Tooltip.Contains("chr_", StringComparison.Ordinal));
             var sorted = CollectionViewSource.GetDefaultView(table.ItemsSource); sorted.SortDescriptions.Clear(); sorted.SortDescriptions.Add(new(nameof(SkillCompositionPage.SkillRow.Damage), ListSortDirection.Ascending));
             check("skill_composition_sort_uses_numbers", sorted.Cast<SkillCompositionPage.SkillRow>().Select(row => row.Damage).SequenceEqual([2d, 10d, 90d]));
             window.SkillsPage.Character.SelectedValue = "b"; window.UpdateLayout();
@@ -123,12 +123,15 @@ internal static partial class ProductProbe
     {
         static byte[] Pixels(FrameworkElement view)
         {
-            var width = (int)Math.Ceiling(view.ActualWidth); var height = (int)Math.Ceiling(view.ActualHeight);
-            // Crop the actual window: attached controls retain their ancestor layout/scroll clips.
+            var width = (int)Math.Ceiling(view.ActualWidth);
+            // Keep only rows entirely inside this view. A fractional curve height
+            // otherwise includes the last pixel of its cursor in the ruler crop.
             var host = Window.GetWindow(view); var at = view.TranslatePoint(new(), host);
+            var top = (int)Math.Ceiling(at.Y);
+            var height = (int)Math.Floor(at.Y + view.ActualHeight) - top;
             RenderTargetBitmap bitmap = new((int)Math.Ceiling(host.ActualWidth), (int)Math.Ceiling(host.ActualHeight), 96, 96, PixelFormats.Pbgra32); bitmap.Render(host);
             byte[] bytes = new byte[width * height * 4];
-            bitmap.CopyPixels(new Int32Rect((int)Math.Floor(at.X), (int)Math.Floor(at.Y), width, height), bytes, width * 4, 0); return bytes;
+            bitmap.CopyPixels(new Int32Rect((int)Math.Floor(at.X), top, width, height), bytes, width * 4, 0); return bytes;
         }
         var timeline = window.Timeline; var plot = window.Plot;
         timeline.SetReference(null); plot.SetReference(null);

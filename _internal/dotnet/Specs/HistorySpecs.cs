@@ -357,6 +357,17 @@ internal static partial class HistorySpecs
         Wait(reopened.SetResourceDemand(weights)); reopened.Drain();
         check(reopened.DiskCacheHits == 2 && HistoryContributions.Matches(reopened.ReadSummarySnapshot()!, weights),
             "When only a summary is resident, new weights reuse the cached evidence on disk");
+        var ordinaryLoad = reopened.LoadAsync([row.Key], openDetails: true);
+        var experimentalLoad = reopened.LoadAsync([row.Key], openDetails: true, supportDetails: true, selfDetails: true);
+        Wait(Task.WhenAll(ordinaryLoad, experimentalLoad));
+        var ordinaryNotice = reopened.Drain().Single();
+        check(ordinaryNotice is { OpenDetails: true, ResourceDetails: false, SupportDetails: false, SelfDetails: false }
+            && reopened.ReadOnlySnapshot()!.Get("self_attribution_enabled") is EvidenceNull && reopened.PendingLoads == 1,
+            "A cached timeline retains its ordinary options when the same record is queued with other options");
+        var experimental = reopened.Drain().Single();
+        check(experimental is { OpenDetails: true, ResourceDetails: false, SupportDetails: true, SelfDetails: true }
+            && reopened.ReadOnlySnapshot(false, true, true)!.Get("self_attribution_enabled") is EvidenceBoolean { Value: true }
+            && !reopened.Busy, "The next cached timeline publishes its own experimental view");
     }
 
     public static void Controller(Action<bool, string> check)
@@ -431,9 +442,41 @@ internal static partial class HistorySpecs
                 controller.Record?.Key == keys[^1] && controller.DisplayedKey == keys[^1] &&
                 Total(controller.ReadSnapshot()) == 20 && Total(controller.ReadSummarySnapshot()) == 20,
                 "Failed load preserves the prior overlay and never opens unrelated details");
-            work = controller.LoadAsync([keys[0]]); var stale = Next(); controller.Select([keys[^1]], keys[^1]); stale.Completion.SetResult(Snapshot(99)); Wait(work); controller.Drain();
-            check(Total(controller.ReadSnapshot()) == 20 && controller.PendingKeys.Count == 0, "Selection changes invalidate a late result even when its worker ignores cancellation");
-            work = controller.LoadAsync([keys[0]]); stale = Next(); controller.ReturnLive(); stale.Completion.SetResult(Snapshot(88)); Wait(work); controller.Drain();
+            work = controller.LoadAsync([keys[0]], openDetails: true);
+            var active = Next();
+            controller.Select([keys[^1]], keys[^1]);
+            var queued = controller.LoadAsync([keys[^1]], openDetails: true);
+            var overlay = controller.LoadAsync([keys[0]]);
+            check(controller.PendingLoads == 3 && !queued.IsCompleted && !overlay.IsCompleted,
+                "Changing selection and requesting other loads keep the first analysis active");
+            active.Completion.SetResult(Snapshot(99));
+            Wait(work);
+            var second = Next();
+            check(second.Record.Key == keys[^1], "The next timeline uses the selection captured on click");
+            second.Completion.SetResult(Snapshot(21));
+            Wait(queued);
+            Next().Completion.SetResult(Snapshot(35));
+            Wait(overlay);
+            check(controller.Drain().Single().OpenDetails && Total(controller.ReadSnapshot()) == 99 &&
+                controller.SelectedRecords.Single().Key == keys[^1] && controller.PendingLoads == 2,
+                "The first timeline opens without reverting the current selection");
+            check(controller.Drain().Single().OpenDetails && Total(controller.ReadSnapshot()) == 21 &&
+                controller.DisplayedKey == keys[^1], "Both timelines publish their own report even when all workers finished before drain");
+            check(!controller.Drain().Single().OpenDetails && Total(controller.ReadSummarySnapshot()) == 35 && !controller.Busy,
+                "The following overlay load publishes last without opening another timeline");
+            work = controller.LoadAsync([keys[0]], openDetails: true);
+            active = Next();
+            queued = controller.LoadAsync([keys[0]], openDetails: true);
+            active.Completion.SetException(new InvalidDataException("failed first load"));
+            Wait(work);
+            Next().Completion.SetResult(Snapshot(44));
+            Wait(queued);
+            check(controller.Drain().Single().Kind == "analysis-failed" && controller.Drain().Single().OpenDetails &&
+                Total(controller.ReadSnapshot()) == 44 && !controller.Busy, "A failed request does not discard a repeated load of the same record");
+            work = controller.LoadAsync([keys[0]]); var stale = Next();
+            queued = controller.LoadAsync([keys[1]]);
+            controller.ReturnLive(); stale.Completion.SetResult(Snapshot(88)); Wait(work); Wait(queued); controller.Drain();
+            check(!controller.Busy && !requests.Reader.TryPeek(out _), "Returning live clears queued historical loads");
             check(controller.Record is null && controller.DisplayedKey is null && controller.ReadSnapshot() is null && controller.ReadSummarySnapshot() is null && controller.ReadOnlySnapshot() is null,
                 "Returning live cannot be reversed by a late historical analysis result");
             work = controller.LoadAsync([keys[^1]]); last = Next(); last.Completion.SetResult(Snapshot(20)); Wait(work); controller.Drain();

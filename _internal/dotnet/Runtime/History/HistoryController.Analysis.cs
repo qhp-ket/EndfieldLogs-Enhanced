@@ -7,9 +7,8 @@ namespace EndfieldLogs.Runtime.History;
 public sealed partial class HistoryController
 {
     private void InvalidateAnalysis()
-    { analysisCancel?.Cancel(); analysisCancel?.Dispose(); analysisCancel = null; generation++; pending.Clear(); pendingLastKey = null; }
+    { analysisCancel?.Cancel(); analysisCancel?.Dispose(); analysisCancel = null; generation++; pending.Clear(); analysisTail = Task.CompletedTask; }
     private volatile ResourceWeights? overlayDemand;
-    private bool pendingResourceDetails, pendingSupportDetails, pendingSelfDetails;
 
     // A timeline consumes one projection at open time. Only visible historical results need an ongoing subscription.
     public Task SetResourceDemand(ResourceWeights? demand)
@@ -27,14 +26,13 @@ public sealed partial class HistoryController
         var requests = keys.Distinct(StringComparer.Ordinal).Select(selection.Find).OfType<HistoryRecord>()
             .Select(row => row with { Players = row.Players.ToArray() }).ToArray();
         if (requests.Length == 0) return Task.CompletedTask;
-        InvalidateAnalysis(); analysisCancel = CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
-        pendingDetails = openDetails;
-        pendingResourceDetails = openDetails && resourceDetails && profile?.RetainResourceEvidence == true;
-        pendingSupportDetails = openDetails && supportDetails && profile?.RetainResourceEvidence == true;
-        pendingSelfDetails = openDetails && selfDetails && profile?.RetainResourceEvidence == true;
-        var timelineView = AttributionView.Select(pendingResourceDetails, pendingSupportDetails, pendingSelfDetails);
+        analysisCancel ??= CancellationTokenSource.CreateLinkedTokenSource(lifetime.Token);
+        var token = analysisCancel.Token;
+        var request = generation;
+        pending.Enqueue(new(requests.Select(row => row.Key).ToArray(), openDetails, resourceDetails, supportDetails, selfDetails));
+        var detailed = openDetails && profile?.RetainResourceEvidence == true;
+        var timelineView = AttributionView.Select(detailed && resourceDetails, detailed && supportDetails, detailed && selfDetails);
         var preferences = settings.Current.Service.ResourceWeights;
-        var token = analysisCancel.Token; var request = generation; pendingLastKey = requests[^1].Key; pending.UnionWith(requests.Select(row => row.Key));
         var run = analyze;
         var policy = profile;
         // Disk entries are keyed by immutable inputs. Only Drain can publish into the active view or memory cache.
@@ -49,8 +47,13 @@ public sealed partial class HistoryController
             }
             return summaries.Find(row, policy);
         }).ToArray();
-        return Task.Run(async () =>
+        // Each click owns its selection and options. Serialize the heavy work without
+        // blocking the dispatcher or requiring a UI tick between consecutive requests.
+        var previous = analysisTail;
+        return analysisTail = Task.Run(async () =>
         {
+            await previous.ConfigureAwait(false);
+            if (token.IsCancellationRequested) return;
             HistoryAnalysisItem[] results = new HistoryAnalysisItem[requests.Length];
             try
             {
@@ -145,6 +148,12 @@ public sealed partial class HistoryController
                     SupportDetails: timelineView.UsesSupport(), SelfDetails: timelineView.UsesSelf()));
             }
             catch (OperationCanceledException) when (token.IsCancellationRequested) { }
+            catch (Exception error)
+            {
+                // A failed batch must still retire its queue entry and let later loads run.
+                completions.Enqueue(new("analysis", request, requests, [],
+                    [new(requests[^1].Key, null, error.Message)]));
+            }
         }, CancellationToken.None);
     }
 
@@ -213,15 +222,16 @@ public sealed partial class HistoryController
     public Task ReplaceAnalyzerAsync(HistoryAnalyzer analyzer)
     {
         Owner();
-        var keys = pending.Count > 0 ? pending.OrderBy(key => key == pendingLastKey).ToArray()
-            : DisplayedKey is { } key ? [key] : Array.Empty<string>();
-        var open = pending.Count > 0 && pendingDetails;
+        var loads = pending.ToArray();
         InvalidateAnalysis();
         ReleaseDisplay();
         profile = analyzer.Profile;
         analyze = analyzer.AnalyzeAsync;
         // Keep displaying the previous summary until the replacement is ready.
-        return LoadAsync(keys, open, pendingResourceDetails, pendingSupportDetails, pendingSelfDetails);
+        if (loads.Length == 0) return DisplayedKey is { } key ? LoadAsync([key]) : Task.CompletedTask;
+        foreach (var load in loads)
+            LoadAsync(load.Keys, load.OpenDetails, load.Resource, load.Support, load.Self);
+        return analysisTail;
     }
     private void ReleaseDisplay() { displayedSource = null; displayedSummary = detailSnapshot = null; }
     public void ReleaseDetails() { Owner(); detailSnapshot = null; }

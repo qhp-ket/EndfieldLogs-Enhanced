@@ -50,18 +50,40 @@ internal static class BattlePresentationCheck
             timeline.ApplyPresentation(avatars, 115, true, 100, dark);
             Layout(timeline); var originalHeight = timeline.DesiredSize.Height;
             Save(timeline, Path.ChangeExtension(output, dark ? ".dark.png" : ".light.png"));
+            if (timeline.VisibleRows.Any(row => row.Owner == BattleTimeline.EnemyGroup))
+            {
+                Save(timeline, Path.ChangeExtension(output, dark ? ".dark-sections.png" : ".light-sections.png"), 690);
+                Check($"enemy_section_not_operator_{dark}", timeline.SettingsAreas.All(area => area.Owner != BattleTimeline.EnemyGroup));
+            }
             var areas = timeline.MarkAreas.Where(area => area.Bounds.X > timeline.LabelWidth + 4).ToArray();
             Check($"marks_drawn_{dark}", areas.Length > 0);
             Check($"all_marks_hover_and_select_{dark}", areas.All(area =>
             {
                 var point = new Point(area.Bounds.X + area.Bounds.Width / 2, area.Bounds.Y + area.Bounds.Height / 2);
                 return timeline.MarksAt(point).Contains(area.Mark) && timeline.HoverText(point).Contains(area.Mark.Name, StringComparison.Ordinal)
-                    && timeline.HoverText(point).Contains("当前位置：", StringComparison.Ordinal);
+                    && timeline.HoverText(point).Contains("当前位置：", StringComparison.Ordinal)
+                    && !timeline.HoverText(point).Contains("代码：") && !timeline.HoverText(point).Contains("chr_");
             }));
             var tiny = areas.Where(area => area.Mark.Skill is not null && area.Mark.Start == area.Mark.End).ToArray();
             Check($"point_evidence_clickable_{dark}", tiny.All(area => area.Bounds.Width >= 6));
             Check($"skill_types_have_distinct_colors_{dark}", BattleTimeline.SkillFill("战技") != BattleTimeline.SkillFill("连携")
                 && BattleTimeline.SkillFill("连携") != BattleTimeline.SkillFill("大招"));
+            timeline.Configure("", true, 1, 1, false);
+            timeline.SetViewport(0, 0, 1200);
+            Layout(timeline);
+            Save(timeline, Path.ChangeExtension(output, dark ? ".dark-buffs.png" : ".light-buffs.png"), 860);
+            Check($"combo_bands_match_casts_{dark}", timeline.ComboBandHits.All(band =>
+                band.Mark.Skill != null && band.Mark.Skill.Category is "战技" or "大招" or "终结"));
+            if (timeline.VisibleRows.Any(row => row.Owner == BattleTimeline.EnemyGroup))
+            {
+                timeline.Configure("", false, 1, 1.5, false);
+                timeline.ToggleBuffs(BattleTimeline.EnemyGroup);
+                Layout(timeline);
+                Save(timeline, Path.ChangeExtension(output, dark ? ".dark-enemy.png" : ".light-enemy.png"), 900);
+            }
+            timeline.Configure("", false, 1, 1, false);
+            timeline.SetViewport(0, 0, 1200, 1000);
+            Layout(timeline);
             var renders = timeline.ContentRenderCount;
             timeline.SetReference(timeline.Duration / 2);
             Save(timeline, Path.ChangeExtension(output, dark ? ".dark-hover.png" : ".light-hover.png"));
@@ -79,7 +101,7 @@ internal static class BattlePresentationCheck
         var codec = new SettingsCodec(new(Path.Combine(folder, "profile"))); var defaults = codec.Decode(new(new Dictionary<string, EvidenceValue>()));
         BattleAnalysisWindow window = new(report, new SettingsStore(defaults, codec), resources: files);
         var sliders = Descendants<Slider>(window).ToArray(); var graph = sliders.Single(slider => slider.Maximum == 2.5);
-        Check("default_graph_scale_half_maximum", graph.Value == graph.Maximum / 2 && window.Plot.Height == 155 * graph.Value);
+        Check("default_graph_scale_150_percent", graph.Value == 1.5 && window.Plot.Height == 155 * graph.Value);
         graph.Value = 1.8;
         Check("graph_scale_also_resizes_curve", window.Plot.Height == 155 * 1.8);
         if (report.Get("axis_sp") is EvidenceArray)
@@ -181,9 +203,9 @@ internal static class BattlePresentationCheck
         view.Measure(new Size(1200, double.PositiveInfinity));
         view.Arrange(new Rect(0, 0, view.DesiredSize.Width, view.DesiredSize.Height)); view.UpdateLayout();
     }
-    private static void Save(FrameworkElement view, string path)
+    private static void Save(FrameworkElement view, string path, int maxHeight = int.MaxValue)
     {
-        RenderTargetBitmap bitmap = new((int)Math.Ceiling(view.ActualWidth), (int)Math.Ceiling(view.ActualHeight), 96, 96, PixelFormats.Pbgra32);
+        RenderTargetBitmap bitmap = new((int)Math.Ceiling(view.ActualWidth), Math.Min(maxHeight, (int)Math.Ceiling(view.ActualHeight)), 96, 96, PixelFormats.Pbgra32);
         bitmap.Render(view); PngBitmapEncoder encoder = new(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
         using var file = File.Create(path); encoder.Save(file);
     }

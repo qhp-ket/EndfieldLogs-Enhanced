@@ -58,11 +58,11 @@ internal sealed partial class BattleTimeline
         }
         var matches = energyChanges.Skip(low).TakeWhile(change => change.Time <= stamp + tolerance)
             .OrderBy(change => Math.Abs(change.Time - stamp))
-            .Select(change => $"{BattleDetails.Time(change.Time, frames)}  {names.GetValueOrDefault(change.Actor, change.Actor)}  "
+            .Select(change => $"{BattleDetails.Time(change.Time, frames)}  {names.GetValueOrDefault(change.Actor, "")}  "
                 + $"{EnergyDisplay.Label(change.Kind)} {Math.Abs(change.Delta) / 100:0.##} 格"
                 + (IsTheory ? "（模拟）" : change.Kind == "spent" ? "（技能表）" : "")
                 + (change.Before == null ? "（余额未知）" : $" · {change.Before:0.##} → {change.After:0.##} 点")
-                + (change.Capped ? "（推算已达上限）" : "") + $"  {change.Skill}");
+                + (change.Capped ? "（推算已达上限）" : "") + (change.Skill.Contains('_') ? "" : $"  {change.Skill}"));
         return string.Join("\n", matches);
     }
 }

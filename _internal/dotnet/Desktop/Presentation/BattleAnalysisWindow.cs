@@ -17,8 +17,8 @@ internal sealed partial class BattleAnalysisWindow : Window
     private readonly ComboBox character = new() { MinWidth = 120 };
     private readonly Slider timeZoom = new() { Minimum = 1, Maximum = 10, Value = 1, Width = 110 };
     private const double MaximumGraphScale = 2.5;
-    private readonly Slider graphScale = new() { Minimum = .75, Maximum = MaximumGraphScale, Value = MaximumGraphScale / 2, Width = 100 };
-    private readonly CheckBox showBuffs = new() { Content = "BUFF", IsChecked = false }, frames = new() { Content = "帧（30F/s）" };
+    private readonly Slider graphScale = new() { Minimum = .75, Maximum = MaximumGraphScale, Value = 1.5, Width = 100 };
+    private readonly CheckBox frames = new() { Content = "帧（30F/s）" };
     private readonly DamagePlot plot = new() { Height = 155 };
     private readonly ComboBox metric = new() { ItemsSource = new[] { "累计 rDMG", "累计 DMG", "rDPS", "DPS", "关闭曲线" }, SelectedIndex = 0, MinWidth = 105 };
     private readonly EvidenceObject snapshot;
@@ -84,17 +84,31 @@ internal sealed partial class BattleAnalysisWindow : Window
         InstallAnalysisStyles(root);
         root.Children.Add(analysisArea); analysisArea.Children.Add(pages);
         DockPanel timelinePage = new();
-        var options = new[] { new KeyValuePair<string, string>("", "全部角色") }.Concat(EvidenceView.Rows(snapshot.Get("participants")).Select(row => new KeyValuePair<string, string>(EvidenceView.Text(row.Get("character_key")), EvidenceView.Text(row.Get("character_name"))))).ToArray();
+        var options = new[] { new KeyValuePair<string, string>("", "全部角色") }.Concat(BattleEvidence.Squad(snapshot).Select(row => new KeyValuePair<string, string>(EvidenceView.Text(row.Get("character_key")), EvidenceView.Text(row.Get("character_name"))))).ToArray();
         character.ItemsSource = options; character.DisplayMemberPath = "Value"; character.SelectedValuePath = "Key"; character.SelectedIndex = 0;
         timelinePage.Children.Add(TimelineToolbar());
-        StackPanel diagrams = new(); diagrams.Children.Add(plot); diagrams.Children.Add(timeline);
+        StackPanel diagrams = new();
+        Grid curve = new();
+        curve.Children.Add(plot);
+        metric.VerticalAlignment = VerticalAlignment.Top;
+        metric.HorizontalAlignment = HorizontalAlignment.Left;
+        metric.Margin = new(6, 4, 0, 4);
+        metric.MinHeight = 30;
+        var pinMetric = new System.Windows.Media.TranslateTransform();
+        metric.RenderTransform = pinMetric;
+        curve.Children.Add(metric);
+        diagrams.Children.Add(curve);
+        diagrams.Children.Add(timeline);
+        diagramScroll.Timeline = timeline;
+        plot.SetLabelWidth(timeline.LabelWidth);
         diagramScroll.Content = diagrams; timelinePage.Children.Add(diagramScroll);
-        diagramScroll.ScrollChanged += (_, _) =>
+        diagramScroll.ScrollChanged += (_, e) =>
         {
-            var plotHeight = plot.Visibility == Visibility.Visible ? plot.ActualHeight : 0;
+            var plotHeight = curve.ActualHeight;
             timeline.SetViewport(diagramScroll.HorizontalOffset, Math.Max(0, diagramScroll.VerticalOffset - plotHeight), diagramScroll.ViewportWidth,
                 Math.Max(0, diagramScroll.ViewportHeight - Math.Max(0, plotHeight - diagramScroll.VerticalOffset)));
             plot.SetViewport(diagramScroll.HorizontalOffset);
+            if (e.HorizontalChange != 0) pinMetric.X = diagramScroll.HorizontalOffset;
         };
         timeline.LabelWidthChanged += plot.SetLabelWidth;
         timeline.ReferenceChanged += plot.SetReference; plot.ReferenceChanged += timeline.SetReference;
@@ -118,8 +132,8 @@ internal sealed partial class BattleAnalysisWindow : Window
         tables.Attach("contributions", contributions); tables.Attach("hits", hits); tables.Attach("enemy_stats", EnemyPage.Stats); tables.Attach("enemy_poise", EnemyPage.Poise);
         timeline.MarksSelected += ShowMarks;
         timeline.SkillDetailsRequested += () => { if (!DetailsExpanded) SetDetails(true); };
-        character.SelectionChanged += (_, _) => Configure(); showBuffs.Checked += (_, _) => Configure(); showBuffs.Unchecked += (_, _) => Configure();
-        frames.Checked += (_, _) => Configure(); frames.Unchecked += (_, _) => Configure(); timeZoom.ValueChanged += (_, _) => Configure(); graphScale.ValueChanged += (_, _) => Configure();
+        character.SelectionChanged += (_, _) => Configure();
+        frames.Checked += (_, _) => Configure(); frames.Unchecked += (_, _) => Configure(); timeZoom.ValueChanged += (_, _) => { diagramScroll.AnchorZoom(timeline.LabelWidth); Configure(); }; graphScale.ValueChanged += (_, _) => Configure();
         metric.SelectionChanged += (_, _) => Configure();
         ApplyAppearance(); Configure();
     }
@@ -140,7 +154,6 @@ internal sealed partial class BattleAnalysisWindow : Window
         }
 
         controls.Children.Add(character);
-        controls.Children.Add(showBuffs);
         controls.Children.Add(inputPanel);
         var timeControls = Scale("时间缩放", timeZoom);
         var fit = Ui.Button("适合窗口", () =>
@@ -156,7 +169,6 @@ internal sealed partial class BattleAnalysisWindow : Window
         controls.Children.Add(frames);
         controls.Children.Add(Scale("图形大小", graphScale));
         graphScale.ToolTip = "调整技能块、头像、标记及曲线区域大小；文字大小可在显示设置中单独调整。";
-        controls.Children.Add(metric);
         controls.Children.Add(Ui.Button("详情", () => SetDetails(!DetailsExpanded)));
         fallbackStatus.Visibility = Visibility.Collapsed; controls.Children.Add(fallbackStatus);
         foreach (FrameworkElement child in controls.Children)
@@ -186,14 +198,14 @@ internal sealed partial class BattleAnalysisWindow : Window
     private void Configure()
     {
         var owner = character.SelectedValue as string ?? "";
-        timeline.Configure(owner, showBuffs.IsChecked == true, timeZoom.Value, graphScale.Value, frames.IsChecked == true);
+        timeline.Configure(owner, null, timeZoom.Value, graphScale.Value, frames.IsChecked == true);
         plot.Height = 155 * graphScale.Value;
         if (selectedMarks.Count > 0) ShowMarks(selectedMarks);
         plot.Visibility = metric.SelectedIndex == 4 ? Visibility.Collapsed : Visibility.Visible;
         if (metric.SelectedIndex == 4) return;
         var name = metric.SelectedIndex switch { 1 => "dmg", 2 => "rdps", 3 => "dps", _ => "rdmg" };
         if (curveOwner == owner && curveMetric == name) return;
-        plot.SetSeries(DamageSeries.Build(snapshot, name, owner), EvidenceView.Rows(snapshot.Get("participants")).ToDictionary(row => EvidenceView.Text(row.Get("character_key")), row => EvidenceView.Text(row.Get("character_name"))));
+        plot.SetSeries(DamageSeries.Build(snapshot, name, owner), BattleEvidence.Squad(snapshot).ToDictionary(row => EvidenceView.Text(row.Get("character_key")), row => EvidenceView.Text(row.Get("character_name"))));
         curveOwner = owner; curveMetric = name;
     }
 }

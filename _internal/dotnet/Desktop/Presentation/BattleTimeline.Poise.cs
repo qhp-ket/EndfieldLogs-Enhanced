@@ -17,8 +17,8 @@ internal sealed partial class BattleTimeline
             var height = rowHeight * (track.Samples.Count > 0 ? 3 : 1); var area = new Rect(Labels, top, Math.Max(1, ActualWidth - Labels - 10), height);
             poiseAreas.Add((area, track));
             if (!VisibleY(top, top + height)) { top += height; continue; }
-            Text(dc, track.Name, new(6, top + 6), Ink, width: Labels - 55);
-            if (track.Samples.Count == 0) Text(dc, "失衡值未知：没有可配对的 POISE_V1 采样", new(Labels + 6, top + 5), Ink, 11);
+            Text(dc, track.Name, new(12, top + 6), Ink, width: Labels - 63);
+            if (track.Samples.Count == 0) Text(dc, "失衡值未知：没有可配对的采样", new(Labels + 6, top + 5), Ink, 11);
             else
             {
                 var peak = Math.Max(1, track.Peak ?? 0); double Y(double value) => top + height - 12 - Math.Clamp(value / peak, 0, 1) * Math.Max(1, height - 36);
@@ -26,7 +26,7 @@ internal sealed partial class BattleTimeline
                 for (var tick = 0; tick <= 2; tick++)
                 {
                     var value = peak * tick / 2; dc.DrawLine(axisGridPen, new(Labels, Y(value)), new(ActualWidth - 10, Y(value)));
-                    Text(dc, value.ToString("G3"), new(Labels - 45, Y(value) - 6), Ink, 10);
+                    AxisLabel(dc, value.ToString("G3"), Y(value));
                 }
                 dc.PushClip(new RectangleGeometry(area)); var pen = poisePen;
                 var range = VisibleSamples(track.Samples, static point => point.Time, neighbors: true);

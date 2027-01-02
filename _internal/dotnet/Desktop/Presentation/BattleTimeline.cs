@@ -10,7 +10,7 @@ using EndfieldLogs.Core.Catalog;
 
 namespace EndfieldLogs.Desktop.Presentation;
 
-internal sealed record TimelineMark(string Owner, string Lane, string Name, double Start, double End, IReadOnlyList<EvidenceObject> Evidence, TimelineSkill? Skill = null, BuffEpisode? Buff = null, EvidenceObject? FrameReference = null);
+internal sealed record TimelineMark(string Owner, string Lane, string Name, double Start, double End, IReadOnlyList<EvidenceObject> Evidence, TimelineSkill? Skill = null, BuffEpisode? Buff = null, EvidenceObject? FrameReference = null, TimelineBuff? Effect = null);
 
 /// <summary>Paints report coordinates directly. Selection never modifies the underlying report.</summary>
 internal sealed partial class BattleTimeline : FrameworkElement
@@ -43,6 +43,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
     private EvidenceObject laneConfigs = EvidenceView.Empty();
     private sealed record Track(string Owner, string Id, string Name, bool Buff, IReadOnlyList<(TimelineMark Mark, int Row)> Placements, int Rows)
     {
+        internal string? Explanation;
         internal TimelineIntervalIndex<(TimelineMark Mark, int Row)>? Index;
     }
     private readonly List<(TimelineMark Mark, int Row)> visiblePlacements = [];
@@ -51,9 +52,9 @@ internal sealed partial class BattleTimeline : FrameworkElement
     private readonly Typeface typeface = new("Microsoft YaHei UI");
     private TimelineMark? selected;
     private string filter = "";
-    private bool buffs = true, frames;
+    private bool frames;
     private double zoom = 1, rowScale = 1;
-    private double Labels = 260;
+    private double Labels = 310;
     private double Header => Math.Max(30, 22 * fontScale + 8);
     private const double Row = 32;
     private IReadOnlyList<Track>? trackCache;
@@ -80,14 +81,15 @@ internal sealed partial class BattleTimeline : FrameworkElement
     public BattleTimeline(EvidenceObject snapshot, EvidenceObject? energyRules = null, ResourceFiles? resources = null)
     {
         AddVisualChild(reference);
-        this.snapshot = snapshot; names = EvidenceView.Rows(snapshot.Get("participants")).ToDictionary(row => EvidenceView.Text(row.Get("character_key")), row => EvidenceView.Text(row.Get("character_name")), StringComparer.Ordinal);
+        this.snapshot = snapshot; names = BattleEvidence.Squad(snapshot).ToDictionary(row => EvidenceView.Text(row.Get("character_key")), row => EvidenceView.Text(row.Get("character_name")), StringComparer.Ordinal);
         ownerOrder = names.Keys.Select((owner, index) => (owner, index)).ToDictionary(item => item.owner, item => item.index, StringComparer.Ordinal);
         Duration = Math.Max(1, EvidenceView.Number((snapshot.Get("battle") as EvidenceObject)?.Get("duration_ms")) ?? 1);
         (Energy, energyChanges) = EnergyCurve.Build(snapshot, energyRules);
         hasHeavyExecution = energyChanges.Any(c => c.Kind == "heavy_execution");
         Control = EnergyObservations.Control(snapshot);
         Enemies = EnemyObservations.Build(snapshot);
-        marks = BuildMarks(snapshot, names.Keys.ToHashSet(StringComparer.Ordinal), BuffDisplay.Names(resources), SkillFrameReference.Rules(resources)); ClipToBounds = true; Focusable = true;
+        marks = BuildMarks(snapshot, names.Keys.ToHashSet(StringComparer.Ordinal), resources, SkillFrameReference.Rules(resources)); ClipToBounds = true; Focusable = true;
+        IndexBuffs();
         hoverTip.PlacementTarget = this; hoverTip.Content = hoverContent;
         MouseMove += Hover; MouseLeave += (_, _) => { hoverTip.IsOpen = false; SetReference(null); ReferenceChanged?.Invoke(null); };
         Loaded += (_, _) => { hoverOwner = Window.GetWindow(this); if (hoverOwner is not null) hoverOwner.Deactivated += CloseHover; };
@@ -96,19 +98,25 @@ internal sealed partial class BattleTimeline : FrameworkElement
         {
             hoverTip.IsOpen = false;
             var point = args.GetPosition(this);
-            if (Math.Abs(point.X - viewportX - Labels) <= 4) { BeginLabelResize(point); args.Handled = true; return; }
-            if (point.Y < StickyHeaderTop + Header) return;
-            var settings = settingsAreas.FirstOrDefault(area => area.Bounds.Contains(point));
-            if (settings.Owner is not null) { LaneSettingsRequested?.Invoke(settings.Owner); return; }
-            var expansion = expandAreas.FirstOrDefault(area => area.Bounds.Contains(point));
-            if (expansion.Owner is not null) { ToggleLane(expansion.Owner, expansion.Lane); return; }
-            if (point.X < viewportX + Labels) return;
-            SelectAt(point, args.ClickCount);
+            if (OnColumnDivider(point)) { BeginLabelResize(point); args.Handled = true; return; }
+            ClickAt(point, args.ClickCount);
         };
         MouseLeftButtonUp += (_, args) => { if (resizingLabels) { resizingLabels = false; ReleaseMouseCapture(); args.Handled = true; } };
         LostMouseCapture += (_, _) => resizingLabels = false;
         SizeChanged += (_, _) => InvalidateVisual();
     }
+    internal bool OnColumnDivider(Point point) => point.Y >= 0 && point.Y < ActualHeight && Math.Abs(point.X - viewportX - Labels) <= 4;
+
+    internal void ClickAt(Point point, int clickCount)
+    {
+        if (point.Y < HeaderBottom || ClickBuffButton(point)) return;
+        var settings = settingsAreas.FirstOrDefault(area => area.Bounds.Contains(point));
+        if (settings.Owner is not null) { LaneSettingsRequested?.Invoke(settings.Owner); return; }
+        var expansion = expandAreas.FirstOrDefault(area => area.Bounds.Contains(point));
+        if (expansion.Owner is not null) { ToggleLane(expansion.Owner, expansion.Lane); return; }
+        if (point.X >= viewportX + Labels) SelectAt(point, clickCount);
+    }
+
     internal void SelectAt(Point point, int clickCount)
     {
         var found = MarksAt(point);
@@ -138,32 +146,41 @@ internal sealed partial class BattleTimeline : FrameworkElement
         if (!rectangle.IsEmpty)
         {
             var border = active ? entry.Fallback ? selectedFallbackPen : selectedMarkPen : entry.Fallback ? fallbackMarkPen : normalMarkPen;
-            if (entry.Buff) dc.DrawRectangle(entry.Fill, border, rectangle);
+            if (entry.Buff) dc.DrawRectangle(entry.Fill, entry.Fill == comboBand && !active ? null : border, rectangle);
             else dc.DrawRoundedRectangle(entry.Fill, border, rectangle, 3, 3);
         }
         if (!entry.Underline.IsEmpty) dc.DrawLine(active ? selectedRangePen : originalRangePen, entry.Underline.TopLeft, entry.Underline.TopRight);
         if (active && !rectangle.IsEmpty && rectangle.Width > 10 && rectangle.Height > 8)
             dc.DrawRectangle(null, selectedInsetPen, new Rect(rectangle.X + 3, rectangle.Y + 3, rectangle.Width - 6, rectangle.Height - 6));
     }
-    private static IReadOnlyList<TimelineMark> BuildMarks(EvidenceObject report, IReadOnlySet<string> owners, IReadOnlyDictionary<string, string> buffNames, EvidenceObject frameRules)
+    private static IReadOnlyList<TimelineMark> BuildMarks(EvidenceObject report, IReadOnlySet<string> owners, ResourceFiles? resources, EvidenceObject frameRules)
     {
         List<TimelineMark> result = [];
-        foreach (var skill in TimelineSkills.Build(report)) result.Add(new(skill.Owner, skill.Cast is null ? "命中" : "施放", skill.Name, skill.Start, skill.End,
+        foreach (var skill in TimelineSkills.Build(report)) result.Add(new(skill.Owner, skill.Cast is null ? "命中" : "施放", skill.Name.Contains('_') ? skill.Category : skill.Name, skill.Start, skill.End,
             skill.Cast is null ? skill.Events : [skill.Cast, .. skill.Events], skill,
             FrameReference: report.Get("axis_sp") is EvidenceArray ? null : SkillFrameReference.For(skill, frameRules)));
-        var events = EvidenceView.Rows(report.Get("timeline_events")).Where(row => owners.Contains(EvidenceView.Text(row.Get("source_character_key"))) || owners.Contains(EvidenceView.Text(row.Get("target_character_key")))).ToArray();
-        foreach (var episode in BuffDisplay.Build(events.Where(row => EvidenceView.Text(row.Get("lane_type")) == "buff")))
+        foreach (var effect in TimelineBuffs.Build(report, resources))
         {
-            var row = episode.Evidence[0];
-            var target = EvidenceView.Text(row.Get("target_character_key")); var owner = owners.Contains(target) ? target : EvidenceView.Text(row.Get("source_character_key"));
-            result.Add(new(owner, "BUFF", BuffDisplay.Name(row, buffNames), episode.Start, episode.End, episode.Evidence, Buff: episode));
+            var episode = effect.Episode;
+            var key = episode.Key;
+            var enemy = EvidenceView.Text(episode.Evidence[0].Get("target_enemy_key")).Length > 0;
+            var target = EvidenceView.Text(episode.Evidence[0].Get("target_player_key"));
+            if (!owners.Contains(target)) target = key.TargetCharacter;
+            var owner = enemy ? EnemyGroup : owners.Contains(target) ? target : key.SourceCharacter;
+            if (!enemy && !owners.Contains(owner)) continue;
+            result.Add(new(owner, "BUFF", effect.Label, episode.Start, episode.End, episode.Evidence, Buff: episode, Effect: effect));
         }
         return result.OrderBy(mark => mark.Start).ToArray();
     }
-    internal void Configure(string character, bool showBuffs, double timeZoom, double graphScale, bool useFrames)
+    internal void Configure(string character, bool? showBuffs, double timeZoom, double graphScale, bool useFrames)
     {
         if (zoom != timeZoom) fittedWidth = null;
-        filter = character; buffs = showBuffs; zoom = timeZoom; rowScale = graphScale; frames = useFrames;
+        if (showBuffs.HasValue)
+        {
+            openedBuffs.Clear();
+            if (showBuffs.Value) openedBuffs.UnionWith(buffTracks.Keys);
+        }
+        filter = character; zoom = timeZoom; rowScale = graphScale; frames = useFrames;
         trackCache = null; inputLayout = null; InvalidateMeasure(); InvalidateVisual();
     }
     internal void SetInputEvidence(EvidenceObject value)
@@ -171,7 +188,7 @@ internal sealed partial class BattleTimeline : FrameworkElement
     internal void SetLaneConfigs(EvidenceObject value) { laneConfigs = value; trackCache = null; inputLayout = null; InvalidateMeasure(); InvalidateVisual(); }
     internal void ToggleLane(string owner, string lane)
     { if (!expanded.Add((owner, lane))) expanded.Remove((owner, lane)); trackCache = null; inputLayout = null; InvalidateMeasure(); InvalidateVisual(); }
-    private TimelineMark[] Visible() => marks.Where(mark => (filter.Length == 0 || mark.Owner == filter) && (buffs || mark.Lane != "BUFF")).ToArray();
+    private TimelineMark[] Visible() => marks.Where(mark => (filter.Length == 0 || mark.Owner == filter) && mark.Skill != null).ToArray();
     private IReadOnlyList<Track> Tracks()
     {
         if (trackCache is not null) return trackCache;
@@ -194,15 +211,16 @@ internal sealed partial class BattleTimeline : FrameworkElement
                 }
                 tracks.Add(new(owner, lane.Id, lane.Name, false, placements, Math.Max(1, edges.Count)));
             }
-            var buffMarks = visible.Where(mark => mark.Owner == owner && mark.Lane == "BUFF").ToArray();
-            foreach (var group in buffMarks.GroupBy(mark => mark.Buff!.Key))
-            {
-                var key = group.Key;
-                var id = "buff:" + PythonSortedJson.Serialize(new EvidenceArray(new[] { key.Event, key.SourceCharacter, key.SourceActor, key.TargetCharacter, key.TargetActor }.Select(value => (EvidenceValue)new EvidenceText(value)).ToArray()), compact: true);
-                tracks.Add(new(owner, id, group.First().Name, true, group.Select(mark => (mark, 0)).ToArray(), 1));
-            }
-            if (!tracks.Any(track => track.Owner == owner) && SkillOptions(owner).Count > 0) tracks.Add(new(owner, "empty", "未选择技能", false, [], 1));
+            if (!tracks.Any(track => track.Owner == owner))
+                tracks.Add(new(owner, "empty", SkillOptions(owner).Count > 0 ? "未选择技能" : "无技能记录", false, [], 1));
+            AddBuffs(tracks, owner);
         }
+        if (buffTracks.ContainsKey(EnemyGroup))
+        {
+            tracks.Add(new(EnemyGroup, "enemy", "敌方 BUFF", false, [], 1));
+            AddBuffs(tracks, EnemyGroup);
+        }
+        BuildComboBands(tracks);
         return trackCache = tracks;
     }
     private (string Owner, string Lane)[] Lanes()
@@ -249,12 +267,12 @@ internal sealed partial class BattleTimeline : FrameworkElement
     {
         RenderingChanged?.Invoke(true);
         ContentRenderCount++;
-        base.OnRender(dc); decorations.Clear(); hitAreas.Clear(); inputHitAreas.Clear(); labelHitAreas.Clear(); inputSpans.Clear(); settingsAreas.Clear(); expandAreas.Clear(); labelText.Clear(); collectLabels = true; BuffChangeMarkers = 0; var lanes = Lanes(); var tracks = Tracks(); var ink = Ink;
+        base.OnRender(dc); decorations.Clear(); hitAreas.Clear(); inputHitAreas.Clear(); labelHitAreas.Clear(); inputSpans.Clear(); buffButtons.Clear(); settingsAreas.Clear(); expandAreas.Clear(); labelText.Clear(); collectLabels = true; BuffChangeMarkers = 0; var lanes = Lanes(); var tracks = Tracks(); var ink = Ink;
         dc.DrawRectangle(CanvasBackground, null, new Rect(RenderSize));
         var width = Math.Max(1, ActualWidth - Labels - 10); double X(double stamp) => Labels + stamp / Duration * width;
         var rowHeight = RowHeight; var grid = gridPen;
         var step = Math.Pow(10, Math.Floor(Math.Log10(Math.Max(1, Duration / 1000 / Math.Max(1, width / 90)))));
-        while (step * width / (Duration / 1000) < 70) step *= 2;
+        while (step * width / (Duration / 1000) < 70 * fontScale) step *= 2;
         List<(double Stamp, double X)> ticks = [];
         var tickMs = step * 1000;
         var firstTick = viewportWidth > 0 ? Math.Max(0, Math.Floor(viewportX / width * Duration / tickMs) * tickMs) : 0;
@@ -274,20 +292,31 @@ internal sealed partial class BattleTimeline : FrameworkElement
             dc.DrawLine(grid, new Point(CharacterWidth, y + trackHeight), new Point(ActualWidth, y + trackHeight));
             if (track.Buff)
             {
-                if (trackIndex == 0 || !tracks[trackIndex - 1].Buff) dc.DrawLine(grid, new(CharacterWidth, y), new(ActualWidth, y));
-                dc.DrawLine(grid, new(CharacterWidth, y), new(CharacterWidth, y + trackHeight)); dc.DrawLine(grid, new(ActualWidth - .5, y), new(ActualWidth - .5, y + trackHeight));
-                labelHitAreas.Add((new(viewportX + CharacterWidth + 1, y, Labels - CharacterWidth - 1, trackHeight), track.Name + "\n" + BuffDisplay.Source(track.Placements[0].Mark.Evidence[0])));
+                dc.DrawRectangle(buffTint, null, new(Labels, y, Math.Max(0, ActualWidth - Labels), trackHeight));
+                dc.DrawLine(grid, new(Labels, y), new(ActualWidth, y));
+                dc.DrawLine(grid, new(ActualWidth - .5, y), new(ActualWidth - .5, y + trackHeight));
+                var explanation = Explanation(track);
+                labelHitAreas.Add((new(viewportX, y, Labels, trackHeight), explanation));
+                Text(dc, track.Name, new(19, y + (rowHeight - 17 * fontScale) / 2), ink, 13, Labels - 26);
             }
-            Text(dc, (track.Buff ? "" : expanded.Contains((track.Owner, track.Id)) ? "▾ " : "▸ ") + track.Name, new Point(CharacterWidth + 2, y + 7), ink, width: Labels - CharacterWidth - 8);
-            if (!track.Buff && track.Id != "empty") expandAreas.Add((new(viewportX + CharacterWidth + 1, y, Labels - CharacterWidth - 1, rowHeight), track.Owner, track.Id));
+            else if (track.Owner != EnemyGroup)
+            {
+                var canExpand = track.Id != "empty";
+                var prefix = !canExpand ? "" : expanded.Contains((track.Owner, track.Id)) ? "▾ " : "▸ ";
+                Text(dc, prefix + track.Name, new(CharacterWidth + 5, y + (rowHeight - 18 * fontScale) / 2), ink, width: Labels - CharacterWidth - 8);
+                if (canExpand) expandAreas.Add((new(viewportX + CharacterWidth + 1, y, Labels - CharacterWidth - 1, rowHeight), track.Owner, track.Id));
+            }
             foreach (var (mark, subrow) in VisiblePlacements(track, width / Duration))
             {
                 var markY = y + subrow * rowHeight;
                 if (!VisibleY(markY, markY + rowHeight)) continue;
                 var bounds = DisplayBounds(mark); var fallback = ShowFrameReference && mark.FrameReference is { } frameRule && BattleEvidence.Number(frameRule.Get("end_ms")) is not null;
-                var rectangle = new Rect(X(bounds.Start), markY + 5, Math.Max(4, X(bounds.End) - X(bounds.Start)), rowHeight - 10);
+                var left = X(bounds.Start);
+                var extent = X(bounds.End) - left;
+                // Give narrow blocks a click target without painting pending stacks into the cast.
+                var rectangle = new Rect(left, markY + 5, mark.Effect?.IsCombo == true ? Math.Max(0, extent) : Math.Max(4, extent), rowHeight - 10);
                 var visibleBlock = VisibleX(rectangle.Left, rectangle.Right);
-                var fill = mark.Lane == "BUFF" ? buffFill : SkillFill(mark.Skill?.Category);
+                var fill = mark.Effect is { } effect ? BuffFill(effect.Kind) : SkillFill(mark.Skill?.Category);
                 if (visibleBlock)
                 {
                     var hit = rectangle; hit.Inflate(3, 1); hitAreas.Add((hit, mark));
@@ -305,12 +334,22 @@ internal sealed partial class BattleTimeline : FrameworkElement
                     if (!decorations.TryGetValue(mark, out var entries)) decorations[mark] = entries = [];
                     entries.Add(entry); PaintDecoration(entry, mark == selected); dc.DrawDrawing(entry.Drawing);
                 }
-                if (visibleBlock && rectangle.Width > 30) Text(dc, mark.Buff is { } buff ? BuffDisplay.StateText(buff.States) : mark.Name, new Point(rectangle.X + 4, rectangle.Y + 3), Brushes.Black, 13 * rowScale, width: rectangle.Width - 8);
+                if (visibleBlock && rectangle.Width > 30 && mark.Buff == null)
+                    Text(dc, mark.Name, new Point(rectangle.X + 4, rectangle.Y + 3), Brushes.Black, 13 * rowScale, width: rectangle.Width - 8);
+                if (mark.Effect is { IsCombo: true })
+                {
+                    dc.DrawLine(comboSpentPen, new(X(mark.End), rectangle.Top), new(X(mark.End), rectangle.Bottom));
+                    inputHitAreas.Add((new(X(mark.End) - 2, rectangle.Top, 4, rectangle.Height),
+                        $"{BattleDetails.Time(mark.End, frames)} · 消耗全部连击"));
+                }
                 if (mark.Buff is { } stateful)
                 {
                     System.Numerics.BigInteger? previous = 0;
                     foreach (var state in stateful.States)
                     {
+                        var span = X(state.End) - X(state.Start);
+                        if (state.Stacks is { } count && count > 1 && span > 43 * fontScale)
+                            Text(dc, $"{count} 层", new(X(state.Start) + 6, markY + (rowHeight - 17 * fontScale) / 2), Brushes.Black, 12);
                         if (state.Stacks is { } stacks && previous is { } before && stacks != before)
                         {
                             var center = new Point(X(state.Start), rectangle.Y + rectangle.Height / 2); var radius = 3.5 * rowScale;
@@ -330,22 +369,13 @@ internal sealed partial class BattleTimeline : FrameworkElement
             }
             index += track.Rows;
         }
-        var ownerRow = 0;
-        foreach (var group in tracks.GroupBy(track => track.Owner))
-        {
-            var count = group.Sum(track => track.Rows); var y = Header + ownerRow * rowHeight;
-            var portrait = PortraitSize(count * rowHeight); var nameLeft = portrait > 0 ? portrait + 11 : 6;
-            Text(dc, names.GetValueOrDefault(group.Key, group.Key), new(nameLeft, y + count * rowHeight / 2 - 7 * fontScale), ink, width: Math.Max(15, CharacterWidth - nameLeft - 30));
-            var button = new Rect(CharacterWidth - 26, y + (count * rowHeight - 23) / 2, 24, 23); Text(dc, "⚙", button.TopLeft, ink, 16); settingsAreas.Add((new(button.X + viewportX, button.Y, button.Width, button.Height), group.Key));
-            labelHitAreas.Add((new(viewportX, y, CharacterWidth - 28, count * rowHeight), names.GetValueOrDefault(group.Key, group.Key)));
-            dc.DrawLine(groupPen, new(0, y + count * rowHeight), new(ActualWidth, y + count * rowHeight)); ownerRow += count;
-        }
+        DrawComboBands(dc, rowHeight, X);
         var inputs = InputLayout;
         DrawObservations(dc, Header + lanes.Length * rowHeight, rowHeight, X);
         DrawPoise(dc, Header + (lanes.Length + EnergyRows) * rowHeight, rowHeight, X);
         if (inputs.ExtraRow)
         {
-            var y = Header + (lanes.Length + ObservationRows) * rowHeight; Text(dc, "输入证据", new Point(6, y + 7), ink);
+            var y = Header + (lanes.Length + ObservationRows) * rowHeight; Text(dc, "输入证据", new Point(12, y + 7), ink);
             dc.DrawLine(grid, new Point(0, y + rowHeight), new Point(ActualWidth, y + rowHeight));
         }
         DrawInputs(dc, inputs, lanes.Length, rowHeight, X);
@@ -357,26 +387,40 @@ internal sealed partial class BattleTimeline : FrameworkElement
     {
         var point = args.GetPosition(this);
         if (resizingLabels) { ResizeLabels(resizeStartWidth + point.X - resizeStartX); return; }
-        var onDivider = Math.Abs(point.X - viewportX - Labels) <= 4;
+        var onDivider = OnColumnDivider(point);
         if (dividerHovered != onDivider) { dividerHovered = onDivider; InvalidateVisual(); }
-        Cursor = onDivider ? Cursors.SizeWE : settingsAreas.Any(area => area.Bounds.Contains(point)) || expandAreas.Any(area => area.Bounds.Contains(point)) ? Cursors.Hand : Cursors.Arrow;
+        Cursor = onDivider ? Cursors.SizeWE : buffButtons.Any(area => area.Bounds.Contains(point)) || settingsAreas.Any(area => area.Bounds.Contains(point)) || expandAreas.Any(area => area.Bounds.Contains(point)) ? Cursors.Hand : Cursors.Arrow;
         var stamp = point.X >= viewportX + Labels ? Math.Clamp((point.X - Labels) / Math.Max(1, ActualWidth - Labels - 10), 0, 1) * Duration : (double?)null;
         SetReference(stamp); ReferenceChanged?.Invoke(stamp);
         var text = HoverText(point);
         hoverContent.Text = text; hoverTip.HorizontalOffset = point.X + 14; hoverTip.VerticalOffset = point.Y + 18;
         hoverTip.IsOpen = !string.IsNullOrEmpty(text);
     }
-    internal TimelineMark[] MarksAt(Point point) => hitAreas.Where(area => area.Bounds.Contains(point)).Select(area => area.Mark).Distinct().ToArray();
-    internal string HoverText(Point point)
+    internal TimelineMark[] MarksAt(Point point)
     {
-        if (Math.Abs(point.X - viewportX - Labels) <= 4) return "拖动调整角色与轨道列宽";
+        foreach (var band in comboBandHits)
+            if (band.Bounds.Contains(point)) return [band.Mark];
+        return hitAreas.Where(area => area.Bounds.Contains(point)).Select(area => area.Mark).Distinct().ToArray();
+    }
+    internal double HeaderBottom => StickyHeaderTop + Header;
+    internal void DismissHover() { hoverTip.IsOpen = false; SetReference(null); ReferenceChanged?.Invoke(null); }
+    internal string HoverText(Point point) => ReadableHint(Hint(point));
+    private static string ReadableHint(string value) =>
+        System.Text.RegularExpressions.Regex.Replace(value, @"[a-zA-Z0-9]+(?:_[a-zA-Z0-9]+)+", "");
+    private string Hint(Point point)
+    {
+        if (OnColumnDivider(point)) return "拖动调整角色与轨道列宽";
+        if (point.Y < HeaderBottom && point.X < viewportX + Labels) return "";
+        foreach (var button in buffButtons)
+            if (button.Bounds.Contains(point)) return button.Options ? "选择显示的 BUFF 行"
+                : button.Owner == EnemyGroup ? "展开／收起敌方 BUFF" : "展开／收起 BUFF";
         if (settingsAreas.Any(area => area.Bounds.Contains(point))) return "配置此角色的技能轨道";
         if (expandAreas.Any(area => area.Bounds.Contains(point))) return "展开／合并重叠技能块";
         if (point.X < viewportX + Labels) return string.Join("\n", labelHitAreas.Where(area => area.Bounds.Contains(point)).Select(area => area.Tooltip));
         var stamp = Math.Clamp((point.X - Labels) / Math.Max(1, ActualWidth - Labels - 10), 0, 1) * Duration;
         var timeLabel = "当前位置：" + BattleDetails.Time(stamp, frames);
         if (point.Y < StickyHeaderTop + Header) return timeLabel;
-        var descriptions = MarksAt(point).Select(mark => BattleDetails.Description(mark, frames, compact: mark.Skill is not null) + (mark.Buff is { } buff ? "\n当前位置：" + BuffDisplay.StateText(buff.States, stamp) : ""))
+        var descriptions = MarksAt(point).Select(mark => MarkHint(mark, stamp))
             .Concat(labelHitAreas.Where(area => area.Bounds.Contains(point)).Select(area => area.Tooltip))
             .Concat(inputHitAreas.Where(area => area.Bounds.Contains(point)).Select(area => area.Tooltip))
             .Concat(ObservationTooltip(point) is { Length: > 0 } observation ? [observation] : []).ToArray();

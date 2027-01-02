@@ -55,6 +55,7 @@ internal static partial class ProductProbe
             CheckCompositionPages(Layout, Save, Check);
             CheckHitItemPages(codec, Layout, Save, Check);
             CheckTimelinePan(Layout, Check);
+            CheckTimelineBuffs(Check);
             Layout(page, "light", 940, 720);
             var timelineResources = Descendants<CheckBox>(page).Single(box => Equals(box.Content, "附着资源贡献"));
             Check("history_resource_light", Equals(host.Foreground, timelineResources.Foreground) && timelineResources.IsChecked == false);
@@ -82,7 +83,7 @@ internal static partial class ProductProbe
             timelineResources.IsChecked = false;
             timelineResources.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Layout(page, "light", 940, 720);
-            Check("history_empty_selection_disables_mutating_actions", !FindButton(page, "选中记录").IsEnabled && !FindButton(page, "重命名文件…").IsEnabled);
+            Check("history_empty_selection_disables_mutating_actions", !FindButton(page, "加载到伤害浮窗").IsEnabled && !FindButton(page, "重命名文件…").IsEnabled);
             var axisRequests = 0;
             page.EndaxisRequested += () => axisRequests++;
             var axisEntry = FindButton(page, "导入/导出Endaxis工程...");
@@ -137,16 +138,20 @@ internal static partial class ProductProbe
             }
             Layout(page, "light", 940, 720);
             FindButton(page, "全选").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Check("history_select_all_updates_actions", history.SelectedRecords.Count == 1 && FindButton(page, "选中记录").IsEnabled && FindButton(page, "重命名文件…").IsEnabled);
+            Check("history_select_all_updates_actions", history.SelectedRecords.Count == 1 && FindButton(page, "加载到伤害浮窗").IsEnabled && FindButton(page, "重命名文件…").IsEnabled);
             Check("history_original_directory_entry", FindButton(page, "打开所在文件夹").IsEnabled);
             var recordMenu = list.ContextMenu.Items.OfType<MenuItem>().ToArray();
             Check("history_record_menu", recordMenu.Any(item => Equals(item.Header, "重命名文件…") && item.InputGestureText == "F2")
-                && recordMenu.Any(item => Equals(item.Header, "战斗时间轴"))
+                && recordMenu.Any(item => Equals(item.Header, "加载战斗时间轴"))
                 && recordMenu.Any(item => Equals(item.Header, "打开所在文件夹")));
             Check("history_file_actions_are_icons", new[] { "重命名文件…", "打开所在文件夹", "从列表移除选中记录" }
                 .Select(label => FindButton(page, label)).All(button => button.ContentTemplate != null &&
                     System.Windows.Automation.AutomationProperties.GetName(button) == (string)button.Content));
-            FindButton(page, "选中记录").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); history.Drain(); page.RefreshRows();
+            FindButton(page, "加载到伤害浮窗").RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            page.RefreshActivity();
+            Check("history_accepts_loads_while_busy", history.Busy && FindButton(page, "加载到伤害浮窗").IsEnabled
+                && FindButton(page, "加载战斗时间轴").IsEnabled && !FindButton(page, "重命名文件…").IsEnabled);
+            history.Drain(); page.RefreshRows();
             Check("history_load_preserves_controller_path", requests == 1 && history.DisplayedKey is not null && history.Records[0].AnalysisLoaded);
             Layout(page, "light", 940, 720);
             Check("history_core_metrics_and_mvp", Descendants<TextBlock>(summary).Any(text => text.Text == "3,000.00") && Descendants<TextBlock>(summary).Any(text => text.Text == "角色甲"));
@@ -414,16 +419,22 @@ internal static partial class ProductProbe
                 File.WriteAllText(Path.ChangeExtension(output, "." + theme + "-buttons.json"), JsonSerializer.Serialize(Descendants<Button>(home).Where(button => button.Content is string).Select(button => new { text = button.Content, width = button.ActualWidth, height = button.ActualHeight, desired_width = button.DesiredSize.Width })));
                 Check(theme + "_home_button_bounds", Descendants<Button>(home).Where(button => button.Content is string).All(button => button.ActualHeight >= 30 && button.ActualHeight <= 44 && button.ActualWidth + button.Margin.Left + button.Margin.Right >= button.DesiredSize.Width - 1));
                 Layout(page, theme, 940, 720); Save(page, theme + "-history");
-                var load = FindButton(page, "选中记录");
-                var live = FindButton(page, "实时日志");
-                var timeline = FindButton(page, "战斗时间轴");
-                var sourceLabel = Descendants<TextBlock>(page).Single(x => x.Text == "伤害浮窗当前显示：");
-                Check(theme + "_history_source_choices", sourceLabel.TranslatePoint(default, page).X + sourceLabel.ActualWidth <=
-                    load.TranslatePoint(default, page).X + 1 && !Equals(load.Background, live.Background));
-                Check(theme + "_history_primary_actions", Math.Abs(load.TranslatePoint(default, page).Y - live.TranslatePoint(default, page).Y) < 1
-                    && load.TranslatePoint(default, page).X < live.TranslatePoint(default, page).X
-                    && !Equals(timeline.Background, load.Background));
+                var load = FindButton(page, "加载到伤害浮窗");
+                var live = FindButton(page, "返回实时");
+                var timeline = FindButton(page, "加载战斗时间轴");
+                var options = Descendants<TextBlock>(page).Single(x => x.Text == "本次加载选项：");
+                var status = Descendants<TextBlock>(page).Single(x => x.Text.StartsWith("当前显示：历史记录 · "));
                 var actionTop = timeline.TranslatePoint(default, page).Y;
+                double Center(FrameworkElement e) => e.TranslatePoint(default, page).Y + e.ActualHeight / 2;
+                Check(theme + "_history_timeline_options", options.TranslatePoint(default, page).X >= timeline.TranslatePoint(default, page).X + timeline.ActualWidth
+                    && Math.Abs(Center(options) - Center(timeline)) < 2
+                    && Descendants<CheckBox>(page).Where(box => box.Content as string is "附着资源贡献" or "直伤归因贡献" or "自拐视为拐")
+                        .Count(box => box.TranslatePoint(default, page).X > options.TranslatePoint(default, page).X && Math.Abs(Center(box) - Center(timeline)) < 2) == 3);
+                Check(theme + "_history_primary_actions", load.TranslatePoint(default, page).Y >= actionTop + timeline.ActualHeight
+                    && Math.Abs(Center(load) - Center(live)) < 1 && Math.Abs(Center(status) - Center(live)) < 2
+                    && load.TranslatePoint(default, page).X < live.TranslatePoint(default, page).X
+                    && live.TranslatePoint(default, page).X < status.TranslatePoint(default, page).X
+                    && !Equals(timeline.Background, load.Background));
                 Check(theme + "_history_actions_between_summary_and_records",
                     actionTop >= summary.TranslatePoint(default, page).Y + summary.ActualHeight &&
                     actionTop + timeline.ActualHeight <= axisEntry.TranslatePoint(default, page).Y);
@@ -451,6 +462,11 @@ internal static partial class ProductProbe
                 Check(theme + "_history_rendered_table_text_contrast", tableText.Length > 0
                     && tableText.All(text => text.Foreground is SolidColorBrush ink && (theme == "dark" ? ink.Color.R > 180 : ink.Color.R < 100)));
                 Check(theme + "_history_sections", new[] { "核心数据", "伤害统计", "记录列表" }.All(title => Descendants<TextBlock>(page).Any(text => text.Text == title)));
+                Layout(page, theme, 940, 720, 120);
+                Save(page, theme + "-history-120");
+                Check(theme + "_history_equal_buttons_and_row_gap", timeline.ActualHeight == load.ActualHeight
+                    && timeline.ActualHeight == live.ActualHeight && timeline.ActualWidth == load.ActualWidth
+                    && load.TranslatePoint(default, page).Y - timeline.TranslatePoint(default, page).Y - timeline.ActualHeight >= 11);
                 Layout(home, theme, 520, 720, 150); Save(home, theme + "-home-narrow", 520, 720);
                 Check(theme + "_home_large_font_no_horizontal_overflow", home.ExtentWidth <= home.ViewportWidth + 1);
                 Layout(page, theme, 520, 720, 150); Save(page, theme + "-history-narrow", 520, 720);
@@ -472,8 +488,9 @@ internal static partial class ProductProbe
             CheckHudControls(codec, Check, Layout, Save);
             CheckOverlayEditor(codec, Check, Layout, Save);
             Layout(page, "light", 940, 720);
-            FindButton(page, "实时日志").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); page.UpdateState();
-            Check("history_return_live_action", returnedLive == 1 && history.DisplayedKey is null);
+            FindButton(page, "返回实时").RaiseEvent(new RoutedEventArgs(Button.ClickEvent)); page.UpdateState();
+            Check("history_return_live_action", returnedLive == 1 && history.DisplayedKey is null
+                && Descendants<TextBlock>(page).Any(t => t.Text == "当前显示：实时日志"));
             recordMenu.Single(item => Equals(item.Header, "从列表移除选中记录")).RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
             Check("history_remove_keeps_original", history.Records.Count == 0 && File.ReadAllBytes(path).SequenceEqual(original));
             VerifyHistoryInteractions(Check);
